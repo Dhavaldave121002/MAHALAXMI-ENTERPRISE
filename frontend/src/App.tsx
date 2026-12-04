@@ -143,7 +143,17 @@ const DEPARTMENTS = [
   },
 ];
 
-const PLATFORMS = ['Amazon', 'Flipkart', 'Meesho', 'Myntra', 'JioMart', 'Snapdeal', 'Shopsy', 'Walmart', 'Shopify'];
+const PLATFORMS = [
+  { name: 'Amazon', logo: '/platform-logos/amazon.png' },
+  { name: 'Flipkart', logo: '/platform-logos/flipkart.png' },
+  { name: 'Meesho', logo: '/platform-logos/meesho.png' },
+  { name: 'Myntra', logo: '/platform-logos/myntra.png' },
+  { name: 'JioMart', logo: '/platform-logos/jiomart.png' },
+  { name: 'Snapdeal', logo: '/platform-logos/snapdeal.jpg' },
+  { name: 'Shopsy', logo: '/platform-logos/shopsy.jpg' },
+  { name: 'Walmart', logo: '/platform-logos/walmart.png' },
+  { name: 'Shopify', logo: '/platform-logos/shopify.png' },
+];
 const STATUS_TITLES: Record<string, string> = {
   CONNECTED: 'Connected',
   TESTED_SUCCESSFULLY: 'Tested successfully',
@@ -495,13 +505,13 @@ function Overview({ bootstrap, snapshot, departments, onOpenDepartment, onOpenMo
           : <EmptyCard message={bootstrap.modules.includes('Products') ? 'No product records yet.' : 'Product records are restricted for this role.'} />}
       </section>
 
-      <SectionHeading icon={ShoppingBag} title="Marketplace channels" description="Text identities are used until verified, licensed platform logo assets are uploaded." />
+      <SectionHeading icon={ShoppingBag} title="Marketplace channels" description="Marketplace order activity by platform." />
       <section className="platform-grid">
         {PLATFORMS.map((platform) => {
-          const counts = snapshot?.platforms?.find((item) => item.name === platform);
-          return <button className="platform-card" key={platform} onClick={() => onOpenModule('Marketplace_Orders')} disabled={!bootstrap.modules.includes('Marketplace_Orders')}>
-            <span className={`platform-mark ${platform.toLowerCase()}`}>{platform.slice(0, 2).toUpperCase()}</span>
-            <b>{platform}</b>
+          const counts = snapshot?.platforms?.find((item) => item.name === platform.name);
+          return <button className="platform-card" key={platform.name} onClick={() => onOpenModule('Marketplace_Orders')} disabled={!bootstrap.modules.includes('Marketplace_Orders')}>
+            <span className="platform-mark"><img src={platform.logo} alt={`${platform.name} logo`} loading="lazy" /></span>
+            <b>{platform.name}</b>
             <span className="platform-count">Orders {counts?.orders ?? '—'} · Pending {counts?.pending ?? '—'}</span>
             <span className="platform-count">Ready {counts?.ready ?? '—'} · Dispatched {counts?.dispatched ?? '—'}</span>
             <span className="platform-count">Returns {counts?.returns ?? '—'} · Stock sync —</span>
