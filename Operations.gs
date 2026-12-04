@@ -4,6 +4,7 @@ const PLATFORM_NAMES = [
   'Meesho',
   'Myntra',
   'JioMart',
+  'IndiaMART',
   'Snapdeal',
   'Shopsy',
   'Walmart',
