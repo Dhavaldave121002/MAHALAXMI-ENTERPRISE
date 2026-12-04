@@ -121,3 +121,4 @@ The owner must choose an Apps Script web-app access setting reachable by the Ver
 
 The ERP proxy supports status/bootstrap, dashboard summaries, paginated list/search/read, create/update, file upload/search/preview, stock movements, and QC stock release. Administrative setup functions are not exposed through the public Vercel API.
 # Mahalaxmi_Enterprise_ERP
+# MAHALAXMI-ENTERPRISE
