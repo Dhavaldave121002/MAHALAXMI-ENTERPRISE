@@ -1,0 +1,16 @@
+{
+  "functions": {
+    "api/erp.js": {
+      "maxDuration": 30
+    },
+    "api/auth.js": {
+      "maxDuration": 15
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/"
+    }
+  ]
+}

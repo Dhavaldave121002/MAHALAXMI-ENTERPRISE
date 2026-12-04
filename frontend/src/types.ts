@@ -1,0 +1,79 @@
+export type RecordValue = string | number | boolean | null | undefined;
+export type ErpRecord = Record<string, RecordValue>;
+
+export type ConnectionItem = {
+  status: string;
+  detail: string;
+};
+
+export type ConnectionStatus = Record<string, ConnectionItem>;
+
+export type Bootstrap = {
+  user: string;
+  role: string;
+  modules: string[];
+  writableModules: string[];
+  creatableModules: string[];
+  updatableModules: string[];
+  approvableModules: string[];
+  uploadableModules: string[];
+  schemas: Record<string, string[]>;
+  requiredFields: Record<string, string[]>;
+  connection: ConnectionStatus;
+};
+
+export type ProductCard = {
+  id: string;
+  name: string;
+  sku: string;
+  price: string | number;
+  stock: string | number | null;
+  status: string;
+  imageUrl: string;
+};
+
+export type PlatformCount = {
+  name: string;
+  orders: number;
+  pending: number;
+  ready: number;
+  dispatched: number;
+  returns: number;
+};
+
+export type DashboardSnapshot = {
+  today: string;
+  kpis: {
+    totalOrders: number | null;
+    totalProducts: number | null;
+    todayProduction: number | null;
+    totalInventory: number | null;
+    settledReceipts: number | null;
+    totalTeam: number | null;
+    overdueTasks: number | null;
+  };
+  counts: Record<string, number | null>;
+  products: ProductCard[] | null;
+  platforms: PlatformCount[] | null;
+};
+
+export type RecordPage = {
+  records: ErpRecord[];
+  offset: number;
+  limit: number;
+  total: number;
+};
+
+export type FileMetadata = {
+  ID: string;
+  Record_Module: string;
+  Record_ID: string;
+  File_ID: string;
+  File_Name: string;
+  MIME_Type: string;
+  Media_Type: string;
+  Drive_URL: string;
+  Preview_URL: string;
+  Purpose: string;
+  Version_Number: string | number;
+};

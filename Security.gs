@@ -1,0 +1,225 @@
+var ERP_PROXY_IDENTITY = '';
+
+function getIdentity_() {
+  if (ERP_PROXY_IDENTITY) return String(ERP_PROXY_IDENTITY).toLowerCase();
+  const email = Session.getActiveUser().getEmail();
+  if (!email) {
+    throw new Error('Unable to verify your ERP account through the authorized sign-in service.');
+  }
+  return email.toLowerCase();
+}
+
+function getRoleProfile_(email) {
+  const properties = PropertiesService.getScriptProperties();
+  if (getEmailList_(properties.getProperty('ADMIN_EMAILS')).indexOf(email) !== -1) {
+    return { role: 'ADMIN', roleId: '' };
+  }
+
+  const spreadsheetId = properties.getProperty('MASTER_SPREADSHEET_ID');
+  if (spreadsheetId) {
+    const spreadsheet = SpreadsheetApp.openById(spreadsheetId);
+    const users = spreadsheet.getSheetByName('Users');
+    const roles = spreadsheet.getSheetByName('Roles');
+    if (users && roles && users.getLastRow() > 1 && roles.getLastRow() > 1) {
+      const userHeaders = getHeaderMap_(users);
+      const userRows = users.getRange(2, 1, users.getLastRow() - 1, users.getLastColumn()).getValues();
+      const user = userRows.filter(function (row) {
+        return String(row[userHeaders.Email - 1]).trim().toLowerCase() === email;
+      })[0];
+      if (user) {
+        const status = String(user[userHeaders.Status - 1] || '').toUpperCase();
+        if (status !== 'ACTIVE') throw new Error('This ERP user account is not active.');
+        const roleId = String(user[userHeaders.Role_ID - 1] || '');
+        const roleHeaders = getHeaderMap_(roles);
+        const roleRows = roles.getRange(2, 1, roles.getLastRow() - 1, roles.getLastColumn()).getValues();
+        const role = roleRows.filter(function (row) {
+          return String(row[roleHeaders.ID - 1]) === roleId
+            && String(row[roleHeaders.Status - 1] || '').toUpperCase() === 'ACTIVE';
+        })[0];
+        if (!role) throw new Error('This ERP user is assigned to a missing or inactive role.');
+        return {
+          role: String(role[roleHeaders.Role_Name - 1]).trim().toUpperCase().replace(/[\s-]+/g, '_'),
+          roleId: roleId,
+        };
+      }
+    }
+  }
+
+  if (getEmailList_(properties.getProperty('SUPERVISOR_EMAILS')).indexOf(email) !== -1) {
+    return { role: 'SUPERVISOR', roleId: '' };
+  }
+  if (getEmailList_(properties.getProperty('EMPLOYEE_EMAILS')).indexOf(email) !== -1) {
+    return { role: 'EMPLOYEE', roleId: '' };
+  }
+  throw new Error('This email is not assigned to an active ERP user.');
+}
+
+function getRole_(email) {
+  return getRoleProfile_(email).role;
+}
+
+function getEmailList_(value) {
+  if (!value) return [];
+  return value.split(/[,\n;]/).map(function (email) {
+    return email.trim().toLowerCase();
+  }).filter(function (email) {
+    return email.length > 0;
+  });
+}
+
+function requireAdmin_() {
+  const email = getIdentity_();
+  if (getRole_(email) !== 'ADMIN') throw new Error('Administrator access is required for this operation.');
+  return email;
+}
+
+function requireModuleAccess_(moduleName, operation) {
+  const email = getIdentity_();
+  const profile = getRoleProfile_(email);
+  const permissions = getPermissionSnapshot_(profile);
+  if (!permissions[operation] || permissions[operation].indexOf(moduleName) === -1) {
+    throw new Error('Your role is not permitted to ' + operation + ' ' + moduleName + '.');
+  }
+  return { email: email, role: profile.role, roleId: profile.roleId };
+}
+
+function getPermissionSnapshot_(profile) {
+  const modules = Object.keys(DATA_SCHEMAS).filter(function (name) {
+    return name !== 'File_Metadata';
+  });
+  if (profile.role === 'ADMIN') {
+    const writableModules = modules.filter(function (name) {
+      return ['Audit_Logs', 'Inventory', 'Product_Images'].indexOf(name) === -1;
+    });
+    return {
+      read: modules.slice(),
+      create: writableModules.slice(),
+      update: writableModules.slice(),
+      write: writableModules.slice(),
+      approve: modules.slice(),
+      upload: modules.slice(),
+    };
+  }
+
+  if (profile.roleId) {
+    const permissionSheet = getSpreadsheet_().getSheetByName('Permissions');
+    if (permissionSheet && permissionSheet.getLastRow() > 1) {
+      const headers = getHeaderMap_(permissionSheet);
+      const rows = permissionSheet.getRange(2, 1, permissionSheet.getLastRow() - 1, permissionSheet.getLastColumn()).getValues();
+      const roleRows = rows.filter(function (row) {
+        return String(row[headers.Role_ID - 1]) === profile.roleId;
+      });
+      if (roleRows.length) {
+        const result = { read: [], create: [], update: [], write: [], approve: [], upload: [] };
+        roleRows.forEach(function (row) {
+          const moduleName = String(row[headers.Module_Name - 1]);
+          if (modules.indexOf(moduleName) === -1) return;
+          if (isPermissionEnabled_(row, headers.Can_Read)) result.read.push(moduleName);
+          if (isPermissionEnabled_(row, headers.Can_Create)) result.create.push(moduleName);
+          if (isPermissionEnabled_(row, headers.Can_Update)) result.update.push(moduleName);
+          if (isPermissionEnabled_(row, headers.Can_Create) || isPermissionEnabled_(row, headers.Can_Update)) result.write.push(moduleName);
+          if (isPermissionEnabled_(row, headers.Can_Approve)) result.approve.push(moduleName);
+          if (isPermissionEnabled_(row, headers.Can_Upload) || isPermissionEnabled_(row, headers.Can_Create)) result.upload.push(moduleName);
+        });
+        return result;
+      }
+    }
+  }
+
+  const rawPolicy = PropertiesService.getScriptProperties().getProperty('ROLE_PERMISSIONS_JSON');
+  if (!rawPolicy) return { read: [], write: [], approve: [], upload: [] };
+  let policy;
+  try {
+    policy = JSON.parse(rawPolicy);
+  } catch (error) {
+    throw new Error('ROLE_PERMISSIONS_JSON is invalid JSON: ' + error.message);
+  }
+  const rolePolicy = policy[profile.role] || {};
+  const result = { read: [], create: [], update: [], write: [], approve: [], upload: [] };
+  Object.keys(result).forEach(function (operation) {
+    let grants = rolePolicy[operation];
+    if ((operation === 'create' || operation === 'update') && !Array.isArray(grants)) {
+      grants = rolePolicy.write;
+    }
+    if (operation === 'write' && !Array.isArray(grants)) {
+      grants = (Array.isArray(rolePolicy.create) ? rolePolicy.create : [])
+        .concat(Array.isArray(rolePolicy.update) ? rolePolicy.update : []);
+    }
+    if (Array.isArray(grants)) {
+      result[operation] = grants.indexOf('*') === -1
+        ? grants.filter(function (moduleName) { return modules.indexOf(moduleName) !== -1; })
+        : modules.slice();
+    }
+  });
+  result.write = result.write.concat(result.create, result.update).filter(function (name, index, list) {
+    return list.indexOf(name) === index;
+  });
+  return result;
+}
+
+function isPermissionEnabled_(row, column) {
+  if (!column) return false;
+  const value = row[column - 1];
+  return value === true || String(value).toUpperCase() === 'TRUE' || String(value) === '1';
+}
+
+function getEmployeeId_(email) {
+  const spreadsheetId = PropertiesService.getScriptProperties().getProperty('MASTER_SPREADSHEET_ID');
+  if (spreadsheetId) {
+    const spreadsheet = SpreadsheetApp.openById(spreadsheetId);
+    const sheet = spreadsheet.getSheetByName('Employees');
+    if (sheet && sheet.getLastRow() > 1) {
+      const columns = getHeaderMap_(sheet);
+      if (columns.Email && columns.ID) {
+        const values = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+        for (let index = 0; index < values.length; index += 1) {
+          if (String(values[index][columns.Email - 1]).toLowerCase() === email) {
+            return String(values[index][columns.ID - 1]);
+          }
+        }
+      }
+    }
+  }
+  return email;
+}
+
+function requireRecordExists_(sheetName, recordId) {
+  if (!recordId) throw new Error('A related record ID is required.');
+  const sheet = getDataSheet_(sheetName);
+  if (!findRowById_(sheet, String(recordId))) {
+    throw new Error('Related record ' + recordId + ' does not exist in ' + sheetName + '.');
+  }
+}
+
+function validateRelatedIds_(sheetName, record) {
+  Object.keys(RELATED_ID_FIELDS).forEach(function (field) {
+    const value = record[field];
+    if (value === undefined || value === null || value === '') return;
+    RELATED_ID_FIELDS[field].forEach(function (relatedSheet) {
+      if (DATA_SCHEMAS[sheetName].indexOf(field) !== -1) requireRecordExists_(relatedSheet, value);
+    });
+  });
+
+  if (record.Order_ID) {
+    const allowedOrderSheets = record.Order_Module ? [normalizeModuleName_(record.Order_Module)] : ORDER_SHEETS;
+    const validOrderSheet = allowedOrderSheets.some(function (orderSheet) {
+      if (ORDER_SHEETS.indexOf(orderSheet) === -1) {
+        throw new Error('Order_Module must be one of: ' + ORDER_SHEETS.join(', ') + '.');
+      }
+      const sheet = getDataSheet_(orderSheet);
+      return Boolean(findRowById_(sheet, String(record.Order_ID)));
+    });
+    if (!validOrderSheet) throw new Error('The linked order ID does not exist.');
+  }
+}
+
+function normalizeModuleName_(moduleName) {
+  const key = String(moduleName || '').toLowerCase().replace(/[\s_-]/g, '');
+  const match = Object.keys(DATA_SCHEMAS).filter(function (name) {
+    return name.toLowerCase().replace(/[\s_-]/g, '') === key;
+  })[0];
+  if (!match || match === 'File_Metadata') {
+    throw new Error('Invalid or unavailable ERP module: ' + moduleName);
+  }
+  return match;
+}

@@ -1,0 +1,450 @@
+function setupMasterSpreadsheet() {
+  requireAdmin_();
+  const root = getOrCreateRootFolder_();
+  const properties = PropertiesService.getScriptProperties();
+  let spreadsheet = null;
+  const savedId = properties.getProperty('MASTER_SPREADSHEET_ID');
+  if (savedId) spreadsheet = SpreadsheetApp.openById(savedId);
+
+  if (!spreadsheet) {
+    const files = DriveApp.getFilesByName(STORAGE_CONFIG.spreadsheetName);
+    while (files.hasNext()) {
+      const file = files.next();
+      if (file.getMimeType() === MimeType.GOOGLE_SHEETS) {
+        spreadsheet = SpreadsheetApp.openById(file.getId());
+        break;
+      }
+    }
+  }
+
+  if (!spreadsheet) spreadsheet = SpreadsheetApp.create(STORAGE_CONFIG.spreadsheetName);
+  DriveApp.getFileById(spreadsheet.getId()).moveTo(root);
+  properties.setProperty('MASTER_SPREADSHEET_ID', spreadsheet.getId());
+  return { spreadsheetId: spreadsheet.getId(), url: spreadsheet.getUrl() };
+}
+
+function setupDatabaseSheets() {
+  requireAdmin_();
+  setupMasterSpreadsheet();
+  const spreadsheet = getSpreadsheet_();
+  const sheetNames = Object.keys(DATA_SCHEMAS);
+  const firstSheet = spreadsheet.getSheets()[0];
+
+  if (firstSheet && firstSheet.getName() === 'Sheet1' && !spreadsheet.getSheetByName(sheetNames[0])) {
+    const firstSheetValues = firstSheet.getDataRange().getValues();
+    const isEmpty = firstSheetValues.length === 1 && firstSheetValues[0].every(function (cell) {
+      return cell === '' || cell === null;
+    });
+    if (isEmpty) firstSheet.setName(sheetNames[0]);
+  }
+
+  sheetNames.forEach(function (sheetName) {
+    const sheet = spreadsheet.getSheetByName(sheetName) || spreadsheet.insertSheet(sheetName);
+    ensureHeaders_(sheet, getExpectedHeaders_(sheetName));
+    sheet.setFrozenRows(1);
+  });
+  setupPrivateAuthSheets_();
+
+  return { spreadsheetId: spreadsheet.getId(), tabs: sheetNames };
+}
+
+function getExpectedHeaders_(sheetName) {
+  if (sheetName === 'Audit_Logs') return COMMON_COLUMNS.concat(DATA_SCHEMAS[sheetName]);
+  return COMMON_COLUMNS.concat(DATA_SCHEMAS[sheetName]);
+}
+
+function ensureHeaders_(sheet, expectedHeaders) {
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, expectedHeaders.length).setValues([expectedHeaders]);
+    return expectedHeaders.slice();
+  }
+
+  const lastColumn = Math.max(sheet.getLastColumn(), 1);
+  const existing = sheet.getRange(1, 1, 1, lastColumn).getValues()[0].map(function (value) {
+    return String(value || '').trim();
+  });
+  const missing = expectedHeaders.filter(function (header) {
+    return existing.indexOf(header) === -1;
+  });
+  if (missing.length) {
+    sheet.getRange(1, lastColumn + 1, 1, missing.length).setValues([missing]);
+  }
+  return existing.concat(missing);
+}
+
+function getSpreadsheet_() {
+  const spreadsheetId = PropertiesService.getScriptProperties().getProperty('MASTER_SPREADSHEET_ID');
+  if (!spreadsheetId) throw new Error('Run setupMasterSpreadsheet() before using the database.');
+  return SpreadsheetApp.openById(spreadsheetId);
+}
+
+function getDataSheet_(sheetName) {
+  if (!DATA_SCHEMAS[sheetName]) throw new Error('Unknown ERP database tab: ' + sheetName);
+  const sheet = getSpreadsheet_().getSheetByName(sheetName);
+  if (!sheet) throw new Error('Database tab ' + sheetName + ' is missing. Run setupDatabaseSheets().');
+  return sheet;
+}
+
+function getHeaderMap_(sheet) {
+  if (sheet.getLastColumn() === 0) return {};
+  const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  const map = {};
+  headers.forEach(function (header, index) {
+    if (header) map[String(header)] = index + 1;
+  });
+  return map;
+}
+
+function findRowById_(sheet, recordId) {
+  const headers = getHeaderMap_(sheet);
+  if (!headers.ID || sheet.getLastRow() < 2) return 0;
+  const matches = sheet.getRange(2, headers.ID, sheet.getLastRow() - 1, 1)
+    .createTextFinder(String(recordId))
+    .matchEntireCell(true)
+    .findNext();
+  return matches ? matches.getRow() : 0;
+}
+
+function saveRecord(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new Error('Provide a record object containing sheetName and record fields.');
+  }
+  const sheetName = normalizeModuleName_(payload.sheetName);
+  if (sheetName === 'Product_Images' || sheetName === 'Inventory' || sheetName === 'Inventory_Transactions' || sheetName === 'Audit_Logs') {
+    throw new Error(sheetName + ' is managed through its dedicated backend workflow.');
+  }
+  if (sheetName === 'Approvals') {
+    if (payload.record && payload.record.ID) throw new Error('Approval history is append-only.');
+  }
+  const record = payload.record;
+  if (!record || typeof record !== 'object' || Array.isArray(record)) {
+    throw new Error('A record object is required.');
+  }
+  ['Products', 'Product_Variants', 'Raw_Materials'].forEach(function (inventoryModule) {
+    if (sheetName === inventoryModule && Object.prototype.hasOwnProperty.call(record, 'Stock_Qty')) {
+      throw new Error('Stock_Qty is managed by the centralized inventory ledger.');
+    }
+  });
+  const operation = record.ID ? 'update' : 'create';
+  const identity = requireModuleAccess_(sheetName, operation);
+
+  const sheet = getDataSheet_(sheetName);
+  const headers = getHeaderMap_(sheet);
+  const id = record.ID ? String(record.ID) : Utilities.getUuid();
+  const existingRow = findRowById_(sheet, id);
+  if (record.ID && !existingRow) throw new Error('Record ID does not exist; omit ID to create a record.');
+  if (existingRow && APPEND_ONLY_SHEETS.indexOf(sheetName) !== -1) {
+    throw new Error(sheetName + ' is append-only.');
+  }
+  const allowedFields = Object.keys(headers);
+  const protectedFields = ['Created_At', 'Updated_At', 'Employee_ID'];
+  Object.keys(record).forEach(function (field) {
+    if (allowedFields.indexOf(field) === -1) throw new Error('Unknown field ' + field + ' for ' + sheetName + '.');
+    if (protectedFields.indexOf(field) !== -1) throw new Error(field + ' is managed by the server.');
+    if (field === 'ID' && String(record.ID) !== id) throw new Error('ID cannot be changed.');
+  });
+
+  const cleanRecord = {};
+  Object.keys(record).forEach(function (field) {
+    cleanRecord[field] = normalizeCellValue_(record[field], field);
+  });
+  REQUIRED_FIELDS[sheetName] && REQUIRED_FIELDS[sheetName].forEach(function (field) {
+    const value = existingRow ? getCurrentRecordValue_(sheet, existingRow, headers[field]) : undefined;
+    const nextValue = cleanRecord[field] !== undefined ? cleanRecord[field] : value;
+    if (nextValue === undefined || nextValue === null || String(nextValue).trim() === '') {
+      throw new Error(field + ' is required for ' + sheetName + '.');
+    }
+  });
+
+  validateRelatedIds_(sheetName, cleanRecord);
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  let savedRow = 0;
+  let rowBeforeWrite = null;
+  try {
+    const currentRow = findRowById_(sheet, id);
+    if (record.ID && !currentRow) throw new Error('Record ID no longer exists.');
+    validateUniqueFields_(sheet, sheetName, cleanRecord, id, headers);
+    const now = new Date();
+    const previous = currentRow ? getRowObject_(sheet, currentRow, headers) : {};
+    const output = {};
+    Object.keys(headers).forEach(function (header) {
+      if (header === 'ID') output[header] = id;
+      else if (header === 'Created_At') output[header] = previous.Created_At || now;
+      else if (header === 'Updated_At') output[header] = now;
+      else if (header === 'Employee_ID') output[header] = getEmployeeId_(identity.email);
+      else if (cleanRecord[header] !== undefined) output[header] = cleanRecord[header];
+      else output[header] = previous[header] === undefined ? '' : previous[header];
+    });
+    const rowValues = Object.keys(headers).map(function (header) {
+      return output[header];
+    });
+    if (currentRow) {
+      rowBeforeWrite = getRowObject_(sheet, currentRow, headers);
+      sheet.getRange(currentRow, 1, 1, rowValues.length).setValues([rowValues]);
+      savedRow = currentRow;
+    } else {
+      sheet.appendRow(rowValues);
+      savedRow = sheet.getLastRow();
+    }
+    const action = currentRow ? 'UPDATE' : 'CREATE';
+    bumpDataRevision_(sheetName);
+    appendAuditLog_(identity.email, action, sheetName, id, currentRow ? previous : null, output);
+    return { id: id, sheetName: sheetName, action: action, record: serializeRecord_(output) };
+  } catch (error) {
+    if (savedRow) {
+      if (rowBeforeWrite) {
+        const previousValues = Object.keys(headers).map(function (header) {
+          return rowBeforeWrite[header] === undefined ? '' : rowBeforeWrite[header];
+        });
+        sheet.getRange(savedRow, 1, 1, previousValues.length).setValues([previousValues]);
+      } else {
+        sheet.deleteRow(savedRow);
+      }
+    }
+    throw error;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function normalizeCellValue_(value, fieldName) {
+  if (value === null || value === undefined) return '';
+  if (value instanceof Date) {
+    if (isNaN(value.getTime())) throw new Error(fieldName + ' must be a valid date.');
+    return value;
+  }
+  if (typeof value === 'string') {
+    if (value.length > 50000) throw new Error(fieldName + ' exceeds the maximum text length.');
+    return value.charAt(0) === '=' ? "'" + value : value;
+  }
+  if (typeof value === 'number') {
+    if (!isFinite(value)) throw new Error(fieldName + ' must be a finite number.');
+    return value;
+  }
+  if (typeof value === 'boolean') return value;
+  throw new Error(fieldName + ' must be text, a number, a boolean, or a date.');
+}
+
+function validateUniqueFields_(sheet, sheetName, record, recordId, headers) {
+  const uniqueFields = UNIQUE_FIELDS[sheetName] || [];
+  uniqueFields.forEach(function (field) {
+    const value = record[field];
+    if (value === undefined || value === null || String(value).trim() === '' || !headers[field]) return;
+    const lastRow = sheet.getLastRow();
+    if (lastRow < 2) return;
+    const values = sheet.getRange(2, headers[field], lastRow - 1, 1).getValues();
+    const ids = sheet.getRange(2, headers.ID, lastRow - 1, 1).getValues();
+    const duplicate = values.some(function (row, index) {
+      if (String(row[0]).toLowerCase() !== String(value).toLowerCase()) return false;
+      const existingId = ids[index][0];
+      return String(existingId) !== String(recordId);
+    });
+    if (duplicate) throw new Error(field + ' must be unique in ' + sheetName + ': ' + value);
+  });
+}
+
+function getCurrentRecordValue_(sheet, row, column) {
+  return column ? sheet.getRange(row, column).getValue() : undefined;
+}
+
+function getRowObject_(sheet, row, headers) {
+  const values = sheet.getRange(row, 1, 1, sheet.getLastColumn()).getValues()[0];
+  const result = {};
+  Object.keys(headers).forEach(function (header) {
+    result[header] = values[headers[header] - 1];
+  });
+  return result;
+}
+
+function serializeRecord_(record) {
+  const result = {};
+  Object.keys(record).forEach(function (key) {
+    result[key] = record[key] instanceof Date ? record[key].toISOString() : record[key];
+  });
+  return result;
+}
+
+function listRecords(sheetName, options) {
+  const normalizedName = normalizeModuleName_(sheetName);
+  requireModuleAccess_(normalizedName, 'read');
+  const sheet = getDataSheet_(normalizedName);
+  const headers = getHeaderMap_(sheet);
+  const settings = options || {};
+  const offset = Math.max(0, Number(settings.offset) || 0);
+  const limit = Math.min(200, Math.max(1, Number(settings.limit) || 100));
+  const filters = settings.filters || {};
+  if (typeof filters !== 'object' || Array.isArray(filters)) {
+    throw new Error('filters must be an object of exact field/value matches.');
+  }
+  Object.keys(filters).forEach(function (field) {
+    if (!headers[field]) throw new Error('Unknown filter field ' + field + ' for ' + normalizedName + '.');
+  });
+
+  const cache = CacheService.getScriptCache();
+  const revision = PropertiesService.getScriptProperties().getProperty('DATA_REVISION_' + normalizedName) || '0';
+  const cacheKey = getListCacheKey_(normalizedName, revision, filters, offset, limit);
+  const cached = cache.get(cacheKey);
+  if (cached) return JSON.parse(cached);
+
+  const lastRow = sheet.getLastRow();
+  const totalRows = Math.max(0, lastRow - 1);
+  let result;
+  if (!Object.keys(filters).length) {
+    const pageRows = offset < totalRows
+      ? sheet.getRange(offset + 2, 1, Math.min(limit, totalRows - offset), sheet.getLastColumn()).getValues()
+      : [];
+    result = {
+      records: pageRows.map(function (row) { return rowToRecord_(row, headers); }),
+      offset: offset,
+      limit: limit,
+      total: totalRows,
+    };
+  } else {
+    const canUseTextFinder = Object.keys(filters).every(function (field) {
+      const value = filters[field];
+      return (typeof value === 'string' && value.length > 0 && !/^\d{4}-\d{2}-\d{2}(T|$)/.test(value))
+        || typeof value === 'number'
+        || typeof value === 'boolean';
+    });
+    const matchingRows = lastRow < 2
+      ? []
+      : canUseTextFinder
+        ? findMatchingRowNumbers_(sheet, headers, filters, lastRow)
+        : scanMatchingRowNumbers_(sheet, headers, filters, lastRow);
+    const pageIndexes = matchingRows.slice(offset, offset + limit);
+    const pageRows = readRowsByIndexes_(sheet, pageIndexes, headers);
+    result = {
+      records: pageRows.map(function (row) { return rowToRecord_(row, headers); }),
+      offset: offset,
+      limit: limit,
+      total: matchingRows.length,
+    };
+  }
+
+  const serialized = JSON.stringify(result);
+  if (Utilities.newBlob(serialized).getBytes().length <= 90000) cache.put(cacheKey, serialized, 30);
+  return result;
+}
+
+function getListCacheKey_(sheetName, revision, filters, offset, limit) {
+  const orderedFilters = {};
+  Object.keys(filters).sort().forEach(function (field) {
+    orderedFilters[field] = filters[field];
+  });
+  const query = JSON.stringify({ sheetName: sheetName, filters: orderedFilters, offset: offset, limit: limit });
+  const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, query);
+  const token = Utilities.base64EncodeWebSafe(digest).replace(/=+$/g, '');
+  return 'erp-list:' + sheetName + ':' + revision + ':' + token;
+}
+
+function findMatchingRowNumbers_(sheet, headers, filters, lastRow) {
+  let candidates = null;
+  Object.keys(filters).forEach(function (field) {
+    const matches = sheet.getRange(2, headers[field], lastRow - 1, 1)
+      .createTextFinder(String(filters[field]))
+      .matchEntireCell(true)
+      .matchCase(true)
+      .findAll()
+      .map(function (range) { return range.getRow(); });
+    if (candidates === null) {
+      candidates = matches;
+    } else {
+      const matchSet = {};
+      matches.forEach(function (row) { matchSet[row] = true; });
+      candidates = candidates.filter(function (row) { return matchSet[row]; });
+    }
+  });
+  return (candidates || []).sort(function (first, second) { return first - second; });
+}
+
+function scanMatchingRowNumbers_(sheet, headers, filters, lastRow) {
+  const rows = sheet.getRange(2, 1, lastRow - 1, sheet.getLastColumn()).getValues();
+  const fields = Object.keys(filters);
+  const matchingRows = [];
+  rows.forEach(function (row, index) {
+    const matched = fields.every(function (field) {
+      const value = row[headers[field] - 1];
+      const serialized = value instanceof Date ? value.toISOString() : String(value);
+      return serialized === String(filters[field]);
+    });
+    if (matched) matchingRows.push(index + 2);
+  });
+  return matchingRows;
+}
+
+function readRowsByIndexes_(sheet, rowIndexes, headers) {
+  if (!rowIndexes.length) return [];
+  const wanted = {};
+  rowIndexes.forEach(function (row) { wanted[row] = true; });
+  const rowsByIndex = {};
+  let start = rowIndexes[0];
+  let end = start;
+  function readBlock_(first, last) {
+    const block = sheet.getRange(first, 1, last - first + 1, sheet.getLastColumn()).getValues();
+    block.forEach(function (row, index) {
+      const rowNumber = first + index;
+      if (wanted[rowNumber]) rowsByIndex[rowNumber] = row;
+    });
+  }
+  for (let index = 1; index < rowIndexes.length; index += 1) {
+    if (rowIndexes[index] - start < 50) {
+      end = rowIndexes[index];
+      continue;
+    }
+    readBlock_(start, end);
+    start = rowIndexes[index];
+    end = start;
+  }
+  readBlock_(start, end);
+  return rowIndexes.map(function (row) { return rowsByIndex[row]; });
+}
+
+function rowToRecord_(row, headers) {
+  const record = {};
+  Object.keys(headers).forEach(function (header) {
+    const value = row[headers[header] - 1];
+    record[header] = value instanceof Date ? value.toISOString() : value;
+  });
+  return record;
+}
+
+function bumpDataRevision_(sheetName) {
+  PropertiesService.getScriptProperties().setProperty('DATA_REVISION_' + sheetName, Utilities.getUuid());
+}
+
+function getRecord(sheetName, recordId) {
+  const normalizedName = normalizeModuleName_(sheetName);
+  requireModuleAccess_(normalizedName, 'read');
+  const sheet = getDataSheet_(normalizedName);
+  const row = findRowById_(sheet, String(recordId));
+  if (!row) return null;
+  return serializeRecord_(getRowObject_(sheet, row, getHeaderMap_(sheet)));
+}
+
+function appendAuditLog_(actorEmail, action, entityModule, entityId, oldValue, newValue) {
+  const sheet = getDataSheet_('Audit_Logs');
+  const headers = getHeaderMap_(sheet);
+  const timestamp = new Date();
+  const record = {
+    ID: Utilities.getUuid(),
+    Created_At: timestamp,
+    Updated_At: timestamp,
+    Employee_ID: getEmployeeId_(actorEmail),
+    Actor_Email: actorEmail,
+    Action: action,
+    Entity_Module: entityModule,
+    Entity_ID: entityId,
+    Event_At: timestamp,
+    Old_Value_JSON: oldValue === null ? '' : JSON.stringify(oldValue),
+    New_Value_JSON: newValue === null ? '' : JSON.stringify(newValue),
+  };
+  sheet.appendRow(Object.keys(headers).map(function (header) {
+    return record[header] === undefined ? '' : safeSheetValue_(record[header]);
+  }));
+}
+
+function safeSheetValue_(value) {
+  return typeof value === 'string' && value.charAt(0) === '=' ? "'" + value : value;
+}

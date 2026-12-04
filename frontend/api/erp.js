@@ -1,0 +1,110 @@
+const MAX_FILE_BYTES = 2.5 * 1024 * 1024;
+
+const ALLOWED_ACTIONS = new Set([
+  'getErpBootstrap',
+  'getDashboardSnapshot',
+  'getSystemStatus',
+  'listRecords',
+  'searchRecords',
+  'getRecord',
+  'saveRecord',
+  'uploadFile',
+  'searchFiles',
+  'getAuthorizedFilePreview',
+  'postInventoryMovement',
+  'releaseQcStock',
+]);
+
+export default async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST');
+    return res.status(405).json({ error: 'Use POST for ERP API requests.' });
+  }
+
+  let config;
+  try {
+    config = getServerConfig();
+  } catch {
+    return res.status(503).json({
+      error: 'ERP backend is not configured. Set GAS_API_URL and ERP_PROXY_TOKEN in Vercel.',
+      code: 'PENDING_CONFIGURATION',
+    });
+  }
+  if (!config) {
+    return res.status(503).json({
+      error: 'ERP backend is not configured. Set GAS_API_URL and ERP_PROXY_TOKEN in Vercel.',
+      code: 'PENDING_CONFIGURATION',
+    });
+  }
+
+  const action = String(req.body?.action || '');
+  const args = Array.isArray(req.body?.args) ? req.body.args : [];
+  if (!ALLOWED_ACTIONS.has(action)) {
+    return res.status(400).json({ error: 'Unsupported ERP API action.' });
+  }
+  if (action === 'uploadFile') {
+    const upload = args[0];
+    if (!upload || typeof upload.base64Data !== 'string') {
+      return res.status(400).json({ error: 'A valid upload payload is required.' });
+    }
+    if (upload.base64Data.length > Math.ceil(MAX_FILE_BYTES * 4 / 3) + 8) {
+      return res.status(413).json({ error: 'Vercel uploads are limited to 2.5 MB per file.' });
+    }
+  }
+
+  const accessToken = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  if (!accessToken || accessToken.length > 4096) {
+    return res.status(401).json({ error: 'Sign in with your ERP email and password first.' });
+  }
+
+  try {
+    const upstream = await fetch(config.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: JSON.stringify({
+        proxyToken: config.proxyToken,
+        accessToken,
+        action,
+        args,
+      }),
+      redirect: 'follow',
+      cache: 'no-store',
+    });
+    const responseText = await upstream.text();
+    let response;
+    try {
+      response = JSON.parse(responseText);
+    } catch {
+      throw new Error('Apps Script returned an unreadable response. Check the web app deployment and URL.');
+    }
+    if (!upstream.ok || !response.ok) {
+      const code = String(response.code || '');
+      const status = code === 'UNAUTHENTICATED' ? 401
+        : code === 'AUTH_NOT_CONFIGURED' ? 503
+          : upstream.ok ? 400 : 502;
+      return res.status(status).json({
+        error: response.error || 'The Apps Script backend rejected the request.',
+        code,
+      });
+    }
+    return res.status(200).json({ data: response.data });
+  } catch (error) {
+    console.error('ERP API request failed:', error instanceof Error ? error.message : 'Unknown error');
+    return res.status(502).json({
+      error: error instanceof Error ? error.message : 'The ERP backend could not be reached.',
+    });
+  }
+}
+
+function getServerConfig() {
+  const url = String(process.env.GAS_API_URL || '').trim();
+  const proxyToken = String(process.env.ERP_PROXY_TOKEN || '');
+  if (!url || proxyToken.length < 32) return null;
+  const parsed = new URL(url);
+  if (parsed.protocol !== 'https:' || parsed.hostname !== 'script.google.com' || !parsed.pathname.endsWith('/exec')) {
+    throw new Error('Invalid Apps Script deployment URL.');
+  }
+  return { url: parsed.toString(), proxyToken };
+}

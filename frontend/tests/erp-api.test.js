@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict';
+import { afterEach, test } from 'node:test';
+import handler from '../api/erp.js';
+
+const originalEnv = {
+  GAS_API_URL: process.env.GAS_API_URL,
+  ERP_PROXY_TOKEN: process.env.ERP_PROXY_TOKEN,
+};
+const originalFetch = globalThis.fetch;
+
+afterEach(() => {
+  Object.entries(originalEnv).forEach(([key, value]) => {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  });
+  globalThis.fetch = originalFetch;
+});
+
+function responseRecorder() {
+  return {
+    statusCode: 200,
+    headers: {},
+    body: undefined,
+    setHeader(name, value) { this.headers[name] = value; return this; },
+    status(code) { this.statusCode = code; return this; },
+    json(value) { this.body = value; return this; },
+  };
+}
+
+function configureServer() {
+  process.env.GAS_API_URL = 'https://script.google.com/macros/s/deployment/exec';
+  process.env.ERP_PROXY_TOKEN = 'server-only-proxy-secret-with-more-than-32-characters';
+}
+
+test('rejects methods other than POST', async () => {
+  const res = responseRecorder();
+  await handler({ method: 'GET', headers: {} }, res);
+  assert.equal(res.statusCode, 405);
+  assert.equal(res.headers.Allow, 'POST');
+});
+
+test('reports missing Apps Script configuration instead of returning demo data', async () => {
+  delete process.env.GAS_API_URL;
+  delete process.env.ERP_PROXY_TOKEN;
+  const res = responseRecorder();
+  await handler({ method: 'POST', headers: {}, body: { action: 'getErpBootstrap' } }, res);
+  assert.equal(res.statusCode, 503);
+  assert.equal(res.body.code, 'PENDING_CONFIGURATION');
+});
+
+test('forwards only the session token and approved ERP action to Apps Script', async () => {
+  configureServer();
+  let requestBody;
+  globalThis.fetch = async (url, init) => {
+    assert.equal(String(url), process.env.GAS_API_URL);
+    requestBody = JSON.parse(init.body);
+    return Response.json({ ok: true, data: { role: 'ADMIN' } });
+  };
+
+  const res = responseRecorder();
+  await handler({
+    method: 'POST',
+    headers: { authorization: 'Bearer short-lived-apps-script-token' },
+    body: { action: 'getErpBootstrap', args: [] },
+  }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.body.data, { role: 'ADMIN' });
+  assert.equal(requestBody.accessToken, 'short-lived-apps-script-token');
+  assert.equal(requestBody.proxyToken, process.env.ERP_PROXY_TOKEN);
+  assert.equal(requestBody.action, 'getErpBootstrap');
+  assert.equal(Object.prototype.hasOwnProperty.call(requestBody, 'email'), false);
+});
+
+test('requires a session token before contacting Apps Script', async () => {
+  configureServer();
+  let backendCalled = false;
+  globalThis.fetch = async () => { backendCalled = true; return Response.json({}); };
+  const res = responseRecorder();
+  await handler({
+    method: 'POST',
+    headers: {},
+    body: { action: 'getErpBootstrap', args: [] },
+  }, res);
+  assert.equal(res.statusCode, 401);
+  assert.equal(backendCalled, false);
+});
+
+test('maps Apps Script session revocation to an unauthorized response', async () => {
+  configureServer();
+  globalThis.fetch = async () => Response.json({
+    ok: false,
+    code: 'UNAUTHENTICATED',
+    error: 'Your ERP session is no longer active.',
+  });
+  const res = responseRecorder();
+  await handler({
+    method: 'POST',
+    headers: { authorization: 'Bearer revoked-session-token' },
+    body: { action: 'getErpBootstrap', args: [] },
+  }, res);
+  assert.equal(res.statusCode, 401);
+  assert.equal(res.body.code, 'UNAUTHENTICATED');
+});
+
+test('rejects unlisted API actions before contacting Apps Script', async () => {
+  configureServer();
+  let backendCalled = false;
+  globalThis.fetch = async () => { backendCalled = true; return Response.json({}); };
+  const res = responseRecorder();
+  await handler({
+    method: 'POST',
+    headers: { authorization: 'Bearer session-token' },
+    body: { action: 'setupMasterSpreadsheet' },
+  }, res);
+  assert.equal(res.statusCode, 400);
+  assert.match(res.body.error, /Unsupported/);
+  assert.equal(backendCalled, false);
+});

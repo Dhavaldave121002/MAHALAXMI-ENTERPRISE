@@ -1,0 +1,635 @@
+const PLATFORM_NAMES = [
+  'Amazon',
+  'Flipkart',
+  'Meesho',
+  'Myntra',
+  'JioMart',
+  'Snapdeal',
+  'Shopsy',
+  'Walmart',
+  'Shopify',
+];
+
+function getErpBootstrap() {
+  const email = getIdentity_();
+  const profile = getRoleProfile_(email);
+  const permissions = getPermissionSnapshot_(profile);
+  const visibleModules = permissions.read.filter(function (name) {
+    return name !== 'Product_Images';
+  });
+  return {
+    user: email,
+    role: profile.role,
+    modules: visibleModules,
+    writableModules: permissions.write,
+    creatableModules: permissions.create || [],
+    updatableModules: permissions.update || [],
+    approvableModules: permissions.approve,
+    uploadableModules: permissions.upload,
+    schemas: visibleModules.reduce(function (result, name) {
+      result[name] = DATA_SCHEMAS[name];
+      return result;
+    }, {}),
+    requiredFields: visibleModules.reduce(function (result, name) {
+      result[name] = REQUIRED_FIELDS[name] || [];
+      return result;
+    }, {}),
+    connection: getConnectionStatus_(),
+  };
+}
+
+function getSystemStatus() {
+  getRoleProfile_(getIdentity_());
+  return getConnectionStatus_();
+}
+
+function getConnectionStatus_() {
+  const properties = PropertiesService.getScriptProperties();
+  const spreadsheetId = properties.getProperty('MASTER_SPREADSHEET_ID');
+  const spreadsheetStatus = { status: 'PENDING_CONFIGURATION', detail: 'Master spreadsheet has not been initialized.' };
+  if (spreadsheetId) {
+    try {
+      const spreadsheet = SpreadsheetApp.openById(spreadsheetId);
+      const missing = Object.keys(DATA_SCHEMAS).filter(function (name) {
+        return !spreadsheet.getSheetByName(name);
+      });
+      spreadsheetStatus.status = missing.length ? 'PENDING_CONFIGURATION' : 'CONNECTED';
+      spreadsheetStatus.detail = missing.length
+        ? 'Missing tabs: ' + missing.join(', ')
+        : 'Master spreadsheet opened and all ERP tabs are present.';
+    } catch (error) {
+      spreadsheetStatus.status = 'FAILED';
+      spreadsheetStatus.detail = error.message;
+    }
+  }
+
+  const driveStatus = { status: 'PENDING_CONFIGURATION', detail: 'Master Drive folder has not been created.' };
+  try {
+    const folders = DriveApp.getFoldersByName(STORAGE_CONFIG.rootFolderName);
+    if (folders.hasNext()) {
+      const root = folders.next();
+      const missingFolders = STORAGE_CONFIG.folders.filter(function (name) {
+        return !root.getFoldersByName(name).hasNext();
+      });
+      driveStatus.status = missingFolders.length ? 'PENDING_CONFIGURATION' : 'CONNECTED';
+      driveStatus.detail = missingFolders.length
+        ? 'Missing folders: ' + missingFolders.join(', ')
+        : 'Master folder and all required storage folders are present.';
+    }
+  } catch (error) {
+    driveStatus.status = 'FAILED';
+    driveStatus.detail = error.message;
+  }
+
+  return {
+    frontend: { status: 'CONNECTED', detail: 'Authenticated ERP web app loaded.' },
+    authentication: { status: 'TESTED_SUCCESSFULLY', detail: 'ERP email/password identity was verified for this request.' },
+    spreadsheet: spreadsheetStatus,
+    drive: driveStatus,
+    marketplace: {
+      status: 'PENDING_CONFIGURATION',
+      detail: 'Marketplace API credentials are not connected or verified.',
+    },
+    platformLogos: {
+      status: 'PENDING_CONFIGURATION',
+      detail: 'Use text identities until licensed brand artwork is uploaded and verified.',
+    },
+  };
+}
+
+function getDashboardSnapshot() {
+  const profile = getRoleProfile_(getIdentity_());
+  const access = getPermissionSnapshot_(profile);
+  const spreadsheet = getSpreadsheet_();
+  const today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  const canRead = function (moduleName) { return access.read.indexOf(moduleName) !== -1; };
+  const tableCount = function (moduleName) {
+    if (!canRead(moduleName)) return null;
+    const sheet = spreadsheet.getSheetByName(moduleName);
+    if (!sheet) throw new Error('Database tab ' + moduleName + ' is missing. Run setupDatabaseSheets().');
+    return Math.max(0, sheet.getLastRow() - 1);
+  };
+
+  const products = canRead('Products')
+    ? readProductCards_(spreadsheet, canRead('Inventory'), canRead('Product_Images'))
+    : null;
+  const orderCounts = ['D2C_Orders', 'Marketplace_Orders', 'B2B_Orders'].map(function (name) {
+    return tableCount(name);
+  });
+  const totalOrders = orderCounts.every(function (count) { return count !== null; }) ? orderCounts.reduce(function (sum, count) {
+    return sum + count;
+  }, 0) : null;
+
+  return {
+    today: today,
+    kpis: {
+      totalOrders: totalOrders,
+      totalProducts: tableCount('Products'),
+      todayProduction: canRead('Production_Entries') ? sumTodayProduction_(today, spreadsheet) : null,
+      totalInventory: canRead('Inventory') ? sumInventoryBalances_(spreadsheet) : null,
+      settledReceipts: canRead('Finance') ? sumReceiptTransactions_(spreadsheet) : null,
+      totalTeam: tableCount('Employees'),
+      overdueTasks: canRead('Tasks') || canRead('Design_Tasks') ? countOverdueTasks_(today, canRead, spreadsheet) : null,
+    },
+    counts: Object.keys(DATA_SCHEMAS).reduce(function (result, name) {
+      if (['Audit_Logs', 'File_Metadata', 'Product_Images'].indexOf(name) === -1) result[name] = tableCount(name);
+      return result;
+    }, {}),
+    products: products,
+    platforms: canRead('Marketplace_Orders') ? getPlatformCounts_(spreadsheet) : null,
+  };
+}
+
+function readProductCards_(spreadsheet, canReadInventory, canReadProductImages) {
+  const productSheet = getDashboardSheet_(spreadsheet, 'Products');
+  const productHeaders = getHeaderMap_(productSheet);
+  const products = productSheet.getLastRow() > 1
+    ? productSheet.getRange(2, 1, Math.min(4, productSheet.getLastRow() - 1), productSheet.getLastColumn()).getValues()
+    : [];
+  const imageSheet = canReadProductImages ? getDashboardSheet_(spreadsheet, 'Product_Images') : null;
+  const imageHeaders = imageSheet ? getHeaderMap_(imageSheet) : {};
+  const inventorySheet = canReadInventory ? getDashboardSheet_(spreadsheet, 'Inventory') : null;
+  const inventoryHeaders = inventorySheet ? getHeaderMap_(inventorySheet) : {};
+  return products.map(function (row) {
+    const id = String(row[productHeaders.ID - 1]);
+    const imageRows = canReadProductImages
+      ? findDashboardRowsByValue_(imageSheet, imageHeaders.Product_ID, id)
+      : [];
+    const image = imageRows.filter(function (imageRow) {
+      return String(imageRow[imageHeaders.Product_ID - 1]) === id;
+    })[0];
+    const inventoryRows = canReadInventory
+      ? findDashboardRowsByValue_(inventorySheet, inventoryHeaders.Item_ID, id)
+      : [];
+    const ledgerStock = canReadInventory ? inventoryRows.reduce(function (sum, inventoryRow) {
+      return String(inventoryRow[inventoryHeaders.Item_Type - 1]).toUpperCase() === 'PRODUCT'
+        && String(inventoryRow[inventoryHeaders.Item_ID - 1]) === id
+        ? sum + (Number(inventoryRow[inventoryHeaders.Quantity - 1]) || 0)
+        : sum;
+    }, 0) : null;
+    const fileId = image && String(image[imageHeaders.File_ID - 1] || '');
+    return {
+      id: id,
+      name: row[productHeaders.Product_Name - 1],
+      sku: row[productHeaders.SKU - 1],
+      price: row[productHeaders.Selling_Price - 1],
+      stock: ledgerStock,
+      status: row[productHeaders.Status - 1],
+      imageUrl: fileId ? 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(fileId) + '&sz=w480' : '',
+    };
+  });
+}
+
+function findDashboardRowsByValue_(sheet, column, value) {
+  if (!sheet || !column || sheet.getLastRow() < 2) return [];
+  const matches = sheet.getRange(2, column, sheet.getLastRow() - 1, 1)
+    .createTextFinder(String(value))
+    .matchEntireCell(true)
+    .findAll()
+    .map(function (range) { return range.getRow(); });
+  return readRowsByIndexes_(sheet, matches, getHeaderMap_(sheet));
+}
+
+function getDashboardSheet_(spreadsheet, sheetName) {
+  const sheet = spreadsheet.getSheetByName(sheetName);
+  if (!sheet) throw new Error('Database tab ' + sheetName + ' is missing. Run setupDatabaseSheets().');
+  return sheet;
+}
+
+function sumInventoryBalances_(spreadsheet) {
+  const sheet = getDashboardSheet_(spreadsheet, 'Inventory');
+  const headers = getHeaderMap_(sheet);
+  if (!headers.Quantity || sheet.getLastRow() < 2) return 0;
+  const values = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+  return values.reduce(function (sum, row) {
+    return sum
+      + (Number(row[headers.Quantity - 1]) || 0)
+      + (headers.Reserved_Quantity ? Number(row[headers.Reserved_Quantity - 1]) || 0 : 0);
+  }, 0);
+}
+
+function sumTodayProduction_(today, spreadsheet) {
+  const sheet = getDashboardSheet_(spreadsheet, 'Production_Entries');
+  const headers = getHeaderMap_(sheet);
+  if (!headers.Entry_Date || !headers.Quantity || sheet.getLastRow() < 2) return 0;
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+  return rows.reduce(function (sum, row) {
+    const date = row[headers.Entry_Date - 1];
+    const dateKey = date instanceof Date
+      ? Utilities.formatDate(date, Session.getScriptTimeZone(), 'yyyy-MM-dd')
+      : String(date).substring(0, 10);
+    return dateKey === today ? sum + (Number(row[headers.Quantity - 1]) || 0) : sum;
+  }, 0);
+}
+
+function sumReceiptTransactions_(spreadsheet) {
+  const sheet = getDashboardSheet_(spreadsheet, 'Finance');
+  const headers = getHeaderMap_(sheet);
+  if (!headers.Transaction_Type || !headers.Amount || sheet.getLastRow() < 2) return 0;
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+  return rows.reduce(function (sum, row) {
+    const transactionType = String(row[headers.Transaction_Type - 1]).toUpperCase();
+    return transactionType === 'RECEIPT' || transactionType === 'SETTLEMENT_RECEIPT'
+      ? sum + (Number(row[headers.Amount - 1]) || 0)
+      : sum;
+  }, 0);
+}
+
+function countOverdueTasks_(today, canRead, spreadsheet) {
+  return ['Tasks', 'Design_Tasks'].reduce(function (count, name) {
+    if (!canRead(name)) return count;
+    const sheet = getDashboardSheet_(spreadsheet, name);
+    const headers = getHeaderMap_(sheet);
+    if (!headers.Due_Date || !headers.Status || sheet.getLastRow() < 2) return count;
+    const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+    return count + rows.filter(function (row) {
+      const dueDate = row[headers.Due_Date - 1];
+      const due = dueDate instanceof Date
+        ? Utilities.formatDate(dueDate, Session.getScriptTimeZone(), 'yyyy-MM-dd')
+        : String(dueDate).substring(0, 10);
+      const status = String(row[headers.Status - 1]).toUpperCase();
+      return due && due < today && ['DONE', 'COMPLETED', 'CANCELLED', 'CLOSED'].indexOf(status) === -1;
+    }).length;
+  }, 0);
+}
+
+function getPlatformCounts_(spreadsheet) {
+  const sheet = getDashboardSheet_(spreadsheet, 'Marketplace_Orders');
+  const headers = getHeaderMap_(sheet);
+  const result = PLATFORM_NAMES.map(function (name) {
+    return { name: name, orders: 0, pending: 0, ready: 0, dispatched: 0, returns: 0 };
+  });
+  if (!headers.Marketplace || sheet.getLastRow() < 2) return result;
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+  rows.forEach(function (row) {
+    const platform = result.filter(function (item) {
+      return item.name.toLowerCase() === String(row[headers.Marketplace - 1]).toLowerCase();
+    })[0];
+    if (!platform) return;
+    platform.orders += 1;
+    const status = headers.Status ? String(row[headers.Status - 1]).toUpperCase() : '';
+    if (status.indexOf('PENDING') !== -1) platform.pending += 1;
+    if (status.indexOf('READY') !== -1) platform.ready += 1;
+    if (status.indexOf('DISPATCH') !== -1 || status.indexOf('SHIPPED') !== -1) platform.dispatched += 1;
+    if (status.indexOf('RETURN') !== -1) platform.returns += 1;
+  });
+  return result;
+}
+
+function searchRecords(sheetName, query, options) {
+  const moduleName = normalizeModuleName_(sheetName);
+  requireModuleAccess_(moduleName, 'read');
+  const search = String(query || '').trim();
+  if (!search) return listRecords(moduleName, options);
+  if (search.length > 100) throw new Error('Search queries must be 100 characters or fewer.');
+
+  const sheet = getDataSheet_(moduleName);
+  const headers = getHeaderMap_(sheet);
+  const settings = options || {};
+  const offset = Math.max(0, Number(settings.offset) || 0);
+  const limit = Math.min(200, Math.max(1, Number(settings.limit) || 100));
+  const revision = PropertiesService.getScriptProperties().getProperty('DATA_REVISION_' + moduleName) || '0';
+  const cache = CacheService.getScriptCache();
+  const cacheKey = getListCacheKey_(moduleName, revision, { _search: search }, offset, limit);
+  const cached = cache.get(cacheKey);
+  if (cached) return JSON.parse(cached);
+
+  const searchable = Object.keys(headers).filter(function (name) {
+    return /(name|sku|code|number|title|description|email|phone|platform|status|source|category|type|batch|shift|location|tracking|carrier|department|role)/i.test(name);
+  });
+  const rowMatches = {};
+  if (sheet.getLastRow() > 1) {
+    searchable.forEach(function (field) {
+      sheet.getRange(2, headers[field], sheet.getLastRow() - 1, 1)
+        .createTextFinder(search)
+        .matchCase(false)
+        .findAll()
+        .forEach(function (range) { rowMatches[range.getRow()] = true; });
+    });
+  }
+  const matchingRows = Object.keys(rowMatches).map(Number).sort(function (a, b) { return a - b; });
+  const pageRows = readRowsByIndexes_(sheet, matchingRows.slice(offset, offset + limit), headers);
+  const result = {
+    records: pageRows.map(function (row) { return rowToRecord_(row, headers); }),
+    offset: offset,
+    limit: limit,
+    total: matchingRows.length,
+  };
+  const serialized = JSON.stringify(result);
+  if (Utilities.newBlob(serialized).getBytes().length <= 90000) cache.put(cacheKey, serialized, 30);
+  return result;
+}
+
+const INVENTORY_DIRECTIONS = {
+  RECEIPT: 1,
+  QC_PASS: 1,
+  RETURN_RESALE: 1,
+  TRANSFER_IN: 1,
+  ADJUSTMENT_IN: 1,
+  SALE_RESERVATION: -1,
+  DISPATCH: 0,
+  TRANSFER_OUT: -1,
+  ADJUSTMENT_OUT: -1,
+};
+
+function postInventoryMovement(payload) {
+  if (!payload || typeof payload !== 'object') throw new Error('Inventory movement data is required.');
+  const identity = requireModuleAccess_('Inventory_Transactions', 'write');
+  const itemType = String(payload.itemType || '').toUpperCase();
+  const itemSheet = itemType === 'PRODUCT' ? 'Products' : itemType === 'RAW_MATERIAL' ? 'Raw_Materials' : '';
+  if (!itemSheet) throw new Error('itemType must be PRODUCT or RAW_MATERIAL.');
+  const itemId = String(payload.itemId || '');
+  requireRecordExists_(itemSheet, itemId);
+  const location = String(payload.location || '').trim();
+  const transactionType = String(payload.transactionType || '').toUpperCase();
+  const direction = INVENTORY_DIRECTIONS[transactionType];
+  if (direction === undefined) throw new Error('Unsupported inventory transaction type.');
+  const quantity = Number(payload.quantity);
+  if (!isFinite(quantity) || quantity <= 0) throw new Error('quantity must be a positive number.');
+  const idempotencyKey = String(payload.idempotencyKey || '').trim();
+  if (!idempotencyKey) throw new Error('An idempotencyKey is required for every stock movement.');
+  if (!location) throw new Error('A stock location is required.');
+  const sourceModule = String(payload.sourceModule || '');
+  const sourceId = String(payload.sourceId || '');
+  const batchId = String(payload.batchId || '');
+  if (batchId) requireRecordExists_('Production_Batches', batchId);
+  if (transactionType.indexOf('ADJUSTMENT_') === 0 && identity.role !== 'ADMIN') {
+    throw new Error('Only an administrator can post inventory adjustments.');
+  }
+
+  const ledger = getDataSheet_('Inventory_Transactions');
+  const balanceSheet = getDataSheet_('Inventory');
+  const ledgerHeaders = getHeaderMap_(ledger);
+  const balanceHeaders = getHeaderMap_(balanceSheet);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  let ledgerRow = 0;
+  let balanceRow = 0;
+  let previousBalance = null;
+  let newBalanceCreated = false;
+  try {
+    const duplicate = findUniqueValueRow_(ledger, ledgerHeaders.Idempotency_Key, idempotencyKey);
+    if (duplicate) throw new Error('This inventory idempotency key has already been used.');
+    validateMovementSource_(transactionType, itemType, sourceModule, sourceId, itemId, quantity, batchId, location);
+    const existing = findInventoryBalanceRow_(balanceSheet, balanceHeaders, itemType, itemId, location);
+    if (existing && existing.duplicate) throw new Error('Duplicate inventory balance rows exist for this item and location.');
+    balanceRow = existing ? existing.row : 0;
+    const oldBalance = balanceRow
+      ? Number(balanceSheet.getRange(balanceRow, balanceHeaders.Quantity).getValue()) || 0
+      : 0;
+    const oldReserved = balanceRow && balanceHeaders.Reserved_Quantity
+      ? Number(balanceSheet.getRange(balanceRow, balanceHeaders.Reserved_Quantity).getValue()) || 0
+      : 0;
+    const delta = quantity * direction;
+    const reservedDelta = transactionType === 'SALE_RESERVATION' ? quantity
+      : transactionType === 'DISPATCH' ? -quantity
+        : 0;
+    const nextBalance = oldBalance + delta;
+    const nextReserved = oldReserved + reservedDelta;
+    if (nextBalance < 0) throw new Error('Insufficient stock at ' + location + '. Available: ' + oldBalance + '.');
+    if (nextReserved < 0) throw new Error('Insufficient reserved stock at ' + location + '. Reserved: ' + oldReserved + '.');
+
+    const now = new Date();
+    const transactionId = Utilities.getUuid();
+    const transaction = {
+      ID: transactionId,
+      Created_At: now,
+      Updated_At: now,
+      Employee_ID: getEmployeeId_(identity.email),
+      Item_Type: itemType,
+      Item_ID: itemId,
+      Batch_ID: batchId,
+      Location: location,
+      Transaction_Type: transactionType,
+      Quantity: quantity,
+      Quantity_Delta: delta,
+      Balance_After: nextBalance,
+      Reserved_Delta: reservedDelta,
+      Reserved_After: nextReserved,
+      Source_Module: sourceModule,
+      Source_ID: sourceId,
+      Idempotency_Key: idempotencyKey,
+      QC_Status: transactionType === 'QC_PASS' ? 'PASSED' : '',
+    };
+
+    if (balanceRow) {
+      previousBalance = balanceSheet.getRange(balanceRow, 1, 1, balanceSheet.getLastColumn()).getValues()[0];
+      const balance = getRowObject_(balanceSheet, balanceRow, balanceHeaders);
+      balance.Quantity = nextBalance;
+      if (balanceHeaders.Reserved_Quantity) balance.Reserved_Quantity = nextReserved;
+      balance.Last_Transaction_ID = transactionId;
+      balance.Status = 'ACTIVE';
+      balance.Updated_At = now;
+      balance.Employee_ID = getEmployeeId_(identity.email);
+      balanceSheet.getRange(balanceRow, 1, 1, Object.keys(balanceHeaders).length)
+        .setValues([Object.keys(balanceHeaders).map(function (field) {
+          return balance[field] === undefined || balance[field] === null ? '' : balance[field];
+        })]);
+    } else {
+      const newBalance = {
+        ID: Utilities.getUuid(),
+        Created_At: now,
+        Updated_At: now,
+        Employee_ID: getEmployeeId_(identity.email),
+        Item_Type: itemType,
+        Item_ID: itemId,
+        Location: location,
+        Quantity: nextBalance,
+        Reserved_Quantity: nextReserved,
+        Last_Transaction_ID: transactionId,
+        Status: 'ACTIVE',
+      };
+      balanceSheet.appendRow(Object.keys(balanceHeaders).map(function (field) { return newBalance[field] || ''; }));
+      balanceRow = balanceSheet.getLastRow();
+      newBalanceCreated = true;
+    }
+    ledger.appendRow(Object.keys(ledgerHeaders).map(function (field) {
+      return transaction[field] === undefined ? '' : safeSheetValue_(transaction[field]);
+    }));
+    ledgerRow = ledger.getLastRow();
+    bumpDataRevision_('Inventory');
+    bumpDataRevision_('Inventory_Transactions');
+    appendAuditLog_(identity.email, 'INVENTORY_' + transactionType, 'Inventory_Transactions', transactionId, null, transaction);
+    return { transaction: serializeRecord_(transaction), balance: nextBalance };
+  } catch (error) {
+    if (ledgerRow) ledger.deleteRow(ledgerRow);
+    if (balanceRow && previousBalance) {
+      balanceSheet.getRange(balanceRow, 1, 1, previousBalance.length).setValues([previousBalance]);
+    } else if (balanceRow && newBalanceCreated) {
+      balanceSheet.deleteRow(balanceRow);
+    }
+    throw error;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function validateMovementSource_(transactionType, itemType, sourceModule, sourceId, itemId, quantity, batchId, location) {
+  if (transactionType === 'QC_PASS') {
+    if (itemType !== 'PRODUCT' || sourceModule !== 'QC_Inspections' || !sourceId) {
+      throw new Error('QC_PASS stock must reference an inspection record.');
+    }
+    const inspection = readRecordInternal_('QC_Inspections', sourceId);
+    if (!inspection) throw new Error('The QC inspection does not exist.');
+    const result = String(inspection.Result).toUpperCase();
+    if (result !== 'PASS' && result !== 'PARTIAL_PASS') throw new Error('Only QC-passed quantity can enter approved inventory.');
+    if (String(inspection.Product_ID || '') !== itemId) throw new Error('The inspection product does not match the inventory item.');
+    if (batchId && String(inspection.Batch_ID || '') !== batchId) throw new Error('The inspection batch does not match the inventory batch.');
+    const alreadyReleased = sumQcReleasedQuantity_(sourceId);
+    if (alreadyReleased + quantity > Number(inspection.Pass_Qty || 0)) {
+      throw new Error('The stock release exceeds the QC-passed quantity.');
+    }
+    return;
+  }
+
+  if (transactionType === 'RECEIPT') {
+    if (itemType !== 'RAW_MATERIAL' || sourceModule !== 'GRN' || !sourceId) {
+      throw new Error('Raw material receipts must reference a GRN; finished products must pass QC first.');
+    }
+  } else if (transactionType === 'SALE_RESERVATION' || transactionType === 'DISPATCH') {
+    if (itemType !== 'PRODUCT') throw new Error('Sales movements can only reserve or dispatch product stock.');
+    if (ORDER_SHEETS.concat(['Sales_Orders']).indexOf(sourceModule) === -1 || !sourceId) {
+      throw new Error('Sales movements must reference a D2C, marketplace, B2B, or sales order.');
+    }
+    if (transactionType === 'DISPATCH' && sumOrderReservedQuantity_(sourceModule, sourceId, itemId) < quantity) {
+      throw new Error('Dispatch quantity exceeds the stock reserved for this order.');
+    }
+  } else if (transactionType === 'RETURN_RESALE') {
+    if (sourceModule !== 'Returns' || !sourceId) throw new Error('Return stock must reference a return record.');
+    const returnRecord = readRecordInternal_('Returns', sourceId);
+    if (!returnRecord || String(returnRecord.Status || '').toUpperCase() !== 'RESELLABLE') {
+      throw new Error('Only inspected, resellable returns can be added back to available stock.');
+    }
+  } else if (transactionType === 'TRANSFER_IN' || transactionType === 'TRANSFER_OUT') {
+    if (sourceModule !== 'Stock_Transfers' || !sourceId) throw new Error('Transfer movements must reference a stock transfer.');
+    const transfer = readRecordInternal_('Stock_Transfers', sourceId);
+    if (!transfer) throw new Error('The linked stock transfer does not exist.');
+    if (String(transfer.Item_ID || '') !== itemId
+      || String(transfer.Item_Type || '').toUpperCase() !== itemType
+      || Number(transfer.Quantity) !== quantity) {
+      throw new Error('Movement item and quantity must match the linked stock transfer.');
+    }
+    if (transactionType === 'TRANSFER_OUT') {
+      if (String(transfer.From_Location || '') !== location) {
+        throw new Error('Transfer-out location does not match the stock transfer source.');
+      }
+      if (sumTransferQuantity_(sourceId, 'TRANSFER_OUT') + quantity > Number(transfer.Quantity)) {
+        throw new Error('Transfer-out quantity exceeds the stock transfer quantity.');
+      }
+    } else {
+      if (String(transfer.To_Location || '') !== location) {
+        throw new Error('Transfer-in location does not match the stock transfer destination.');
+      }
+      const alreadyOut = sumTransferQuantity_(sourceId, 'TRANSFER_OUT');
+      const alreadyIn = sumTransferQuantity_(sourceId, 'TRANSFER_IN');
+      if (alreadyOut - alreadyIn < quantity) {
+        throw new Error('Transfer-in cannot exceed the quantity moved out of the source location.');
+      }
+    }
+  }
+
+  if (sourceModule && sourceId) requireRecordExists_(normalizeModuleName_(sourceModule), sourceId);
+  if (transactionType === 'QC_PASS' && quantity <= 0) throw new Error('QC-passed quantity must be positive.');
+}
+
+function readRecordInternal_(sheetName, recordId) {
+  const sheet = getDataSheet_(sheetName);
+  const row = findRowById_(sheet, recordId);
+  return row ? getRowObject_(sheet, row, getHeaderMap_(sheet)) : null;
+}
+
+function sumQcReleasedQuantity_(inspectionId) {
+  const sheet = getDataSheet_('Inventory_Transactions');
+  const headers = getHeaderMap_(sheet);
+  if (sheet.getLastRow() < 2) return 0;
+  const matches = sheet.getRange(2, headers.Source_ID, sheet.getLastRow() - 1, 1)
+    .createTextFinder(String(inspectionId))
+    .matchEntireCell(true)
+    .findAll();
+  return matches.reduce(function (sum, match) {
+    const row = sheet.getRange(match.getRow(), 1, 1, sheet.getLastColumn()).getValues()[0];
+    return row[headers.Source_Module - 1] === 'QC_Inspections' && row[headers.Transaction_Type - 1] === 'QC_PASS'
+      ? sum + (Number(row[headers.Quantity - 1]) || 0)
+      : sum;
+  }, 0);
+}
+
+function sumOrderReservedQuantity_(sourceModule, sourceId, itemId) {
+  const sheet = getDataSheet_('Inventory_Transactions');
+  const headers = getHeaderMap_(sheet);
+  if (sheet.getLastRow() < 2) return 0;
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+  return rows.reduce(function (sum, row) {
+    if (String(row[headers.Source_Module - 1]) !== sourceModule
+      || String(row[headers.Source_ID - 1]) !== sourceId
+      || String(row[headers.Item_ID - 1]) !== itemId) return sum;
+    const type = String(row[headers.Transaction_Type - 1]);
+    const quantity = Number(row[headers.Quantity - 1]) || 0;
+    if (type === 'SALE_RESERVATION') return sum + quantity;
+    if (type === 'DISPATCH') return sum - quantity;
+    return sum;
+  }, 0);
+}
+
+function sumTransferQuantity_(transferId, transactionType) {
+  const sheet = getDataSheet_('Inventory_Transactions');
+  const headers = getHeaderMap_(sheet);
+  if (sheet.getLastRow() < 2) return 0;
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+  return rows.reduce(function (sum, row) {
+    return String(row[headers.Source_Module - 1]) === 'Stock_Transfers'
+      && String(row[headers.Source_ID - 1]) === transferId
+      && String(row[headers.Transaction_Type - 1]) === transactionType
+      ? sum + (Number(row[headers.Quantity - 1]) || 0)
+      : sum;
+  }, 0);
+}
+
+function findInventoryBalanceRow_(sheet, headers, itemType, itemId, location) {
+  if (sheet.getLastRow() < 2) return null;
+  const matches = sheet.getRange(2, headers.Item_ID, sheet.getLastRow() - 1, 1)
+    .createTextFinder(String(itemId))
+    .matchEntireCell(true)
+    .findAll();
+  const rows = matches.filter(function (match) {
+    const values = sheet.getRange(match.getRow(), 1, 1, sheet.getLastColumn()).getValues()[0];
+    return String(values[headers.Item_Type - 1]) === itemType
+      && String(values[headers.Location - 1]) === location;
+  });
+  if (rows.length > 1) return { duplicate: true };
+  return rows.length ? { row: rows[0].getRow() } : null;
+}
+
+function findUniqueValueRow_(sheet, column, value) {
+  if (!column || sheet.getLastRow() < 2) return 0;
+  const match = sheet.getRange(2, column, sheet.getLastRow() - 1, 1)
+    .createTextFinder(String(value))
+    .matchEntireCell(true)
+    .findNext();
+  return match ? match.getRow() : 0;
+}
+
+function releaseQcStock(qcInspectionId, location, idempotencyKey) {
+  requireModuleAccess_('QC_Inspections', 'write');
+  const inspection = readRecordInternal_('QC_Inspections', String(qcInspectionId || ''));
+  if (!inspection) throw new Error('QC inspection was not found.');
+  const result = String(inspection.Result || '').toUpperCase();
+  if (result !== 'PASS' && result !== 'PARTIAL_PASS') {
+    throw new Error('Only QC pass or partial-pass inspections can release stock.');
+  }
+  const passedQuantity = Number(inspection.Pass_Qty) || 0;
+  if (passedQuantity <= 0) throw new Error('This inspection has no passed quantity to release.');
+  const remainingQuantity = passedQuantity - sumQcReleasedQuantity_(String(qcInspectionId));
+  if (remainingQuantity <= 0) throw new Error('All QC-passed quantity has already been released to inventory.');
+  return postInventoryMovement({
+    itemType: 'PRODUCT',
+    itemId: String(inspection.Product_ID || ''),
+    batchId: String(inspection.Batch_ID || ''),
+    location: String(location || 'RAW_PRODUCTION'),
+    transactionType: 'QC_PASS',
+    quantity: remainingQuantity,
+    sourceModule: 'QC_Inspections',
+    sourceId: String(qcInspectionId),
+    idempotencyKey: String(idempotencyKey || Utilities.getUuid()),
+  });
+}

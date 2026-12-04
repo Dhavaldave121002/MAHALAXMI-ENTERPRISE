@@ -1,0 +1,85 @@
+function doGet() {
+  return jsonOutput_({
+    service: 'Mahalaxmi Enterprise ERP API',
+    status: 'READY',
+    message: 'Use the authorized Vercel frontend.',
+  });
+}
+
+function doPost(event) {
+  const properties = PropertiesService.getScriptProperties();
+  const expectedToken = properties.getProperty('ERP_PROXY_TOKEN');
+  if (!expectedToken) return jsonOutput_({ ok: false, code: 'AUTH_NOT_CONFIGURED', error: 'ERP_PROXY_TOKEN is not configured.' });
+
+  let request;
+  try {
+    request = JSON.parse(event && event.postData && event.postData.contents || '{}');
+  } catch (error) {
+    return jsonOutput_({ ok: false, error: 'Request body must be valid JSON.' });
+  }
+  if (!request.proxyToken || request.proxyToken !== expectedToken) {
+    return jsonOutput_({ ok: false, code: 'PROXY_UNAUTHORIZED', error: 'The ERP proxy is not authorized.' });
+  }
+
+  const action = String(request.action || '');
+  const authHandlers = {
+    getAuthSetupStatus: function () { return getAuthSetupStatus_(); },
+    authenticateErpUser: function () { return authenticateErpUser_(request.email, request.password); },
+    refreshErpSession: function () { return refreshErpSession_(request.refreshToken); },
+    revokeErpSession: function () { return revokeErpSession_(request.refreshToken); },
+  };
+  if (authHandlers[action]) {
+    try {
+      return jsonOutput_({ ok: true, data: authHandlers[action]() });
+    } catch (error) {
+      return jsonOutput_({
+        ok: false,
+        code: error && error.code ? error.code : 'AUTH_REQUEST_FAILED',
+        error: error && error.message ? error.message : String(error),
+      });
+    }
+  }
+
+  let identity;
+  try {
+    identity = verifyErpAccessToken_(request.accessToken);
+  } catch (error) {
+    return jsonOutput_({
+      ok: false,
+      code: error && error.code ? error.code : 'UNAUTHENTICATED',
+      error: error && error.message ? error.message : String(error),
+    });
+  }
+
+  const handlers = {
+    getErpBootstrap: function () { return getErpBootstrap(); },
+    getDashboardSnapshot: function () { return getDashboardSnapshot(); },
+    getSystemStatus: function () { return getSystemStatus(); },
+    listRecords: function (args) { return listRecords(args[0], args[1]); },
+    searchRecords: function (args) { return searchRecords(args[0], args[1], args[2]); },
+    getRecord: function (args) { return getRecord(args[0], args[1]); },
+    saveRecord: function (args) { return saveRecord(args[0]); },
+    uploadFile: function (args) { return uploadFile(args[0]); },
+    searchFiles: function (args) { return searchFiles(args[0]); },
+    getAuthorizedFilePreview: function (args) { return getAuthorizedFilePreview(args[0]); },
+    postInventoryMovement: function (args) { return postInventoryMovement(args[0]); },
+    releaseQcStock: function (args) { return releaseQcStock(args[0], args[1], args[2]); },
+  };
+  const handler = handlers[action];
+  if (!handler) return jsonOutput_({ ok: false, error: 'Unsupported ERP API action.' });
+
+  ERP_PROXY_IDENTITY = identity.email;
+  try {
+    const result = handler(Array.isArray(request.args) ? request.args : []);
+    return jsonOutput_({ ok: true, data: result });
+  } catch (error) {
+    return jsonOutput_({ ok: false, error: error && error.message ? error.message : String(error) });
+  } finally {
+    ERP_PROXY_IDENTITY = '';
+  }
+}
+
+function jsonOutput_(payload) {
+  return ContentService.createTextOutput(JSON.stringify(payload))
+    .setMimeType(ContentService.MimeType.JSON);
+}

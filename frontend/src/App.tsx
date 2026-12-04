@@ -1,0 +1,650 @@
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import type { FormEvent } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  ArrowDownRight,
+  ArrowRight,
+  BadgeCheck,
+  Boxes,
+  BriefcaseBusiness,
+  ChartNoAxesCombined,
+  CheckCircle2,
+  CircleAlert,
+  ClipboardCheck,
+  Clock3,
+  Factory,
+  FileText,
+  Headset,
+  Image,
+  LayoutDashboard,
+  ListTodo,
+  LockKeyhole,
+  LogOut,
+  PackageCheck,
+  PackageSearch,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  ShoppingBag,
+  Truck,
+  Users,
+  Wallet,
+  Eye,
+  EyeOff,
+  type LucideIcon,
+} from 'lucide-react';
+import { callErp } from './api';
+import { getAuthBootstrap, refreshErpSession, signInWithEmail, signOutFromErp } from './auth';
+import type { Bootstrap, ConnectionItem, DashboardSnapshot, ProductCard as ProductRecord } from './types';
+
+const ModuleScreen = lazy(() => import('./ModuleScreen'));
+
+const WORKFLOW = [
+  { title: 'Purchase · Raw Material', note: 'Supplier · PO · GRN', icon: ShoppingBag, color: 'blue' },
+  { title: 'Receive & Store', note: 'Inspection · Inventory', icon: Boxes, color: 'teal' },
+  { title: 'Production', note: 'Cut · Stitch · Finish', icon: Factory, color: 'orange' },
+  { title: 'Quality Check', note: 'Pass · Partial · Rework', icon: ClipboardCheck, color: 'green' },
+  { title: 'Pack & Label', note: 'Barcode · Invoice', icon: PackageCheck, color: 'violet' },
+  { title: 'List & Sell', note: 'D2C · B2B · Marketplace', icon: ShoppingBag, color: 'blue' },
+  { title: 'Dispatch', note: 'Courier · Tracking', icon: Truck, color: 'teal' },
+  { title: 'Returns & Service', note: 'Inspect · Replace · Refund', icon: Headset, color: 'orange' },
+  { title: 'Accounts', note: 'Receipts · Settlement', icon: Wallet, color: 'green' },
+  { title: 'Reports & Growth', note: 'Performance · Planning', icon: ChartNoAxesCombined, color: 'violet' },
+];
+
+const DEPARTMENTS = [
+  {
+    name: 'Admin & Product',
+    description: 'Catalog, pricing and system control',
+    icon: BriefcaseBusiness,
+    color: 'blue',
+    modules: ['Users', 'Roles', 'Permissions', 'Products', 'Product_Categories', 'Product_Variants', 'Product_Listings', 'Platform_Assets', 'Approvals', 'Audit_Logs'],
+    metrics: ['Products', 'Product_Listings'],
+  },
+  {
+    name: 'Production & QC',
+    description: 'Plans, shifts, machines and quality',
+    icon: Factory,
+    color: 'orange',
+    modules: ['Production_Plans', 'Production_Batches', 'Production_Entries', 'Machines', 'QC_Inspections', 'QC_Rejections'],
+    metrics: ['Production_Plans', 'QC_Inspections'],
+  },
+  {
+    name: 'Inventory & Warehouse',
+    description: 'Balances, transfers and traceable stock',
+    icon: Boxes,
+    color: 'teal',
+    modules: ['Inventory', 'Inventory_Transactions', 'Stock_Transfers', 'Raw_Materials'],
+    metrics: ['Inventory', 'Stock_Transfers'],
+  },
+  {
+    name: 'Sales & CRM',
+    description: 'Customers, leads and B2B orders',
+    icon: Users,
+    color: 'violet',
+    modules: ['Customers', 'Leads', 'Quotations', 'Sales_Orders', 'B2B_Orders', 'D2C_Orders'],
+    metrics: ['Leads', 'Customers'],
+  },
+  {
+    name: 'E-commerce',
+    description: 'Marketplace channels, orders and listings',
+    icon: ShoppingBag,
+    color: 'blue',
+    modules: ['Marketplace_Orders', 'Product_Listings', 'Dispatch', 'Returns', 'Settlements'],
+    metrics: ['Marketplace_Orders', 'Dispatch'],
+  },
+  {
+    name: 'Purchase & Suppliers',
+    description: 'Supplier records, orders and receiving',
+    icon: PackageSearch,
+    color: 'orange',
+    modules: ['Suppliers', 'Purchase_Orders', 'GRN', 'Raw_Materials'],
+    metrics: ['Purchase_Orders', 'GRN'],
+  },
+  {
+    name: 'Finance & Accounting',
+    description: 'Receipts, expenses and settlements',
+    icon: Wallet,
+    color: 'green',
+    modules: ['Finance', 'Expenses', 'Settlements'],
+    metrics: ['Finance', 'Expenses'],
+  },
+  {
+    name: 'HR & Team',
+    description: 'Employees, attendance and task ownership',
+    icon: Users,
+    color: 'teal',
+    modules: ['Employees', 'Attendance', 'Tasks', 'Daily_Reports'],
+    metrics: ['Employees', 'Attendance'],
+  },
+  {
+    name: 'Design & Social',
+    description: 'Creative tasks, versions and content plans',
+    icon: Image,
+    color: 'violet',
+    modules: ['Design_Tasks', 'Social_Media_Plans', 'Tasks', 'Daily_Reports'],
+    metrics: ['Design_Tasks', 'Social_Media_Plans'],
+  },
+  {
+    name: 'Dispatch & Returns',
+    description: 'Shipments, tracking and return inspection',
+    icon: Truck,
+    color: 'blue',
+    modules: ['Dispatch', 'Returns', 'D2C_Orders', 'Marketplace_Orders', 'B2B_Orders'],
+    metrics: ['Dispatch', 'Returns'],
+  },
+  {
+    name: 'Reports & Approvals',
+    description: 'Daily summaries and controlled decisions',
+    icon: ChartNoAxesCombined,
+    color: 'green',
+    modules: ['Reports', 'Daily_Reports', 'Approvals', 'Notifications'],
+    metrics: ['Reports', 'Approvals'],
+  },
+];
+
+const PLATFORMS = ['Amazon', 'Flipkart', 'Meesho', 'Myntra', 'JioMart', 'Snapdeal', 'Shopsy', 'Walmart', 'Shopify'];
+const STATUS_TITLES: Record<string, string> = {
+  CONNECTED: 'Connected',
+  TESTED_SUCCESSFULLY: 'Tested successfully',
+  PENDING_CONFIGURATION: 'Pending configuration',
+  AUTHENTICATION_REQUIRED: 'Authentication required',
+  FAILED: 'Failed',
+};
+
+function formatNumber(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return '—';
+  return Number(value).toLocaleString('en-IN');
+}
+
+function statusClass(status: string): string {
+  return status.toLowerCase().replace(/_/g, '-');
+}
+
+function connectionPill(status?: string): { label: string; className: string } {
+  if (status === 'CONNECTED' || status === 'TESTED_SUCCESSFULLY') return { label: 'Live connection', className: 'is-live' };
+  if (status === 'FAILED') return { label: 'Connection failed', className: 'is-failed' };
+  return { label: 'Setup required', className: 'is-pending' };
+}
+
+export default function App() {
+  const [accessToken, setAccessToken] = useState('');
+  const [authReady, setAuthReady] = useState(false);
+  const [authConfigured, setAuthConfigured] = useState(true);
+  const [authError, setAuthError] = useState('');
+  const [page, setPage] = useState<'overview' | 'department' | 'module'>('overview');
+  const [department, setDepartment] = useState('');
+  const [moduleName, setModuleName] = useState('');
+  const queryClient = useQueryClient();
+
+  useEffect(() => {
+    let active = true;
+    getAuthBootstrap().then((result) => {
+      if (!active) return;
+      setAuthConfigured(result.configured);
+      setAccessToken(result.session?.accessToken || '');
+      setAuthReady(true);
+    }).catch((error: unknown) => {
+      if (!active) return;
+      setAuthError(error instanceof Error ? error.message : 'Login service is unavailable.');
+      setAuthReady(true);
+    });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!accessToken) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      refreshErpSession().then((session) => {
+        if (!active) return;
+        if (session) {
+          setAccessToken(session.accessToken);
+          return;
+        }
+        setAuthError('Your ERP session expired. Please sign in again.');
+        setAccessToken('');
+        queryClient.clear();
+      }).catch((error: unknown) => {
+        if (!active) return;
+        setAuthError(error instanceof Error ? error.message : 'Your ERP session could not be refreshed. Please sign in again.');
+        setAccessToken('');
+        queryClient.clear();
+      });
+    }, 10 * 60 * 1000);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [accessToken, queryClient]);
+
+  const bootstrapQuery = useQuery({
+    queryKey: ['bootstrap', accessToken ? 'authenticated' : 'anonymous'],
+    queryFn: ({ signal }) => callErp<Bootstrap>(accessToken, 'getErpBootstrap', [], signal),
+    enabled: Boolean(accessToken),
+    retry: false,
+  });
+  const bootstrap = bootstrapQuery.data;
+  const snapshotQuery = useQuery({
+    queryKey: ['dashboard-snapshot', accessToken ? 'authenticated' : 'anonymous'],
+    queryFn: ({ signal }) => callErp<DashboardSnapshot>(accessToken, 'getDashboardSnapshot', [], signal),
+    enabled: Boolean(accessToken),
+    retry: false,
+  });
+  const snapshot = snapshotQuery.data;
+
+  const accessibleDepartments = useMemo(() => DEPARTMENTS.map((item) => ({
+    ...item,
+    visibleModules: item.modules.filter((name) => bootstrap?.modules.includes(name)),
+  })).filter((item) => item.visibleModules.length > 0), [bootstrap]);
+
+  const refreshMutation = useMutation({
+    mutationFn: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['dashboard-snapshot'] }),
+        queryClient.invalidateQueries({ queryKey: ['records'] }),
+      ]);
+    },
+  });
+
+  function showModule(name: string) {
+    if (!bootstrap?.modules.includes(name)) return;
+    if (page !== 'department') {
+      const ownerDepartment = accessibleDepartments.find((item) => item.visibleModules.includes(name));
+      if (ownerDepartment) setDepartment(ownerDepartment.name);
+    }
+    setModuleName(name);
+    setPage('module');
+  }
+
+  async function onSignIn(email: string, password: string) {
+    const session = await signInWithEmail(email, password);
+    setAccessToken(session.accessToken);
+    setAuthError('');
+    setPage('overview');
+    setDepartment('');
+    setModuleName('');
+    queryClient.clear();
+  }
+
+  function signOut() {
+    setAccessToken('');
+    setPage('overview');
+    setModuleName('');
+    queryClient.clear();
+    signOutFromErp().catch((error: unknown) => {
+      setAuthError(error instanceof Error ? error.message : 'The login session could not be cleared.');
+    });
+  }
+
+  const connection = bootstrap?.connection.spreadsheet;
+  const pill = connectionPill(connection?.status);
+  const isPendingConfig = Boolean(
+    bootstrap && (bootstrap.connection.spreadsheet?.status !== 'CONNECTED' || bootstrap.connection.drive?.status !== 'CONNECTED'),
+  );
+  const bootError = bootstrapQuery.error instanceof Error ? bootstrapQuery.error.message : '';
+
+  if (!authReady) {
+    return <main className="auth-page"><div className="auth-loading"><span className="spinner" /><span>Checking your secure ERP session…</span></div></main>;
+  }
+
+  if (!accessToken) {
+    return (
+      <SignInScreen
+        onSignIn={onSignIn}
+        configurationMissing={!authConfigured}
+        serviceError={authError}
+      />
+    );
+  }
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <button className="brand" onClick={() => setPage('overview')} aria-label="Mahalaxmi ERP overview">
+          <span className="brand-mark"><img src="/mahalaxmi-logo.jpeg" alt="" /></span>
+          <span className="brand-copy"><b>MAHALAXMI</b><small>ENTERPRISE · ERP</small></span>
+        </button>
+        <div className="top-title"><b>COMPLETE ERP SYSTEM</b><span>From raw material to customer delivery</span></div>
+        <div className="top-actions">
+          <span className={`connection-pill ${pill.className}`}><i />{pill.label}</span>
+          <div className="user-chip"><span className="user-avatar">{(bootstrap?.user || 'ME').slice(0, 2).toUpperCase()}</span><span><b>{bootstrap?.user || 'Signed in'}</b><small>{bootstrap?.role?.replace(/_/g, ' ') || 'Verifying role…'}</small></span></div>
+          <button className="icon-button" onClick={() => refreshMutation.mutate()} title="Refresh data" aria-label="Refresh data" disabled={refreshMutation.isPending}><RefreshCw size={17} className={refreshMutation.isPending ? 'spin-icon' : ''} /></button>
+          <button className="icon-button signout-button" onClick={signOut} title="Sign out" aria-label="Sign out"><LogOut size={16} /></button>
+        </div>
+      </header>
+
+      <main className="page-shell">
+        {bootstrapQuery.isPending && <LoadingState message="Verifying your role and loading ERP access…" />}
+        {bootstrapQuery.isError && <ErrorState message={bootError || 'ERP access could not be verified.'} onRetry={() => bootstrapQuery.refetch()} />}
+        {bootstrap && isPendingConfig && (
+          <div className="setup-notice">
+            <CircleAlert size={18} />
+            <span><b>Backend setup is not complete.</b> Live business data will appear only after Apps Script, Sheets and Drive are configured and tested.</span>
+          </div>
+        )}
+        {bootstrap && (
+          <>
+            <nav className="breadcrumbs" aria-label="Breadcrumb">
+              <button onClick={() => setPage('overview')}>Overview</button>
+              {page !== 'overview' && <><ArrowRight size={13} /><button onClick={() => setPage('department')}>{page === 'module' ? department || 'Dashboard' : department}</button></>}
+              {page === 'module' && <><ArrowRight size={13} /><span>{moduleName.replace(/_/g, ' ')}</span></>}
+            </nav>
+
+            {page === 'overview' && (
+              snapshotQuery.isPending
+                ? <LoadingState message="Loading authorized dashboard data…" />
+                : snapshotQuery.isError && bootstrap.connection.spreadsheet?.status === 'CONNECTED'
+                  ? <ErrorState message={snapshotQuery.error instanceof Error ? snapshotQuery.error.message : 'Dashboard data could not be loaded.'} onRetry={() => snapshotQuery.refetch()} />
+                  : <>
+                      {snapshotQuery.isError && <div className="setup-notice"><CircleAlert size={18} /><span><b>Live metrics are unavailable.</b> {snapshotQuery.error instanceof Error ? snapshotQuery.error.message : 'Finish the Apps Script and Sheets setup to load business data.'}</span></div>}
+                      <Overview
+                        bootstrap={bootstrap}
+                        snapshot={snapshot}
+                        departments={accessibleDepartments}
+                        onOpenDepartment={(name) => { setDepartment(name); setPage('department'); }}
+                        onOpenModule={showModule}
+                      />
+                    </>
+            )}
+
+            {page === 'department' && (
+              <DepartmentView
+                name={department}
+                department={accessibleDepartments.find((item) => item.name === department)}
+                bootstrap={bootstrap}
+                snapshot={snapshot}
+                onOpenModule={showModule}
+              />
+            )}
+
+            {page === 'module' && (
+              <Suspense fallback={<LoadingState message={`Opening ${moduleName.replace(/_/g, ' ')}…`} />}>
+                <ModuleScreen
+                  moduleName={moduleName}
+                  accessToken={accessToken}
+                  bootstrap={bootstrap}
+                  onBack={() => setPage('department')}
+                />
+              </Suspense>
+            )}
+          </>
+        )}
+
+        {bootstrap && snapshotQuery.isError && page !== 'overview' && (
+          <div className="inline-error">Dashboard summary is unavailable; module records remain independently accessible.</div>
+        )}
+      </main>
+      <footer className="app-footer"><span>MAHALAXMI ENTERPRISE</span><span>Private · Role controlled · Data backed</span></footer>
+    </div>
+  );
+}
+
+function SignInScreen({ onSignIn, configurationMissing, serviceError }: {
+  onSignIn: (email: string, password: string) => Promise<void>;
+  configurationMissing: boolean;
+  serviceError: string;
+}) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [loginError, setLoginError] = useState(serviceError);
+  const [statusMessage, setStatusMessage] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setLoginError('');
+    setStatusMessage('');
+    try {
+      await onSignIn(email, password);
+    } catch (error) {
+      setLoginError(error instanceof Error ? error.message : 'Login could not be completed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="auth-page">
+      <section className="auth-card">
+        <div className="auth-emblem"><img src="/mahalaxmi-logo.jpeg" alt="Mahalaxmi Enterprise logo" /></div>
+        <p className="eyebrow">MAHALAXMI ENTERPRISE</p>
+        <h1>One business.<br />One connected ERP.</h1>
+        <p className="auth-description">Sign in with your company email and password. Your Admin, Supervisor or Staff dashboard is selected from your ERP role.</p>
+        {configurationMissing ? (
+          <div className="auth-warning"><CircleAlert size={18} /><span>Company login is not configured. Set up the Apps Script database and server-only Vercel connection as described in the deployment guide.</span></div>
+        ) : (
+          <form className="login-form" onSubmit={submit}>
+            <label className="login-field"><span>Company email</span><input type="email" name="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@company.com" required maxLength={254} disabled={busy} /></label>
+            <label className="login-field"><span>Password</span><span className="password-input"><input type={showPassword ? 'text' : 'password'} name="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={12} maxLength={256} disabled={busy} /><button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button></span></label>
+            {loginError && <p className="login-error" role="alert">{loginError}</p>}
+            {statusMessage && <p className="login-success" role="status">{statusMessage}</p>}
+            <button type="submit" className="button primary login-submit" disabled={busy || configurationMissing}>
+              {busy ? 'Please wait…' : 'Sign in securely'}
+            </button>
+            <button type="button" className="login-link" onClick={() => { setLoginError(''); setStatusMessage('Contact your ERP administrator to reset your password.'); }}>Forgot password?</button>
+          </form>
+        )}
+        <div className="auth-foot"><LockKeyhole size={14} /> Passwords are hashed by Apps Script and never stored in plaintext.</div>
+        <div className="auth-admin-note">Accounts are created by an ERP administrator. Public registration is disabled.</div>
+      </section>
+    </main>
+  );
+}
+
+function Overview({ bootstrap, snapshot, departments, onOpenDepartment, onOpenModule }: {
+  bootstrap: Bootstrap;
+  snapshot?: DashboardSnapshot;
+  departments: Array<(typeof DEPARTMENTS)[number] & { visibleModules: string[] }>;
+  onOpenDepartment: (name: string) => void;
+  onOpenModule: (name: string) => void;
+}) {
+  const kpis = snapshot?.kpis;
+  const stats = [
+    { title: 'Total orders', value: formatNumber(kpis?.totalOrders), note: 'D2C · Marketplace · B2B', icon: ShoppingBag, color: 'blue' },
+    { title: 'Products', value: formatNumber(kpis?.totalProducts), note: 'Master catalog', icon: PackageSearch, color: 'teal' },
+    { title: "Today's production", value: formatNumber(kpis?.todayProduction), note: snapshot?.today || 'From production entries', icon: Factory, color: 'orange' },
+    { title: 'Inventory units', value: formatNumber(kpis?.totalInventory), note: 'Current balance snapshots', icon: Boxes, color: 'violet' },
+    { title: 'Recorded receipts', value: kpis?.settledReceipts == null ? '—' : `₹${formatNumber(kpis.settledReceipts)}`, note: 'Finance receipt transactions', icon: Wallet, color: 'green' },
+    { title: 'Team members', value: formatNumber(kpis?.totalTeam), note: 'Employee records', icon: Users, color: 'blue' },
+    { title: 'Overdue tasks', value: formatNumber(kpis?.overdueTasks), note: 'Open tasks past due date', icon: Clock3, color: 'red' },
+  ];
+
+  return (
+    <>
+      <section className="overview-hero">
+        <div><p className="eyebrow">CONNECTED OPERATIONS</p><h1>Business overview</h1><p>Live numbers are read from your authorized ERP records—not demo data.</p></div>
+        <div className="hero-date"><span>Today</span><b>{snapshot?.today || '—'}</b></div>
+      </section>
+
+      <section className="stats-grid" aria-label="ERP overview statistics">
+        {stats.map((item) => <StatCard key={item.title} {...item} />)}
+      </section>
+
+      <SectionHeading icon={ArrowDownRight} title="End-to-end business flow" description="Every stage is linked through shared records and the inventory ledger." />
+      <section className="workflow-grid" aria-label="Business process flow">
+        {WORKFLOW.map((step, index) => {
+          const Icon = step.icon;
+          return <div className="workflow-card" key={step.title}>
+            <span className={`flow-icon ${step.color}`}><Icon size={18} /></span>
+            <span className="flow-copy"><b>{step.title}</b><small>{step.note}</small></span>
+            <span className="flow-number">{String(index + 1).padStart(2, '0')}</span>
+          </div>;
+        })}
+      </section>
+
+      <SectionHeading icon={LayoutDashboard} title="Department dashboards" description="Open a department to access only the modules your role can read." />
+      <section className="department-grid">
+        {departments.map((item) => (
+          <DepartmentCard
+            key={item.name}
+            department={item}
+            counts={snapshot?.counts || {}}
+            onOpen={() => onOpenDepartment(item.name)}
+            onOpenModule={onOpenModule}
+          />
+        ))}
+      </section>
+
+      <SectionHeading icon={PackageCheck} title="Product catalog" description="Actual product records and uploaded Drive images. No stock or image placeholders." />
+      <section className="product-grid">
+        {snapshot?.products?.length
+          ? snapshot.products.map((product) => <ProductCard key={product.id} product={product} onOpen={() => onOpenModule('Products')} />)
+          : <EmptyCard message={bootstrap.modules.includes('Products') ? 'No product records yet.' : 'Product records are restricted for this role.'} />}
+      </section>
+
+      <SectionHeading icon={ShoppingBag} title="Marketplace channels" description="Text identities are used until verified, licensed platform logo assets are uploaded." />
+      <section className="platform-grid">
+        {PLATFORMS.map((platform) => {
+          const counts = snapshot?.platforms?.find((item) => item.name === platform);
+          return <button className="platform-card" key={platform} onClick={() => onOpenModule('Marketplace_Orders')} disabled={!bootstrap.modules.includes('Marketplace_Orders')}>
+            <span className={`platform-mark ${platform.toLowerCase()}`}>{platform.slice(0, 2).toUpperCase()}</span>
+            <b>{platform}</b>
+            <span className="platform-count">Orders {counts?.orders ?? '—'} · Pending {counts?.pending ?? '—'}</span>
+            <span className="platform-count">Ready {counts?.ready ?? '—'} · Dispatched {counts?.dispatched ?? '—'}</span>
+            <span className="platform-count">Returns {counts?.returns ?? '—'} · Stock sync —</span>
+          </button>;
+        })}
+      </section>
+
+      <SectionHeading icon={ShieldCheck} title="Connection & access status" description="Live status, with setup gaps called out explicitly." />
+      <ConnectionGrid connection={bootstrap.connection} />
+    </>
+  );
+}
+
+function DepartmentView({ name, department, bootstrap, snapshot, onOpenModule }: {
+  name: string;
+  department?: (typeof DEPARTMENTS)[number] & { visibleModules: string[] };
+  bootstrap: Bootstrap;
+  snapshot?: DashboardSnapshot;
+  onOpenModule: (name: string) => void;
+}) {
+  if (!department) return <ErrorState message="This dashboard is not available for your role." />;
+  const metrics = department.metrics.map((module) => ({
+    title: module.replace(/_/g, ' '),
+    value: formatNumber(snapshot?.counts[module]),
+  }));
+  return (
+    <section className="department-view">
+      <div className="page-heading">
+        <div><p className="eyebrow">DEPARTMENT DASHBOARD</p><h1>{name}</h1><p>{department.description}</p></div>
+        <span className="role-badge"><ShieldCheck size={14} /> {bootstrap.role.replace(/_/g, ' ')}</span>
+      </div>
+      <div className="department-metrics">
+        {metrics.map((metric) => <div className="detail-kpi" key={metric.title}><b>{metric.value}</b><small>{metric.title}</small></div>)}
+        <div className="detail-kpi"><b>{department.visibleModules.length}</b><small>Accessible modules</small></div>
+      </div>
+      <SectionHeading icon={LayoutDashboard} title="Modules" description="Open a record list to search, create, update or review authorized records." />
+      <div className="module-grid">
+        {department.visibleModules.map((module) => (
+          <button className="module-card" key={module} onClick={() => onOpenModule(module)}>
+            <span className="module-icon"><ModuleIcon name={module} /></span>
+            <span><b>{module.replace(/_/g, ' ')}</b><small>{bootstrap.writableModules.includes(module) ? 'Read & update' : 'Read only'}</small></span>
+            <span className="module-count">{formatNumber(snapshot?.counts[module])}</span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function StatCard({ title, value, note, icon: Icon, color }: {
+  title: string; value: string; note: string; icon: LucideIcon; color: string;
+}) {
+  return <article className={`stat-card ${color}`}>
+    <div className="stat-top"><span className="stat-icon"><Icon size={16} /></span><span>{title}</span></div>
+    <b className="stat-value">{value}</b>
+    <small>{note}</small>
+  </article>;
+}
+
+function SectionHeading({ icon: Icon, title, description }: { icon: LucideIcon; title: string; description: string }) {
+  return <div className="section-heading">
+    <div className="section-heading-title"><span className="section-icon"><Icon size={16} /></span><div><h2>{title}</h2><p>{description}</p></div></div>
+  </div>;
+}
+
+function DepartmentCard({ department, counts, onOpen, onOpenModule }: {
+  department: (typeof DEPARTMENTS)[number] & { visibleModules: string[] };
+  counts: Record<string, number | null>;
+  onOpen: () => void;
+  onOpenModule: (module: string) => void;
+}) {
+  const Icon = department.icon;
+  return <article className={`department-card ${department.color}`}>
+    <header className="department-card-head"><span className="department-icon"><Icon size={17} /></span><span><b>{department.name}</b><small>{department.description}</small></span></header>
+    <div className="department-card-body">
+      <div className="department-kpis">
+        {department.metrics.slice(0, 2).map((metric) => <div className="mini-kpi" key={metric}><b>{formatNumber(counts[metric])}</b><small>{metric.replace(/_/g, ' ')}</small></div>)}
+      </div>
+      <div className="module-chips">
+        {department.visibleModules.slice(0, 5).map((module) => <button key={module} onClick={() => onOpenModule(module)}>{module.replace(/_/g, ' ')}</button>)}
+        {department.visibleModules.length > 5 && <span>+{department.visibleModules.length - 5} more</span>}
+      </div>
+    </div>
+    <footer><small>{department.visibleModules.length} authorized modules</small><button onClick={onOpen}>Open dashboard <ArrowRight size={13} /></button></footer>
+  </article>;
+}
+
+function ProductCard({ product, onOpen }: { product: ProductRecord; onOpen: () => void }) {
+  return <button className="product-card" onClick={onOpen}>
+    <div className="product-image">
+      {product.imageUrl
+        ? <img src={product.imageUrl} alt={product.name} loading="lazy" referrerPolicy="no-referrer" />
+        : <span className="image-placeholder"><Image size={24} /><small>Product image not uploaded</small></span>}
+    </div>
+    <div className="product-details"><b>{product.name || 'Unnamed product'}</b>
+      <div className="product-meta"><span>SKU · {product.sku || '—'}</span><strong>{product.price === '' ? '—' : `₹${formatNumber(Number(product.price))}`}</strong></div>
+      <div className="product-meta">      <span>Stock · {product.stock === null ? 'Restricted' : formatNumber(Number(product.stock))}</span><span className="product-status">{product.status || '—'}</span></div>
+    </div>
+  </button>;
+}
+
+function ConnectionGrid({ connection }: { connection: Bootstrap['connection'] }) {
+  const labels: Record<string, string> = {
+    frontend: 'Vercel React frontend',
+    authentication: 'Google authentication',
+    spreadsheet: 'Google Sheets database',
+    drive: 'Google Drive storage',
+    marketplace: 'Marketplace APIs',
+    platformLogos: 'Platform logo assets',
+  };
+  return <div className="status-grid">
+    {Object.entries(connection).map(([key, item]) => <StatusCard key={key} label={labels[key] || key} item={item} />)}
+    <StatusCard label="Vercel API proxy" item={{ status: 'CONNECTED', detail: 'Authenticated requests are routed through the same-origin serverless endpoint.' }} />
+  </div>;
+}
+
+function StatusCard({ label, item }: { label: string; item: ConnectionItem }) {
+  return <article className={`status-card ${statusClass(item.status)}`}>
+    <span className="status-dot" />
+    <div><b>{label}</b><small>{item.detail}</small><em>{STATUS_TITLES[item.status] || item.status.replace(/_/g, ' ')}</em></div>
+  </article>;
+}
+
+function EmptyCard({ message }: { message: string }) {
+  return <div className="empty-card"><PackageSearch size={22} /><span>{message}</span></div>;
+}
+
+function ModuleIcon({ name }: { name: string }) {
+  if (name.includes('Order') || name.includes('Sales')) return <ShoppingBag size={18} />;
+  if (name.includes('Inventory') || name.includes('Material') || name.includes('Product')) return <Boxes size={18} />;
+  if (name.includes('Production') || name.includes('Machine')) return <Factory size={18} />;
+  if (name.includes('Finance') || name.includes('Expense') || name.includes('Settlement')) return <Wallet size={18} />;
+  if (name.includes('Dispatch') || name.includes('Return')) return <Truck size={18} />;
+  if (name.includes('Employee') || name.includes('Customer') || name.includes('Lead')) return <Users size={18} />;
+  if (name.includes('QC') || name.includes('Approval')) return <BadgeCheck size={18} />;
+  if (name.includes('Task')) return <ListTodo size={18} />;
+  return <FileText size={18} />;
+}
+
+function LoadingState({ message }: { message: string }) {
+  return <div className="loading-state"><span className="spinner" /><span>{message}</span></div>;
+}
+
+function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  return <div className="error-state"><CircleAlert size={21} /><div><b>Unable to load this view</b><p>{message}</p>{onRetry && <button className="button secondary" onClick={onRetry}><RefreshCw size={14} /> Try again</button>}</div></div>;
+}
