@@ -111,14 +111,12 @@ h1, h2, h3, p { margin-top: 0; }
 .product-meta { display: flex; justify-content: space-between; gap: 7px; margin-top: 6px; color: #77869a; font-size: 8px; }
 .product-meta strong { color: #20517f; }
 .product-status { overflow: hidden; text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; }
-.platform-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 8px; }
-.platform-card { display: flex; min-width: 0; min-height: 126px; flex-direction: column; align-items: center; justify-content: center; gap: 5px; padding: 8px 5px; border: 1px solid var(--line); border-radius: 11px; background: #fff; }
+.platform-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 8px; }
+.platform-card { display: flex; min-width: 0; min-height: 112px; align-items: center; justify-content: center; padding: 12px; border: 1px solid var(--line); border-radius: 11px; background: #fff; }
 .platform-card:hover:not(:disabled) { border-color: #a6c1df; background: #f9fcff; }
-.platform-mark { display: grid; width: 82px; height: 58px; place-items: center; padding: 3px; border: 1px solid #e6ebf2; border-radius: 7px; background: #fff; }
+.platform-mark { display: grid; width: 106px; height: 78px; place-items: center; padding: 2px; }
 .platform-mark img { display: block; width: 100%; height: 100%; object-fit: contain; object-position: center; }
-.platform-mark-text { color: #b51f37; font-size: 15px; font-weight: 800; }
-.platform-card b { color: #2b405b; font-size: 10px; }
-.platform-count { overflow: hidden; max-width: 100%; color: #7a8798; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
+.platform-mark-fallback { display: grid; width: 64px; height: 64px; place-items: center; border: 1px solid #e6ebf2; border-radius: 50%; background: #fff; color: #b51f37; }
 .status-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
 .status-card { display: flex; min-width: 0; gap: 8px; padding: 9px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
 .status-dot { width: 8px; height: 8px; flex: none; margin-top: 3px; border-radius: 50%; background: #d6a53f; }

@@ -144,16 +144,16 @@ const DEPARTMENTS = [
 ];
 
 const PLATFORMS = [
-  { name: 'Amazon', logo: '/platform-logos/amazon.png', wordmark: false },
-  { name: 'Flipkart', logo: '/platform-logos/flipkart.png', wordmark: false },
-  { name: 'Meesho', logo: '/platform-logos/meesho.png', wordmark: true },
-  { name: 'Myntra', logo: '/platform-logos/myntra.png', wordmark: false },
-  { name: 'JioMart', logo: '/platform-logos/jiomart.png', wordmark: true },
-  { name: 'IndiaMART', logo: '/platform-logos/indiamart.jpg', wordmark: false },
-  { name: 'Snapdeal', logo: '', wordmark: false },
-  { name: 'Shopsy', logo: '/platform-logos/shopsy.jpg', wordmark: true },
-  { name: 'Walmart', logo: '/platform-logos/walmart.png', wordmark: true },
-  { name: 'Shopify', logo: '/platform-logos/shopify.png', wordmark: true },
+  { name: 'Amazon', logo: '/platform-logos/amazon.png' },
+  { name: 'Flipkart', logo: '/platform-logos/flipkart.png' },
+  { name: 'Meesho', logo: '/platform-logos/meesho.png' },
+  { name: 'Myntra', logo: '/platform-logos/myntra.png' },
+  { name: 'JioMart', logo: '/platform-logos/jiomart.png' },
+  { name: 'IndiaMART', logo: '/platform-logos/indiamart.jpg' },
+  { name: 'Snapdeal', logo: '' },
+  { name: 'Shopsy', logo: '/platform-logos/shopsy.jpg' },
+  { name: 'Walmart', logo: '/platform-logos/walmart.png' },
+  { name: 'Shopify', logo: '/platform-logos/shopify.png' },
 ];
 const STATUS_TITLES: Record<string, string> = {
   CONNECTED: 'Connected',
@@ -509,17 +509,12 @@ function Overview({ bootstrap, snapshot, departments, onOpenDepartment, onOpenMo
       <SectionHeading icon={ShoppingBag} title="Marketplace channels" description="Marketplace order activity by platform." />
       <section className="platform-grid">
         {PLATFORMS.map((platform) => {
-          const counts = snapshot?.platforms?.find((item) => item.name === platform.name);
-          return <button className="platform-card" key={platform.name} aria-label={`${platform.name} marketplace orders`} onClick={() => onOpenModule('Marketplace_Orders')} disabled={!bootstrap.modules.includes('Marketplace_Orders')}>
-            <span className={`platform-mark${platform.logo ? '' : ' platform-mark-text'}`}>
+          return <button className="platform-card" key={platform.name} aria-label={`${platform.name} marketplace orders`} title={platform.name} onClick={() => onOpenModule('Marketplace_Orders')} disabled={!bootstrap.modules.includes('Marketplace_Orders')}>
+            <span className={`platform-mark${platform.logo ? '' : ' platform-mark-fallback'}`}>
               {platform.logo
                 ? <img src={platform.logo} alt={`${platform.name} logo`} loading="lazy" />
-                : <span aria-hidden="true">{platform.name.slice(0, 2).toUpperCase()}</span>}
+                : <ShoppingBag size={30} aria-hidden="true" />}
             </span>
-            {!platform.wordmark && <b>{platform.name}</b>}
-            <span className="platform-count">Orders {counts?.orders ?? '—'} · Pending {counts?.pending ?? '—'}</span>
-            <span className="platform-count">Ready {counts?.ready ?? '—'} · Dispatched {counts?.dispatched ?? '—'}</span>
-            <span className="platform-count">Returns {counts?.returns ?? '—'} · Stock sync —</span>
           </button>;
         })}
       </section>
