@@ -127,14 +127,15 @@ function getPermissionSnapshot_(profile) {
   }
 
   const rawPolicy = PropertiesService.getScriptProperties().getProperty('ROLE_PERMISSIONS_JSON');
-  if (!rawPolicy) return { read: [], write: [], approve: [], upload: [] };
-  let policy;
-  try {
-    policy = JSON.parse(rawPolicy);
-  } catch (error) {
-    throw new Error('ROLE_PERMISSIONS_JSON is invalid JSON: ' + error.message);
+  let policy = {};
+  if (rawPolicy) {
+    try {
+      policy = JSON.parse(rawPolicy);
+    } catch (error) {
+      throw new Error('ROLE_PERMISSIONS_JSON is invalid JSON: ' + error.message);
+    }
   }
-  const rolePolicy = policy[profile.role] || {};
+  const rolePolicy = policy[profile.role] || getDefaultRolePolicy_(profile.role);
   const result = { read: [], create: [], update: [], write: [], approve: [], upload: [] };
   Object.keys(result).forEach(function (operation) {
     let grants = rolePolicy[operation];
@@ -155,6 +156,41 @@ function getPermissionSnapshot_(profile) {
     return list.indexOf(name) === index;
   });
   return result;
+}
+
+function getDefaultRolePolicy_(role) {
+  if (role === 'SUPERVISOR') {
+    const operationalModules = [
+      'Production_Plans', 'Production_Batches', 'Production_Entries', 'Machines',
+      'QC_Inspections', 'QC_Rejections', 'Inventory', 'Inventory_Transactions',
+      'Stock_Transfers', 'Raw_Materials', 'Customers', 'Leads', 'Quotations',
+      'Sales_Orders', 'B2B_Orders', 'D2C_Orders', 'Marketplace_Orders',
+      'Product_Listings', 'Dispatch', 'Returns', 'Settlements', 'Suppliers',
+      'Purchase_Orders', 'GRN', 'Finance', 'Expenses', 'Employees', 'Attendance',
+      'Tasks', 'Daily_Reports', 'Design_Tasks', 'Social_Media_Plans', 'Reports',
+      'Approvals', 'Notifications', 'Products', 'Product_Categories', 'Product_Variants'
+    ];
+    return {
+      read: operationalModules,
+      create: operationalModules,
+      update: operationalModules,
+      write: operationalModules,
+      approve: ['QC_Inspections', 'QC_Rejections', 'Approvals', 'Returns'],
+      upload: ['Design_Tasks', 'Daily_Reports', 'QC_Inspections', 'Products', 'Product_Listings']
+    };
+  }
+  if (role === 'EMPLOYEE') {
+    const employeeModules = ['Tasks', 'Daily_Reports', 'Attendance', 'Notifications'];
+    return {
+      read: employeeModules,
+      create: employeeModules,
+      update: ['Tasks', 'Daily_Reports', 'Attendance'],
+      write: ['Tasks', 'Daily_Reports', 'Attendance'],
+      approve: [],
+      upload: []
+    };
+  }
+  return {};
 }
 
 function isPermissionEnabled_(row, column) {

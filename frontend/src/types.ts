@@ -55,6 +55,30 @@ export type DashboardSnapshot = {
   counts: Record<string, number | null>;
   products: ProductCard[] | null;
   platforms: PlatformCount[] | null;
+  production: ProductionSummary | null;
+};
+
+export type ProductionSummaryItem = {
+  id: string;
+  name: string;
+  target: number;
+  actual: number;
+  passed: number;
+  rejected: number;
+  gap: number;
+  achievement: number;
+};
+
+export type ProductionSummary = {
+  target: number;
+  actual: number;
+  passed: number;
+  rejected: number;
+  gap: number;
+  achievement: number;
+  machines: ProductionSummaryItem[];
+  products: ProductionSummaryItem[];
+  operators: ProductionSummaryItem[];
 };
 
 export type RecordPage = {

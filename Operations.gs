@@ -132,6 +132,9 @@ function getDashboardSnapshot() {
       totalTeam: tableCount('Employees'),
       overdueTasks: canRead('Tasks') || canRead('Design_Tasks') ? countOverdueTasks_(today, canRead, spreadsheet) : null,
     },
+    production: (canRead('Production_Batches') && canRead('Production_Entries'))
+      ? getProductionSummary_(today, spreadsheet)
+      : null,
     counts: Object.keys(DATA_SCHEMAS).reduce(function (result, name) {
       if (['Audit_Logs', 'File_Metadata', 'Product_Images'].indexOf(name) === -1) result[name] = tableCount(name);
       return result;
@@ -221,6 +224,142 @@ function sumTodayProduction_(today, spreadsheet) {
       : String(date).substring(0, 10);
     return dateKey === today ? sum + (Number(row[headers.Quantity - 1]) || 0) : sum;
   }, 0);
+}
+
+function getProductionSummary_(today, spreadsheet) {
+  const entrySheet = getDashboardSheet_(spreadsheet, 'Production_Entries');
+  const batchSheet = getDashboardSheet_(spreadsheet, 'Production_Batches');
+  const entryHeaders = getHeaderMap_(entrySheet);
+  const batchHeaders = getHeaderMap_(batchSheet);
+  const entryRows = entrySheet.getLastRow() > 1
+    ? entrySheet.getRange(2, 1, entrySheet.getLastRow() - 1, entrySheet.getLastColumn()).getValues()
+    : [];
+  const batchRows = batchSheet.getLastRow() > 1
+    ? batchSheet.getRange(2, 1, batchSheet.getLastRow() - 1, batchSheet.getLastColumn()).getValues()
+    : [];
+
+  const todayEntries = entryRows.filter(function (row) {
+    const date = row[entryHeaders.Entry_Date - 1];
+    const dateKey = date instanceof Date
+      ? Utilities.formatDate(date, Session.getScriptTimeZone(), 'yyyy-MM-dd')
+      : String(date).substring(0, 10);
+    return dateKey === today;
+  });
+  const batchById = {};
+  batchRows.forEach(function (row) {
+    batchById[String(row[batchHeaders.ID - 1])] = row;
+  });
+  const activeBatchIds = {};
+  todayEntries.forEach(function (row) {
+    activeBatchIds[String(row[entryHeaders.Batch_ID - 1] || '')] = true;
+  });
+
+  const todayBatches = batchRows.filter(function (row) {
+    return activeBatchIds[String(row[batchHeaders.ID - 1])];
+  });
+  const machines = readLookupRows_(spreadsheet, 'Machines', ['ID', 'Machine_Code', 'Machine_Name']);
+  const products = readLookupRows_(spreadsheet, 'Products', ['ID', 'SKU', 'Product_Name']);
+  const employees = readLookupRows_(spreadsheet, 'Employees', ['ID', 'Employee_Code', 'Employee_Name']);
+
+  const target = todayBatches.reduce(function (sum, row) {
+    return sum + (Number(row[batchHeaders.Target_Qty - 1]) || 0);
+  }, 0);
+  const actual = todayEntries.reduce(function (sum, row) {
+    return sum + (Number(row[entryHeaders.Quantity - 1]) || 0);
+  }, 0);
+  const passed = todayBatches.reduce(function (sum, row) {
+    return sum + (Number(row[batchHeaders.Passed_Qty - 1]) || 0);
+  }, 0);
+  const rejected = todayBatches.reduce(function (sum, row) {
+    return sum + (Number(row[batchHeaders.Rejected_Qty - 1]) || 0);
+  }, 0);
+
+  return {
+    target: target,
+    actual: actual,
+    passed: passed,
+    rejected: rejected,
+    gap: target - actual,
+    achievement: target > 0 ? Math.round((actual / target) * 100) : 0,
+    machines: summarizeProductionRows_('machine', todayEntries, todayBatches, entryHeaders, batchHeaders, machines),
+    products: summarizeProductionRows_('product', todayEntries, todayBatches, entryHeaders, batchHeaders, products),
+    operators: summarizeProductionRows_('operator', todayEntries, todayBatches, entryHeaders, batchHeaders, employees),
+  };
+}
+
+function readLookupRows_(spreadsheet, sheetName, fields) {
+  const sheet = spreadsheet.getSheetByName(sheetName);
+  if (!sheet || sheet.getLastRow() < 2) return {};
+  const headers = getHeaderMap_(sheet);
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+  const lookup = {};
+  rows.forEach(function (row) {
+    const id = String(row[headers.ID - 1] || '');
+    if (!id) return;
+    lookup[id] = fields.reduce(function (result, field) {
+      if (headers[field]) result[field] = row[headers[field] - 1];
+      return result;
+    }, {});
+  });
+  return lookup;
+}
+
+function summarizeProductionRows_(kind, entries, batches, entryHeaders, batchHeaders, lookup) {
+  const groups = {};
+  const getEntryId = function (row) {
+    if (kind === 'machine') return String(row[entryHeaders.Machine_ID - 1] || '');
+    if (kind === 'product') return String(row[entryHeaders.Product_ID - 1] || '');
+    return String(batchHeaders && batchHeaders.Operator_Employee_ID
+      ? (row[entryHeaders.Batch_ID - 1] ? '' : '')
+      : '');
+  };
+
+  entries.forEach(function (row) {
+    let id = getEntryId(row);
+    if (kind === 'operator') {
+      const batchId = String(row[entryHeaders.Batch_ID - 1] || '');
+      const batchRow = batches.filter(function (item) {
+        return String(item[batchHeaders.ID - 1]) === batchId;
+      })[0];
+      id = batchRow ? String(batchRow[batchHeaders.Operator_Employee_ID - 1] || '') : '';
+    }
+    if (!id) id = 'UNASSIGNED';
+    if (!groups[id]) groups[id] = { id: id, target: 0, actual: 0, passed: 0, rejected: 0 };
+    groups[id].actual += Number(row[entryHeaders.Quantity - 1]) || 0;
+  });
+
+  batches.forEach(function (row) {
+    let id = '';
+    if (kind === 'machine') id = String(row[batchHeaders.Machine_ID - 1] || '');
+    if (kind === 'product') id = String(row[batchHeaders.Product_ID - 1] || '');
+    if (kind === 'operator') id = String(row[batchHeaders.Operator_Employee_ID - 1] || '');
+    if (!id) id = 'UNASSIGNED';
+    if (!groups[id]) groups[id] = { id: id, target: 0, actual: 0, passed: 0, rejected: 0 };
+    groups[id].target += Number(row[batchHeaders.Target_Qty - 1]) || 0;
+    groups[id].passed += Number(row[batchHeaders.Passed_Qty - 1]) || 0;
+    groups[id].rejected += Number(row[batchHeaders.Rejected_Qty - 1]) || 0;
+  });
+
+  return Object.keys(groups).map(function (id) {
+    const group = groups[id];
+    const lookupRow = lookup[id] || {};
+    let name = id === 'UNASSIGNED' ? 'Unassigned' : id;
+    if (kind === 'machine') name = lookupRow.Machine_Name || lookupRow.Machine_Code || name;
+    if (kind === 'product') name = lookupRow.Product_Name || lookupRow.SKU || name;
+    if (kind === 'operator') name = lookupRow.Employee_Name || lookupRow.Employee_Code || name;
+    return {
+      id: id,
+      name: name,
+      target: group.target,
+      actual: group.actual,
+      passed: group.passed,
+      rejected: group.rejected,
+      gap: group.target - group.actual,
+      achievement: group.target > 0 ? Math.round((group.actual / group.target) * 100) : 0,
+    };
+  }).sort(function (a, b) {
+    return String(a.name).localeCompare(String(b.name));
+  });
 }
 
 function sumReceiptTransactions_(spreadsheet) {

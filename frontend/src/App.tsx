@@ -35,7 +35,7 @@ import {
 } from 'lucide-react';
 import { callErp } from './api';
 import { getAuthBootstrap, refreshErpSession, signInWithEmail, signOutFromErp } from './auth';
-import type { Bootstrap, ConnectionItem, DashboardSnapshot, ProductCard as ProductRecord } from './types';
+import type { Bootstrap, ConnectionItem, DashboardSnapshot, ProductionSummary, ProductCard as ProductRecord } from './types';
 
 const ModuleScreen = lazy(() => import('./ModuleScreen'));
 
@@ -186,6 +186,7 @@ export default function App() {
   const [page, setPage] = useState<'overview' | 'department' | 'module'>('overview');
   const [department, setDepartment] = useState('');
   const [moduleName, setModuleName] = useState('');
+  const [moduleSearch, setModuleSearch] = useState('');
   const queryClient = useQueryClient();
 
   useEffect(() => {
@@ -258,13 +259,14 @@ export default function App() {
     },
   });
 
-  function showModule(name: string) {
+  function showModule(name: string, initialSearch = '') {
     if (!bootstrap?.modules.includes(name)) return;
     if (page !== 'department') {
       const ownerDepartment = accessibleDepartments.find((item) => item.visibleModules.includes(name));
       if (ownerDepartment) setDepartment(ownerDepartment.name);
     }
     setModuleName(name);
+    setModuleSearch(initialSearch);
     setPage('module');
   }
 
@@ -275,6 +277,7 @@ export default function App() {
     setPage('overview');
     setDepartment('');
     setModuleName('');
+    setModuleSearch('');
     queryClient.clear();
   }
 
@@ -282,6 +285,7 @@ export default function App() {
     setAccessToken('');
     setPage('overview');
     setModuleName('');
+    setModuleSearch('');
     queryClient.clear();
     signOutFromErp().catch((error: unknown) => {
       setAuthError(error instanceof Error ? error.message : 'The login session could not be cleared.');
@@ -373,6 +377,7 @@ export default function App() {
               <Suspense fallback={<LoadingState message={`Opening ${moduleName.replace(/_/g, ' ')}…`} />}>
                 <ModuleScreen
                   moduleName={moduleName}
+                  initialSearch={moduleSearch}
                   accessToken={accessToken}
                   bootstrap={bootstrap}
                   onBack={() => setPage('department')}
@@ -450,7 +455,7 @@ function Overview({ bootstrap, snapshot, departments, onOpenDepartment, onOpenMo
   snapshot?: DashboardSnapshot;
   departments: Array<(typeof DEPARTMENTS)[number] & { visibleModules: string[] }>;
   onOpenDepartment: (name: string) => void;
-  onOpenModule: (name: string) => void;
+  onOpenModule: (name: string, initialSearch?: string) => void;
 }) {
   const kpis = snapshot?.kpis;
   const stats = [
@@ -473,6 +478,10 @@ function Overview({ bootstrap, snapshot, departments, onOpenDepartment, onOpenMo
       <section className="stats-grid" aria-label="ERP overview statistics">
         {stats.map((item) => <StatCard key={item.title} {...item} />)}
       </section>
+
+      {snapshot?.production && bootstrap.role === 'SUPERVISOR' && (
+        <ProductionPerformance production={snapshot.production} today={snapshot.today} />
+      )}
 
       <SectionHeading icon={ArrowDownRight} title="End-to-end business flow" description="Every stage is linked through shared records and the inventory ledger." />
       <section className="workflow-grid" aria-label="Business process flow">
@@ -509,7 +518,7 @@ function Overview({ bootstrap, snapshot, departments, onOpenDepartment, onOpenMo
       <SectionHeading icon={ShoppingBag} title="Marketplace channels" description="Marketplace order activity by platform." />
       <section className="platform-grid">
         {PLATFORMS.map((platform) => {
-          return <button className="platform-card" key={platform.name} aria-label={`${platform.name} marketplace orders`} title={platform.name} onClick={() => onOpenModule('Marketplace_Orders')} disabled={!bootstrap.modules.includes('Marketplace_Orders')}>
+          return <button className="platform-card" key={platform.name} aria-label={`${platform.name} marketplace orders`} title={platform.name} onClick={() => onOpenModule('Marketplace_Orders', platform.name)} disabled={!bootstrap.modules.includes('Marketplace_Orders')}>
             <span className={`platform-mark${platform.logo ? '' : ' platform-mark-fallback'}`}>
               {platform.logo
                 ? <img src={platform.logo} alt={`${platform.name} logo`} loading="lazy" />
@@ -525,12 +534,66 @@ function Overview({ bootstrap, snapshot, departments, onOpenDepartment, onOpenMo
   );
 }
 
+function ProductionPerformance({ production, today }: { production: ProductionSummary; today: string }) {
+  const cards = [
+    { title: 'Target', value: formatNumber(production.target), note: 'Today · active batches', color: 'blue' },
+    { title: 'Actual', value: formatNumber(production.actual), note: 'Today · production entries', color: 'orange' },
+    { title: 'Gap', value: formatNumber(production.gap), note: production.gap > 0 ? 'Quantity remaining' : 'Target achieved', color: production.gap > 0 ? 'red' : 'green' },
+    { title: 'Passed', value: formatNumber(production.passed), note: 'Batch QC passed', color: 'green' },
+    { title: 'Rejected', value: formatNumber(production.rejected), note: 'Batch QC rejected', color: 'red' },
+    { title: 'Achievement', value: `${formatNumber(production.achievement)}%`, note: 'Actual / target', color: 'violet' },
+  ];
+
+  const sections = [
+    { title: 'Machine-wise production', icon: Factory, rows: production.machines },
+    { title: 'Product-wise production', icon: PackageCheck, rows: production.products },
+    { title: 'Operator-wise production', icon: Users, rows: production.operators },
+  ];
+
+  return (
+    <>
+      <SectionHeading icon={ChartNoAxesCombined} title="Supervisor production target" description={`Daily performance for ${today}.`} />
+      <section className="production-kpis" aria-label="Production target summary">
+        {cards.map((card) => (
+          <article className={`production-kpi ${card.color}`} key={card.title}>
+            <small>{card.title}</small><b>{card.value}</b><span>{card.note}</span>
+          </article>
+        ))}
+      </section>
+      <section className="production-breakdown-grid">
+        {sections.map(({ title, icon: Icon, rows }) => (
+          <article className="production-breakdown" key={title}>
+            <header><Icon size={16} /><b>{title}</b></header>
+            {rows.length ? (
+              <div className="production-table">
+                {rows.map((row) => (
+                  <div className="production-table-row" key={`${title}-${row.id}`}>
+                    <b>{row.name}</b>
+                    <span>Target <strong>{formatNumber(row.target)}</strong></span>
+                    <span>Actual <strong>{formatNumber(row.actual)}</strong></span>
+                    <span>Passed <strong>{formatNumber(row.passed)}</strong></span>
+                    <span>Rejected <strong>{formatNumber(row.rejected)}</strong></span>
+                    <span className={row.gap > 0 ? 'gap-negative' : 'gap-positive'}>
+                      Gap <strong>{formatNumber(row.gap)}</strong>
+                    </span>
+                    <span>Achieved <strong>{formatNumber(row.achievement)}%</strong></span>
+                  </div>
+                ))}
+              </div>
+            ) : <div className="production-empty">No production data for today.</div>}
+          </article>
+        ))}
+      </section>
+    </>
+  );
+}
+
 function DepartmentView({ name, department, bootstrap, snapshot, onOpenModule }: {
   name: string;
   department?: (typeof DEPARTMENTS)[number] & { visibleModules: string[] };
   bootstrap: Bootstrap;
   snapshot?: DashboardSnapshot;
-  onOpenModule: (name: string) => void;
+  onOpenModule: (name: string, initialSearch?: string) => void;
 }) {
   if (!department) return <ErrorState message="This dashboard is not available for your role." />;
   const metrics = department.metrics.map((module) => ({
@@ -581,7 +644,7 @@ function DepartmentCard({ department, counts, onOpen, onOpenModule }: {
   department: (typeof DEPARTMENTS)[number] & { visibleModules: string[] };
   counts: Record<string, number | null>;
   onOpen: () => void;
-  onOpenModule: (module: string) => void;
+  onOpenModule: (module: string, initialSearch?: string) => void;
 }) {
   const Icon = department.icon;
   return <article className={`department-card ${department.color}`}>

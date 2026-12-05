@@ -30,6 +30,7 @@ const SERVER_FIELDS = new Set([
 
 type Props = {
   moduleName: string;
+  initialSearch?: string;
   accessToken: string;
   bootstrap: Bootstrap;
   onBack: () => void;
@@ -41,9 +42,9 @@ type SaveInput = {
   purpose: string;
 };
 
-export default function ModuleScreen({ moduleName, accessToken, bootstrap, onBack }: Props) {
+export default function ModuleScreen({ moduleName, initialSearch = '', accessToken, bootstrap, onBack }: Props) {
   const [page, setPage] = useState(0);
-  const [searchText, setSearchText] = useState('');
+  const [searchText, setSearchText] = useState(initialSearch);
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [editing, setEditing] = useState<ErpRecord | null>(null);
   const [showEditor, setShowEditor] = useState(false);
@@ -70,6 +71,10 @@ export default function ModuleScreen({ moduleName, accessToken, bootstrap, onBac
     const timer = window.setTimeout(() => setDebouncedSearch(searchText.trim()), 250);
     return () => window.clearTimeout(timer);
   }, [searchText]);
+
+  useEffect(() => {
+    setSearchText(initialSearch);
+  }, [moduleName, initialSearch]);
 
   useEffect(() => {
     setPage(0);
