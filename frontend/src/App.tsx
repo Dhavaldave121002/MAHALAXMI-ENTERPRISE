@@ -497,9 +497,20 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
     { module: 'Employees', title: 'Team members', value: formatNumber(kpis?.totalTeam), note: 'Employee records', icon: Users, color: 'blue' },
     { module: 'Tasks', title: 'Overdue tasks', value: formatNumber(kpis?.overdueTasks), note: 'Open tasks past due date', icon: Clock3, color: 'red' },
   ].filter((item) => bootstrap.modules.includes(item.module));
-  const visibleWorkflow = bootstrap.role === 'SUPERVISOR'
-    ? WORKFLOW.filter((step) => ['Receive & Store', 'Production', 'Quality Check', 'Dispatch', 'Returns & Service'].includes(step.title))
-    : WORKFLOW;
+  const supervisorProcessCards = [
+    { module: 'Production_Plans', description: 'View production targets and schedules.' },
+    { module: 'Production_Batches', description: 'Review active production batches.' },
+    { module: 'Production_Entries', description: 'Record actual production output.' },
+    { module: 'Machines', description: 'View registered production machines.' },
+    { module: 'Inventory', description: 'Check current stock balances.' },
+    { module: 'Inventory_Transactions', description: 'Receive, issue, or adjust stock.' },
+    { module: 'Stock_Transfers', description: 'Move stock between locations.' },
+    { module: 'Raw_Materials', description: 'Review and update raw materials.' },
+    { module: 'QC_Inspections', description: 'Record product quality inspections.' },
+    { module: 'QC_Rejections', description: 'Review rejected and rework quantities.' },
+    { module: 'Dispatch', description: 'Process outgoing orders.' },
+    { module: 'Returns', description: 'Process returned orders.' },
+  ].filter((item) => bootstrap.modules.includes(item.module));
 
   return (
     <>
@@ -579,36 +590,52 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
         <ProductionPerformance production={snapshot.production} today={snapshot.today} />
       )}
 
-      <SectionHeading
-        icon={ArrowDownRight}
-        title={bootstrap.role === 'SUPERVISOR' ? 'Supervisor workflow' : 'End-to-end business flow'}
-        description={bootstrap.role === 'SUPERVISOR'
-          ? 'Production, inventory, QC, dispatch and returns.'
-          : 'Every stage is linked through shared records and the inventory ledger.'}
-      />
-      <section className="workflow-grid" aria-label="Business process flow">
-        {visibleWorkflow.map((step, index) => {
-          const Icon = step.icon;
-          return <div className="workflow-card" key={step.title}>
-            <span className={`flow-icon ${step.color}`}><Icon size={18} /></span>
-            <span className="flow-copy"><b>{step.title}</b><small>{step.note}</small></span>
-            <span className="flow-number">{String(index + 1).padStart(2, '0')}</span>
-          </div>;
-        })}
-      </section>
+      {bootstrap.role === 'SUPERVISOR' ? <>
+        <SectionHeading icon={Factory} title="Supervisor process cards" description="Open a process directly; production plans, batches, and machines are view-only." />
+        <section className="module-grid" aria-label="Supervisor operational processes">
+          {supervisorProcessCards.map((item) => {
+            const canCreate = bootstrap.creatableModules.includes(item.module);
+            const canUpdate = bootstrap.updatableModules.includes(item.module);
+            const accessLabel = item.module === 'Inventory_Transactions'
+              ? 'Create only'
+              : canCreate && canUpdate ? 'Create / update' : canCreate ? 'Create only' : canUpdate ? 'Update only' : 'View only';
+            return <button className="module-card" key={item.module} onClick={() => onOpenModule(item.module)}>
+              <span className="module-icon"><ModuleIcon name={item.module} /></span>
+              <span><b>{item.module.replace(/_/g, ' ')}</b><small>{item.description} {accessLabel}</small></span>
+              <span className="module-count">{formatNumber(snapshot?.counts[item.module])}</span>
+            </button>;
+          })}
+        </section>
+      </> : <>
+        <SectionHeading
+          icon={ArrowDownRight}
+          title="End-to-end business flow"
+          description="Every stage is linked through shared records and the inventory ledger."
+        />
+        <section className="workflow-grid" aria-label="Business process flow">
+          {WORKFLOW.map((step, index) => {
+            const Icon = step.icon;
+            return <div className="workflow-card" key={step.title}>
+              <span className={`flow-icon ${step.color}`}><Icon size={18} /></span>
+              <span className="flow-copy"><b>{step.title}</b><small>{step.note}</small></span>
+              <span className="flow-number">{String(index + 1).padStart(2, '0')}</span>
+            </div>;
+          })}
+        </section>
 
-      <SectionHeading icon={LayoutDashboard} title="Department dashboards" description="Open a department to access only the modules your role can read." />
-      <section className="department-grid">
-        {departments.map((item) => (
-          <DepartmentCard
-            key={item.name}
-            department={item}
-            counts={snapshot?.counts || {}}
-            onOpen={() => onOpenDepartment(item.name)}
-            onOpenModule={onOpenModule}
-          />
-        ))}
-      </section>
+        <SectionHeading icon={LayoutDashboard} title="Department dashboards" description="Open a department to access only the modules your role can read." />
+        <section className="department-grid">
+          {departments.map((item) => (
+            <DepartmentCard
+              key={item.name}
+              department={item}
+              counts={snapshot?.counts || {}}
+              onOpen={() => onOpenDepartment(item.name)}
+              onOpenModule={onOpenModule}
+            />
+          ))}
+        </section>
+      </>}
 
       {bootstrap.modules.includes('Products') && <>
         <SectionHeading icon={PackageCheck} title="Product catalog" description="Actual product records and uploaded Drive images. No stock or image placeholders." />
