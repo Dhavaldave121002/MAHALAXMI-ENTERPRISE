@@ -58,6 +58,7 @@ npm run build
 For local API-function testing use the Vercel CLI (`vercel dev`) with the server environment variables above. `vite dev` or `vite preview` serves the React page but does not execute Vercel serverless API functions.
 
 - The first page is a static Vite build; ERP records and product images are not bundled into it.
+- Product images can be selected during product creation; the product saves first, then its image is attached and appears on catalog cards.
 - The role bootstrap and dashboard summary load in parallel after login.
 - Lists are paginated (25 records per page), server reads are bounded, and search is debounced.
 - Fresh queries are reused for 20 seconds; detailed module operations load in a separate JavaScript chunk.

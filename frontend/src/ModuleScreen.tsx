@@ -102,24 +102,34 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
   const saveMutation = useMutation({
     mutationFn: async (input: SaveInput) => {
       const saved = await callErp<{ id: string; record: ErpRecord }>(accessToken, 'saveRecord', [{ sheetName: moduleName, record: input.record }]);
+      let uploaded = 0;
+      let uploadFailure: string | undefined;
       for (const file of input.files) {
-        const base64Data = await fileToBase64(file);
-        await callErp(accessToken, 'uploadFile', [{
-          recordModule: moduleName,
-          recordId: saved.id,
-          fileName: file.name,
-          mimeType: file.type || 'application/octet-stream',
-          base64Data,
-          purpose: input.purpose,
-          idempotencyKey: newIdempotencyKey(),
-        }]);
+        try {
+          const base64Data = await fileToBase64(file);
+          await callErp(accessToken, 'uploadFile', [{
+            recordModule: moduleName,
+            recordId: saved.id,
+            fileName: file.name,
+            mimeType: file.type || 'application/octet-stream',
+            base64Data,
+            purpose: input.purpose,
+            idempotencyKey: newIdempotencyKey(),
+          }]);
+          uploaded += 1;
+        } catch (error) {
+          uploadFailure = `${file.name}: ${error instanceof Error ? error.message : 'Upload failed.'}`;
+          break;
+        }
       }
-      return { ...saved, uploaded: input.files.length };
+      return { ...saved, uploaded, uploadFailure };
     },
     onSuccess: async (result) => {
       setShowEditor(false);
       setEditing(null);
-      setNotice({ type: 'success', text: `${moduleName.replace(/_/g, ' ')} record saved${result.uploaded ? `; ${result.uploaded} file(s) uploaded` : ''}.` });
+      setNotice(result.uploadFailure
+        ? { type: 'error', text: `${moduleName.replace(/_/g, ' ')} record saved, but an attachment failed to upload (${result.uploadFailure}). Edit the record to retry.` }
+        : { type: 'success', text: `${moduleName.replace(/_/g, ' ')} record saved${result.uploaded ? `; ${result.uploaded} file(s) uploaded` : ''}.` });
       await invalidateModuleQueries(queryClient, moduleName);
     },
     onError: (error) => setNotice({ type: 'error', text: error instanceof Error ? error.message : 'Record could not be saved.' }),
@@ -479,13 +489,12 @@ function RecordEditor({ moduleName, schema, required, record, allowUploads, busy
             <input id={`field-${field}`} type={inputType(field)} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)} min={field === 'Target_Order_Count' ? 1 : undefined} step={field === 'Target_Order_Count' ? 1 : isNumericField(field) ? 'any' : undefined} placeholder={moduleName === 'Machines' && field === 'Machine_Name' ? 'e.g. Stitching Machine' : moduleName === 'Sales_Targets' && field === 'Target_Email' ? 'sales.user@company.com' : undefined} />
           )}
         </div>)}
-        {allowUploads && record?.ID && <div className="field full upload-field">
-          <label htmlFor="record-files">Attach files</label>
-          <input id="record-files" type="file" multiple onChange={(event) => setFiles(Array.from(event.target.files || []))} />
-          <small>Images, videos and supported documents; maximum 2.5 MB per file through Vercel.</small>
+        {allowUploads && (record?.ID || moduleName === 'Products') && <div className="field full upload-field">
+          <label htmlFor="record-files">{moduleName === 'Products' ? 'Product image(s) for catalog cards' : 'Attach files'}</label>
+          <input id="record-files" type="file" accept={moduleName === 'Products' ? 'image/*' : undefined} multiple onChange={(event) => setFiles(Array.from(event.target.files || []))} />
+          <small>{moduleName === 'Products' ? 'The image uploads after the product is saved and appears on catalog cards (max 2.5 MB).' : 'Images, videos and supported documents; maximum 2.5 MB per file through Vercel.'}</small>
           {moduleName === 'Products' && <select value={purpose} onChange={(event) => setPurpose(event.target.value)}><option value="product">Product image</option><option value="listing">Product listing image</option></select>}
         </div>}
-        {allowUploads && moduleName === 'Products' && !record?.ID && <div className="field full"><span className="helper-text">Create the product first, then attach product images from its Files action.</span></div>}
         {isLedgerStockField(moduleName, 'Stock_Qty') && <div className="field full"><span className="helper-text">Stock is written only through the centralized inventory ledger.</span></div>}
         {moduleName === 'Design_Tasks' && <div className="field full"><span className="helper-text">Each design upload is versioned and linked to this task. Approval actions remain in the Approvals module.</span></div>}
       </div>
