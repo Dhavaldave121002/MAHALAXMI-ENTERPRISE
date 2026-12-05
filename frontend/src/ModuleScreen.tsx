@@ -22,6 +22,7 @@ import { callErp, fileToBase64, newIdempotencyKey } from './api';
 import type { Bootstrap, ErpRecord, FileMetadata, RecordPage } from './types';
 
 const PAGE_SIZE = 25;
+const MACHINE_OPERATION_OPTIONS = ['Stitching'];
 const SERVER_FIELDS = new Set([
   'ID', 'Created_At', 'Updated_At', 'Employee_ID', 'File_ID', 'Folder_ID', 'File_Metadata_ID',
   'Drive_URL', 'Preview_URL', 'Size_Bytes', 'MIME_Type', 'Media_Type', 'Folder_Name',
@@ -458,6 +459,11 @@ function RecordEditor({ moduleName, schema, required, record, allowUploads, busy
           {isBooleanField(field) ? (
             <select id={`field-${field}`} value={values[field] || 'false'} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))}>
               <option value="false">No</option><option value="true">Yes</option>
+            </select>
+          ) : moduleName === 'Machines' && field === 'Machine_Operation' ? (
+            <select id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)}>
+              <option value="">Select machine work</option>
+              {MACHINE_OPERATION_OPTIONS.map((operation) => <option key={operation} value={operation}>{operation}</option>)}
             </select>
           ) : isLongField(field) ? (
             <textarea id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)} maxLength={50000} />
