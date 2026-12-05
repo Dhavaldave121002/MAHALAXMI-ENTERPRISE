@@ -624,15 +624,13 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
           })}
         </section>
 
-        <SectionHeading icon={LayoutDashboard} title="Department dashboards" description="Open a department to access only the modules your role can read." />
+        <SectionHeading icon={LayoutDashboard} title="Department dashboards" description="Select a square card to open its dashboard. You’ll only see modules your role can access." />
         <section className="department-grid">
           {departments.map((item) => (
             <DepartmentCard
               key={item.name}
               department={item}
-              counts={snapshot?.counts || {}}
               onOpen={() => onOpenDepartment(item.name)}
-              onOpenModule={onOpenModule}
             />
           ))}
         </section>
@@ -753,12 +751,14 @@ function DepartmentView({ name, department, bootstrap, snapshot, onOpenModule }:
         <div className="detail-kpi"><b>{department.visibleModules.length}</b><small>Accessible modules</small></div>
       </div>
       <SectionHeading icon={LayoutDashboard} title="Modules" description="Open a record list to search, create, update or review authorized records." />
-      <div className="module-grid">
+      <div className="module-grid department-module-grid">
         {department.visibleModules.map((module) => (
-          <button className="module-card" key={module} onClick={() => onOpenModule(module)}>
-            <span className="module-icon"><ModuleIcon name={module} /></span>
-            <span><b>{module.replace(/_/g, ' ')}</b><small>{bootstrap.writableModules.includes(module) ? 'Read & update' : 'Read only'}</small></span>
-            <span className="module-count">{formatNumber(snapshot?.counts[module])}</span>
+          <button className="module-card department-module-card" key={module} onClick={() => onOpenModule(module)}>
+            <span className="department-module-top">
+              <span className="module-icon"><ModuleIcon name={module} /></span>
+              <span className="module-count">{formatNumber(snapshot?.counts[module])}</span>
+            </span>
+            <span className="department-module-copy"><b>{module.replace(/_/g, ' ')}</b><small>{bootstrap.writableModules.includes(module) ? 'Read & update' : 'Read only'}</small></span>
           </button>
         ))}
       </div>
@@ -782,26 +782,19 @@ function SectionHeading({ icon: Icon, title, description }: { icon: LucideIcon; 
   </div>;
 }
 
-function DepartmentCard({ department, counts, onOpen, onOpenModule }: {
+function DepartmentCard({ department, onOpen }: {
   department: (typeof DEPARTMENTS)[number] & { visibleModules: string[] };
-  counts: Record<string, number | null>;
   onOpen: () => void;
-  onOpenModule: (module: string, initialSearch?: string) => void;
 }) {
   const Icon = department.icon;
-  return <article className={`department-card ${department.color}`}>
-    <header className="department-card-head"><span className="department-icon"><Icon size={17} /></span><span><b>{department.name}</b><small>{department.description}</small></span></header>
-    <div className="department-card-body">
-      <div className="department-kpis">
-        {department.metrics.slice(0, 2).map((metric) => <div className="mini-kpi" key={metric}><b>{formatNumber(counts[metric])}</b><small>{metric.replace(/_/g, ' ')}</small></div>)}
-      </div>
-      <div className="module-chips">
-        {department.visibleModules.slice(0, 5).map((module) => <button key={module} onClick={() => onOpenModule(module)}>{module.replace(/_/g, ' ')}</button>)}
-        {department.visibleModules.length > 5 && <span>+{department.visibleModules.length - 5} more</span>}
-      </div>
-    </div>
-    <footer><small>{department.visibleModules.length} authorized modules</small><button onClick={onOpen}>Open dashboard <ArrowRight size={13} /></button></footer>
-  </article>;
+  return <button type="button" className={`department-card ${department.color}`} onClick={onOpen} aria-label={`Open ${department.name} dashboard`}>
+    <span className="department-card-top">
+      <span className="department-icon"><Icon size={19} /></span>
+      <ArrowRight className="department-card-arrow" size={16} aria-hidden="true" />
+    </span>
+    <span className="department-card-copy"><b>{department.name}</b><small>{department.description}</small></span>
+    <span className="department-card-count"><b>{department.visibleModules.length}</b><small>modules available</small></span>
+  </button>;
 }
 
 function ProductCard({ product, canOpen, showStock, onOpen }: {

@@ -113,27 +113,22 @@ h1, h2, h3, p { margin-top: 0; }
 .flow-copy b { color: #243d5b; font-size: 9px; }
 .flow-copy small { margin-top: 4px; color: #7f8c9d; font-size: 8px; }
 .flow-number { position: absolute; top: 6px; right: 7px; color: #a5b0bd; font-size: 8px; font-weight: 800; }
-.department-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-.department-card { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 13px; background: #fff; box-shadow: var(--shadow); }
-.department-card-head { display: flex; align-items: center; gap: 8px; padding: 10px; background: #155da5; color: #fff; }
-.department-card.orange .department-card-head { background: #b96c21; }
-.department-card.teal .department-card-head { background: #137b72; }
-.department-card.violet .department-card-head { background: #61519e; }
-.department-card.green .department-card-head { background: #237b4d; }
-.department-icon { display: grid; width: 29px; height: 29px; flex: none; place-items: center; border: 1px solid rgb(255 255 255 / 36%); border-radius: 9px; background: rgb(255 255 255 / 15%); }
-.department-card-head b { display: block; font-size: 10px; }
-.department-card-head small { display: block; overflow: hidden; margin-top: 3px; font-size: 8px; opacity: .86; text-overflow: ellipsis; white-space: nowrap; }
-.department-card-body { padding: 10px; }
-.department-kpis { display: flex; gap: 6px; margin-bottom: 8px; }
-.mini-kpi { min-width: 0; flex: 1; padding: 6px 7px; border: 1px solid #e8edf4; border-radius: 8px; background: #f9fbfd; }
-.mini-kpi b { display: block; color: #1a395e; font-family: inherit; font-size: 13px; }
-.mini-kpi small { display: block; overflow: hidden; margin-top: 3px; color: #77869a; font-size: 7px; text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; }
-.module-chips { display: flex; min-height: 21px; flex-wrap: wrap; gap: 4px; }
-.module-chips button, .module-chips span { padding: 4px 6px; border: 1px solid #e1e9f2; border-radius: 6px; background: #f7faff; color: #58708b; font-size: 7px; }
-.module-chips button:hover { border-color: #b7cee8; color: #155da5; }
-.department-card footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-top: 1px solid #eef1f5; }
-.department-card footer small { color: #8390a0; font-size: 8px; }
-.department-card footer button { display: flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: #155da5; font-size: 9px; font-weight: 800; white-space: nowrap; }
+.department-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 10px; }
+.department-card { display: flex; min-width: 0; aspect-ratio: 1; flex-direction: column; justify-content: space-between; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 13px; background: #fff; box-shadow: var(--shadow); color: inherit; text-align: left; transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease; }
+.department-card:hover { transform: translateY(-1px); border-color: #aac5e2; box-shadow: 0 8px 22px rgb(19 47 82 / 10%); }
+.department-card-top { display: flex; align-items: center; justify-content: space-between; }
+.department-icon { display: grid; width: 38px; height: 38px; flex: none; place-items: center; border-radius: 11px; background: #e8f1fb; color: #155da5; }
+.department-card.orange .department-icon { background: #fbefe3; color: #a65c19; }
+.department-card.teal .department-icon { background: #e5f4f1; color: #137b72; }
+.department-card.violet .department-icon { background: #efecf8; color: #61519e; }
+.department-card.green .department-icon { background: #e8f4ec; color: #237b4d; }
+.department-card-copy { display: grid; min-width: 0; gap: 4px; }
+.department-card-copy b { display: -webkit-box; overflow: hidden; color: #1a395e; font-size: 12px; line-height: 1.3; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.department-card-copy small { display: -webkit-box; overflow: hidden; color: #77869a; font-size: 9px; line-height: 1.35; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.department-card-count { display: flex; align-items: baseline; gap: 4px; color: #536b85; }
+.department-card-count b { font-size: 13px; }
+.department-card-count small { font-size: 8px; }
+.department-card-arrow { flex: none; color: #155da5; }
 .product-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .product-card { min-width: 0; overflow: hidden; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: 0 4px 13px rgb(18 50 86 / 4%); text-align: left; }
 .product-card:hover { border-color: #a9c5e1; transform: translateY(-1px); }
@@ -180,6 +175,15 @@ h1, h2, h3, p { margin-top: 0; }
 .module-card b { display: block; overflow: hidden; color: #1b395a; font-size: 9px; text-overflow: ellipsis; text-transform: capitalize; white-space: nowrap; }
 .module-card small { display: block; margin-top: 4px; color: #7b899a; font-size: 8px; }
 .module-count { margin-left: auto; color: #24527e; font-size: 11px; font-weight: 800; }
+.department-module-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+.department-module-card { aspect-ratio: 1; flex-direction: column; align-items: stretch; justify-content: space-between; gap: 12px; padding: 14px; }
+.department-module-top { display: flex; align-items: center; justify-content: space-between; }
+.department-module-card .module-icon { width: 40px; height: 40px; }
+.department-module-card .module-count { margin: 0; }
+.department-module-copy { display: grid; gap: 4px; }
+.department-module-card b { display: -webkit-box; overflow: hidden; font-size: 11px; line-height: 1.3; text-transform: capitalize; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.department-module-card small { font-size: 8px; }
+.department-module-card .module-count { align-self: flex-end; margin-left: 0; }
 .empty-card { display: flex; min-height: 112px; grid-column: 1 / -1; align-items: center; justify-content: center; gap: 10px; padding: 16px; border: 1px dashed #cfd9e6; border-radius: 12px; background: #fff; color: #74839a; font-size: 10px; }
 .empty-card svg { color: #93a2b3; }
 
@@ -301,7 +305,8 @@ tbody tr:hover { background: #fbfdff; }
   .stats-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .production-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .production-breakdown-grid { grid-template-columns: 1fr; }
-  .department-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .department-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .department-module-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .platform-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .topbar { grid-template-columns: 1fr 1fr 1.25fr; }
 }
@@ -310,7 +315,8 @@ tbody tr:hover { background: #fbfdff; }
   .topbar { grid-template-columns: 1fr auto; height: 69px; margin: 0 -15px; padding: 0 16px; }
   .top-title { display: none; }
   .top-actions { gap: 8px; }
-  .department-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .department-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .department-module-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .module-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .workflow-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .status-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -339,7 +345,9 @@ tbody tr:hover { background: #fbfdff; }
   .stat-icon { width: 25px; height: 25px; }
   .stat-value { margin-top: 6px; font-size: 17px; }
   .stat-card > small { font-size: 7px; }
-  .department-grid, .module-grid { grid-template-columns: 1fr; }
+  .department-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .module-grid { grid-template-columns: 1fr; }
+  .module-grid.department-module-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .workflow-grid { gap: 6px; }
   .workflow-card { min-height: 57px; gap: 7px; padding: 7px; }
   .flow-icon { width: 29px; height: 29px; }
@@ -379,4 +387,9 @@ tbody tr:hover { background: #fbfdff; }
   .auth-card { padding: 25px; }
   .auth-card h1 { font-size: 24px; }
   .app-footer { font-size: 7px; }
+}
+
+@media (max-width: 480px) {
+  .department-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .module-grid.department-module-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
