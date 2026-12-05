@@ -197,6 +197,10 @@ function isSalesTargetRole_(role) {
   return isEcommerceExecutiveRole_(role) || String(role || '').indexOf('SALES') === 0;
 }
 
+function canReadProductCatalogCards_(profile, permissions) {
+  return permissions.read.indexOf('Products') !== -1 || isSalesTargetRole_(profile.role);
+}
+
 function isEcommerceExecutiveRole_(role) {
   return role === 'ECOMMERCE_EXECUTIVE' || role === 'E_COMMERCE_EXECUTIVE';
 }

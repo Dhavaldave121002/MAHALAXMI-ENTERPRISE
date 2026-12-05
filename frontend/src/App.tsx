@@ -476,6 +476,7 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
     && (bootstrap.modules.includes('Finance') || bootstrap.modules.includes('Expenses'));
   const canViewSalesTargets = bootstrap.role === 'ADMIN' || isSalesDashboardRole(bootstrap.role);
   const canManageSalesTargets = bootstrap.role === 'ADMIN' && bootstrap.modules.includes('Sales_Targets');
+  const canViewProductCatalog = bootstrap.modules.includes('Products') || isSalesDashboardRole(bootstrap.role);
   const accountingQuery = useQuery({
     queryKey: ['monthly-accounting', accountingMonth, accountingPage],
     queryFn: ({ signal }) => callErp<MonthlyAccountingPage>(
@@ -637,11 +638,19 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
         </section>
       </>}
 
-      {bootstrap.modules.includes('Products') && <>
-        <SectionHeading icon={PackageCheck} title="Product catalog" description="Actual product records and uploaded Drive images. No stock or image placeholders." />
+      {canViewProductCatalog && <>
+        <SectionHeading icon={PackageCheck} title="Product catalog" description={bootstrap.modules.includes('Products')
+          ? 'Actual product records and uploaded Drive images.'
+          : 'Read-only product images, names, SKUs, and selling prices.'} />
         <section className="product-grid">
           {snapshot?.products?.length
-            ? snapshot.products.map((product) => <ProductCard key={product.id} product={product} onOpen={() => onOpenModule('Products')} />)
+            ? snapshot.products.map((product) => <ProductCard
+              key={product.id}
+              product={product}
+              canOpen={bootstrap.modules.includes('Products')}
+              showStock={bootstrap.modules.includes('Inventory')}
+              onOpen={() => onOpenModule('Products')}
+            />)
             : <EmptyCard message="No product records yet." />}
         </section>
       </>}
@@ -795,8 +804,13 @@ function DepartmentCard({ department, counts, onOpen, onOpenModule }: {
   </article>;
 }
 
-function ProductCard({ product, onOpen }: { product: ProductRecord; onOpen: () => void }) {
-  return <button className="product-card" onClick={onOpen}>
+function ProductCard({ product, canOpen, showStock, onOpen }: {
+  product: ProductRecord;
+  canOpen: boolean;
+  showStock: boolean;
+  onOpen: () => void;
+}) {
+  const card = <>
     <div className="product-image">
       {product.imageUrl
         ? <img src={product.imageUrl} alt={product.name} loading="lazy" referrerPolicy="no-referrer" />
@@ -804,9 +818,12 @@ function ProductCard({ product, onOpen }: { product: ProductRecord; onOpen: () =
     </div>
     <div className="product-details"><b>{product.name || 'Unnamed product'}</b>
       <div className="product-meta"><span>SKU · {product.sku || '—'}</span><strong>{product.price === '' ? '—' : `₹${formatNumber(Number(product.price))}`}</strong></div>
-      <div className="product-meta">      <span>Stock · {product.stock === null ? 'Restricted' : formatNumber(Number(product.stock))}</span><span className="product-status">{product.status || '—'}</span></div>
+      <div className="product-meta">{showStock && <span>Stock · {product.stock === null ? 'Restricted' : formatNumber(Number(product.stock))}</span>}<span className="product-status">{product.status || '—'}</span></div>
     </div>
-  </button>;
+  </>;
+  return canOpen
+    ? <button className="product-card" onClick={onOpen}>{card}</button>
+    : <article className="product-card">{card}</article>;
 }
 
 function ConnectionGrid({ connection }: { connection: Bootstrap['connection'] }) {

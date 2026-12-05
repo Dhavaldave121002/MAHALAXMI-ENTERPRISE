@@ -114,8 +114,9 @@ function getDashboardSnapshot() {
     return Math.max(0, sheet.getLastRow() - 1);
   };
 
-  const products = canRead('Products')
-    ? readProductCards_(spreadsheet, canRead('Inventory'), canRead('Product_Images'))
+  const canReadCatalogCards = canReadProductCatalogCards_(profile, access);
+  const products = canReadCatalogCards
+    ? readProductCards_(spreadsheet, canRead('Inventory'), canRead('Product_Images') || isSalesTargetRole_(profile.role))
     : null;
   const orderCounts = ['D2C_Orders', 'Marketplace_Orders', 'B2B_Orders'].map(function (name) {
     return tableCount(name);

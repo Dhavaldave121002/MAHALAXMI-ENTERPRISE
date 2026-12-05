@@ -85,3 +85,14 @@ test('sales targets remain admin-only even when a sales role has explicit grants
   assert.deepEqual(Array.from(permissions.read), ['D2C_Orders']);
   assert.deepEqual(Array.from(permissions.write), []);
 });
+
+test('sales and e-commerce roles can read dashboard product cards without product module access', () => {
+  const context = {};
+  vm.createContext(context);
+  vm.runInContext(securitySource, context, { filename: 'Security.gs' });
+  const noProductModuleAccess = { read: [] };
+  assert.equal(context.canReadProductCatalogCards_({ role: 'SALES_EXECUTIVE' }, noProductModuleAccess), true);
+  assert.equal(context.canReadProductCatalogCards_({ role: 'E_COMMERCE_EXECUTIVE' }, noProductModuleAccess), true);
+  assert.equal(context.canReadProductCatalogCards_({ role: 'SUPERVISOR' }, noProductModuleAccess), false);
+  assert.equal(context.canReadProductCatalogCards_({ role: 'EMPLOYEE' }, { read: ['Products'] }), true);
+});

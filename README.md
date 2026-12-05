@@ -59,6 +59,7 @@ For local API-function testing use the Vercel CLI (`vercel dev`) with the server
 
 - The first page is a static Vite build; ERP records and product images are not bundled into it.
 - Product images can be selected during product creation; the product saves first, then its image is attached and appears on catalog cards.
+- Sales and E-commerce roles receive read-only catalog cards with product images; this does not grant product-record edit access or expose inventory counts.
 - The role bootstrap and dashboard summary load in parallel after login.
 - Lists are paginated (25 records per page), server reads are bounded, and search is debounced.
 - Fresh queries are reused for 20 seconds; detailed module operations load in a separate JavaScript chunk.
