@@ -113,6 +113,7 @@ function saveRecord(payload) {
   if (sheetName === 'Product_Images' || sheetName === 'Inventory' || sheetName === 'Inventory_Transactions' || sheetName === 'Audit_Logs') {
     throw new Error(sheetName + ' is managed through its dedicated backend workflow.');
   }
+  if (sheetName === 'Sales_Targets') requireAdmin_();
   if (sheetName === 'Approvals') {
     if (payload.record && payload.record.ID) throw new Error('Approval history is append-only.');
   }
@@ -158,6 +159,22 @@ function saveRecord(payload) {
       throw new Error(field + ' is required for ' + sheetName + '.');
     }
   });
+  if (ORDER_SHEETS.concat(['B2B_Orders']).indexOf(sheetName) !== -1) {
+    const orderDate = cleanRecord.Order_Date !== undefined
+      ? cleanRecord.Order_Date
+      : getCurrentRecordValue_(sheet, existingRow, headers.Order_Date);
+    validateSalesOrderDate_(orderDate);
+  }
+  if (sheetName === 'Sales_Targets') {
+    const targetRecord = {};
+    ['Target_Email', 'Target_Month', 'Target_Order_Count'].forEach(function (field) {
+      targetRecord[field] = cleanRecord[field] !== undefined
+        ? cleanRecord[field]
+        : getCurrentRecordValue_(sheet, existingRow, headers[field]);
+    });
+    const validatedTarget = validateSalesTargetRecord_(targetRecord);
+    Object.keys(validatedTarget).forEach(function (field) { cleanRecord[field] = validatedTarget[field]; });
+  }
 
   validateRelatedIds_(sheetName, cleanRecord);
 
@@ -169,6 +186,7 @@ function saveRecord(payload) {
     const currentRow = findRowById_(sheet, id);
     if (record.ID && !currentRow) throw new Error('Record ID no longer exists.');
     validateUniqueFields_(sheet, sheetName, cleanRecord, id, headers);
+    if (sheetName === 'Sales_Targets') validateUniqueSalesTarget_(sheet, cleanRecord, id, headers);
     const now = new Date();
     const previous = currentRow ? getRowObject_(sheet, currentRow, headers) : {};
     const output = {};
@@ -176,7 +194,12 @@ function saveRecord(payload) {
       if (header === 'ID') output[header] = id;
       else if (header === 'Created_At') output[header] = previous.Created_At || now;
       else if (header === 'Updated_At') output[header] = now;
-      else if (header === 'Employee_ID') output[header] = getEmployeeId_(identity.email);
+      else if (header === 'Employee_ID') {
+        const orderModules = ORDER_SHEETS.concat(['B2B_Orders']);
+        output[header] = currentRow && orderModules.indexOf(sheetName) !== -1
+          ? (previous.Employee_ID || getEmployeeId_(identity.email))
+          : getEmployeeId_(identity.email);
+      }
       else if (cleanRecord[header] !== undefined) output[header] = cleanRecord[header];
       else output[header] = previous[header] === undefined ? '' : previous[header];
     });
@@ -210,6 +233,54 @@ function saveRecord(payload) {
   } finally {
     lock.releaseLock();
   }
+}
+
+function validateSalesTargetRecord_(record) {
+  const email = String(record.Target_Email || '').trim().toLowerCase();
+  const month = String(record.Target_Month || '').trim();
+  const targetCount = Number(record.Target_Order_Count);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new Error('Target_Email must be a valid email address.');
+  }
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+    throw new Error('Target_Month must use YYYY-MM format.');
+  }
+  if (!isFinite(targetCount) || targetCount < 1 || Math.floor(targetCount) !== targetCount) {
+    throw new Error('Target_Order_Count must be a positive whole number.');
+  }
+  const targetProfile = getRoleProfile_(email);
+  if (!isSalesTargetRole_(targetProfile.role)) {
+    throw new Error('Monthly sales targets can only be assigned to Sales or E-commerce Executive users.');
+  }
+  return {
+    Target_Email: email,
+    Target_Month: month,
+    Target_Order_Count: targetCount,
+  };
+}
+
+function validateSalesOrderDate_(value) {
+  if (value instanceof Date && !isNaN(value.getTime())) return;
+  const dateText = String(value || '').trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})(?:T.*)?$/.exec(dateText);
+  if (!match) throw new Error('Order_Date must be a valid calendar date.');
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  if (date.getUTCFullYear() !== Number(match[1])
+    || date.getUTCMonth() !== Number(match[2]) - 1
+    || date.getUTCDate() !== Number(match[3])) {
+    throw new Error('Order_Date must be a valid calendar date.');
+  }
+}
+
+function validateUniqueSalesTarget_(sheet, record, recordId, headers) {
+  if (sheet.getLastRow() < 2) return;
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+  const duplicates = rows.some(function (row) {
+    return String(row[headers.ID - 1]) !== String(recordId)
+      && String(row[headers.Target_Email - 1]).trim().toLowerCase() === record.Target_Email
+      && String(row[headers.Target_Month - 1]).trim() === record.Target_Month;
+  });
+  if (duplicates) throw new Error('A monthly target already exists for this user and month.');
 }
 
 function normalizeCellValue_(value, fieldName) {

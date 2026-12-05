@@ -456,7 +456,13 @@ function RecordEditor({ moduleName, schema, required, record, allowUploads, busy
       <div className="form-grid">
         {fields.map((field) => <div className={`field ${isLongField(field) ? 'full' : ''}`} key={field}>
           <label className={required.includes(field) ? 'required' : ''} htmlFor={`field-${field}`}>
-            {moduleName === 'Machines' && field === 'Machine_Name' ? 'Machine Name (Work Performed)' : field.replace(/_/g, ' ')}
+            {moduleName === 'Machines' && field === 'Machine_Name'
+              ? 'Machine Name (Work Performed)'
+              : moduleName === 'Sales_Targets' && field === 'Target_Email'
+                ? 'Sales / E-commerce User Email'
+                : moduleName === 'Sales_Targets' && field === 'Target_Order_Count'
+                  ? 'Monthly Order Target'
+                  : field.replace(/_/g, ' ')}
           </label>
           {isBooleanField(field) ? (
             <select id={`field-${field}`} value={values[field] || 'false'} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))}>
@@ -470,7 +476,7 @@ function RecordEditor({ moduleName, schema, required, record, allowUploads, busy
           ) : isLongField(field) ? (
             <textarea id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)} maxLength={50000} />
           ) : (
-            <input id={`field-${field}`} type={inputType(field)} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)} step={isNumericField(field) ? 'any' : undefined} placeholder={moduleName === 'Machines' && field === 'Machine_Name' ? 'e.g. Stitching Machine' : undefined} />
+            <input id={`field-${field}`} type={inputType(field)} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)} min={field === 'Target_Order_Count' ? 1 : undefined} step={field === 'Target_Order_Count' ? 1 : isNumericField(field) ? 'any' : undefined} placeholder={moduleName === 'Machines' && field === 'Machine_Name' ? 'e.g. Stitching Machine' : moduleName === 'Sales_Targets' && field === 'Target_Email' ? 'sales.user@company.com' : undefined} />
           )}
         </div>)}
         {allowUploads && record?.ID && <div className="field full upload-field">
@@ -677,6 +683,7 @@ function isNumericField(field: string) {
 }
 
 function inputType(field: string) {
+  if (field === 'Target_Month') return 'month';
   if (/(date)$/i.test(field) || /_Date$/i.test(field)) return 'date';
   if (/(check_in|check_out|time)$/i.test(field)) return 'time';
   return isNumericField(field) ? 'number' : 'text';

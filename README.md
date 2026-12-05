@@ -93,6 +93,12 @@ Run the idempotent setup functions as an authorized administrator:
 
 Setup adds missing folders, tabs, and headers without clearing existing records. Review current explicit Drive shares before enforcing permissions. Only administrators should have direct spreadsheet access because Sheets cannot hide sensitive tabs from spreadsheet viewers.
 
+### Sales orders and monthly targets
+
+Assign the role **E-commerce Executive** to enable create, view, and edit access for D2C and marketplace orders only. Each order is attributed to its creator for achievement tracking. The executive sees only their own monthly target; administrators can review all targets.
+
+Administrators manage targets in **Sales & CRM → Sales Targets**. Add one record per sales user's email and month (`YYYY-MM`), with a positive whole-number order target. The dashboard compares that target with the user's D2C, marketplace, and B2B orders entered during the month. Run `setupDatabaseSheets()` after deploying the updated Apps Script to create the `Sales_Targets` tab.
+
 ### Deploy the Apps Script API
 
 1. Authorize required Google Drive/Sheets scopes as the owner.

@@ -121,7 +121,7 @@ function getPermissionSnapshot_(profile) {
           if (isPermissionEnabled_(row, headers.Can_Approve)) result.approve.push(moduleName);
           if (isPermissionEnabled_(row, headers.Can_Upload) || isPermissionEnabled_(row, headers.Can_Create)) result.upload.push(moduleName);
         });
-        return applySupervisorModuleRestrictions_(profile, result);
+        return applyRoleModuleRestrictions_(profile, result);
       }
     }
   }
@@ -155,7 +155,7 @@ function getPermissionSnapshot_(profile) {
   result.write = result.write.concat(result.create, result.update).filter(function (name, index, list) {
     return list.indexOf(name) === index;
   });
-  return applySupervisorModuleRestrictions_(profile, result);
+  return applyRoleModuleRestrictions_(profile, result);
 }
 
 function applySupervisorModuleRestrictions_(profile, permissions) {
@@ -174,6 +174,31 @@ function applySupervisorModuleRestrictions_(profile, permissions) {
     });
   });
   return permissions;
+}
+
+function applyRoleModuleRestrictions_(profile, permissions) {
+  applySupervisorModuleRestrictions_(profile, permissions);
+  Object.keys(permissions).forEach(function (operation) {
+    if (profile.role !== 'ADMIN') {
+      permissions[operation] = permissions[operation].filter(function (moduleName) {
+        return moduleName !== 'Sales_Targets';
+      });
+    }
+    if (isEcommerceExecutiveRole_(profile.role)) {
+      permissions[operation] = ['read', 'create', 'update', 'write'].indexOf(operation) !== -1
+        ? ['D2C_Orders', 'Marketplace_Orders']
+        : [];
+    }
+  });
+  return permissions;
+}
+
+function isSalesTargetRole_(role) {
+  return isEcommerceExecutiveRole_(role) || String(role || '').indexOf('SALES') === 0;
+}
+
+function isEcommerceExecutiveRole_(role) {
+  return role === 'ECOMMERCE_EXECUTIVE' || role === 'E_COMMERCE_EXECUTIVE';
 }
 
 function getDefaultRolePolicy_(role) {
@@ -199,6 +224,17 @@ function getDefaultRolePolicy_(role) {
       create: employeeModules,
       update: ['Tasks', 'Daily_Reports', 'Attendance'],
       write: ['Tasks', 'Daily_Reports', 'Attendance'],
+      approve: [],
+      upload: []
+    };
+  }
+  if (isEcommerceExecutiveRole_(role)) {
+    const orderModules = ['D2C_Orders', 'Marketplace_Orders'];
+    return {
+      read: orderModules,
+      create: orderModules,
+      update: orderModules,
+      write: orderModules,
       approve: [],
       upload: []
     };

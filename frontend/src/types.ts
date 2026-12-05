@@ -56,6 +56,21 @@ export type DashboardSnapshot = {
   products: ProductCard[] | null;
   platforms: PlatformCount[] | null;
   production: ProductionSummary | null;
+  salesTargets?: SalesTargetSummary | null;
+};
+
+export type SalesTargetSummary = {
+  month: string;
+  configured: boolean;
+  rows: SalesTargetRow[];
+};
+
+export type SalesTargetRow = {
+  email: string;
+  name: string;
+  target: number;
+  actual: number;
+  achievement: number;
 };
 
 export type MonthlyAccountingRecord = {

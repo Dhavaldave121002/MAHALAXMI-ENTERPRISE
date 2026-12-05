@@ -5,10 +5,11 @@ import vm from 'node:vm';
 
 const securitySource = await readFile(new URL('../../Security.gs', import.meta.url), 'utf8');
 
-function snapshotFor(rolePolicy) {
+function snapshotFor(rolePolicy, role = 'SUPERVISOR') {
   const context = {
     DATA_SCHEMAS: {
       Products: [], Production_Batches: [], Production_Entries: [], Inventory: [], Audit_Logs: [], File_Metadata: [],
+      D2C_Orders: [], Marketplace_Orders: [], B2B_Orders: [], Sales_Targets: [],
     },
     PropertiesService: {
       getScriptProperties: () => ({
@@ -21,7 +22,7 @@ function snapshotFor(rolePolicy) {
   };
   vm.createContext(context);
   vm.runInContext(securitySource, context, { filename: 'Security.gs' });
-  return context.getPermissionSnapshot_({ role: 'SUPERVISOR', roleId: '' });
+  return context.getPermissionSnapshot_({ role, roleId: '' });
 }
 
 test('create-only role grants do not grant update access', () => {
@@ -49,4 +50,38 @@ test('admin roles use dedicated inventory operations instead of generic inventor
   assert.equal(permissions.write.includes('Raw_Materials'), true);
   assert.equal(permissions.write.includes('Inventory'), false);
   assert.equal(permissions.write.includes('Inventory_Transactions'), true);
+});
+
+test('e-commerce executives can manage only D2C and marketplace orders', () => {
+  const permissions = snapshotFor({}, 'ECOMMERCE_EXECUTIVE');
+  for (const operation of ['read', 'create', 'update', 'write']) {
+    assert.deepEqual(Array.from(permissions[operation]).sort(), ['D2C_Orders', 'Marketplace_Orders']);
+  }
+  assert.deepEqual(Array.from(permissions.approve), []);
+  assert.deepEqual(Array.from(permissions.upload), []);
+  const hyphenatedRole = snapshotFor({}, 'E_COMMERCE_EXECUTIVE');
+  assert.deepEqual(Array.from(hyphenatedRole.write).sort(), ['D2C_Orders', 'Marketplace_Orders']);
+});
+
+test('explicit e-commerce permissions cannot grant unrelated modules or sales targets', () => {
+  const permissions = snapshotFor({
+    ECOMMERCE_EXECUTIVE: {
+      read: ['*'],
+      write: ['*'],
+      approve: ['*'],
+      upload: ['*'],
+    },
+  }, 'ECOMMERCE_EXECUTIVE');
+  assert.deepEqual(Array.from(permissions.read).sort(), ['D2C_Orders', 'Marketplace_Orders']);
+  assert.deepEqual(Array.from(permissions.write).sort(), ['D2C_Orders', 'Marketplace_Orders']);
+  assert.deepEqual(Array.from(permissions.approve), []);
+  assert.deepEqual(Array.from(permissions.upload), []);
+});
+
+test('sales targets remain admin-only even when a sales role has explicit grants', () => {
+  const permissions = snapshotFor({
+    SALES: { read: ['Sales_Targets', 'D2C_Orders'], write: ['Sales_Targets'] },
+  }, 'SALES');
+  assert.deepEqual(Array.from(permissions.read), ['D2C_Orders']);
+  assert.deepEqual(Array.from(permissions.write), []);
 });

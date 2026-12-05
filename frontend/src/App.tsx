@@ -82,7 +82,7 @@ const DEPARTMENTS = [
     description: 'Customers, leads and B2B orders',
     icon: Users,
     color: 'violet',
-    modules: ['Customers', 'Leads', 'Quotations', 'Sales_Orders', 'B2B_Orders', 'D2C_Orders'],
+    modules: ['Customers', 'Leads', 'Quotations', 'Sales_Orders', 'B2B_Orders', 'Sales_Targets'],
     metrics: ['Leads', 'Customers'],
   },
   {
@@ -90,8 +90,8 @@ const DEPARTMENTS = [
     description: 'Marketplace channels, orders and listings',
     icon: ShoppingBag,
     color: 'blue',
-    modules: ['Marketplace_Orders', 'Product_Listings', 'Dispatch', 'Returns', 'Settlements'],
-    metrics: ['Marketplace_Orders', 'Dispatch'],
+    modules: ['D2C_Orders', 'Marketplace_Orders', 'Product_Listings', 'Dispatch', 'Returns', 'Settlements'],
+    metrics: ['D2C_Orders', 'Marketplace_Orders'],
   },
   {
     name: 'Purchase & Suppliers',
@@ -181,6 +181,10 @@ function connectionPill(status?: string): { label: string; className: string } {
   if (status === 'CONNECTED' || status === 'TESTED_SUCCESSFULLY') return { label: 'Live connection', className: 'is-live' };
   if (status === 'FAILED') return { label: 'Connection failed', className: 'is-failed' };
   return { label: 'Setup required', className: 'is-pending' };
+}
+
+function isSalesDashboardRole(role: string): boolean {
+  return ['ECOMMERCE_EXECUTIVE', 'E_COMMERCE_EXECUTIVE'].includes(role) || role.startsWith('SALES');
 }
 
 export default function App() {
@@ -470,6 +474,8 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
   const [accountingPage, setAccountingPage] = useState(0);
   const hasAccountingAccess = bootstrap.role === 'ADMIN'
     && (bootstrap.modules.includes('Finance') || bootstrap.modules.includes('Expenses'));
+  const canViewSalesTargets = bootstrap.role === 'ADMIN' || isSalesDashboardRole(bootstrap.role);
+  const canManageSalesTargets = bootstrap.role === 'ADMIN' && bootstrap.modules.includes('Sales_Targets');
   const accountingQuery = useQuery({
     queryKey: ['monthly-accounting', accountingMonth, accountingPage],
     queryFn: ({ signal }) => callErp<MonthlyAccountingPage>(
@@ -514,6 +520,32 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
       <section className="stats-grid" aria-label="ERP overview statistics">
         {stats.map((item) => <StatCard key={item.title} title={item.title} value={item.value} note={item.note} icon={item.icon} color={item.color} />)}
       </section>
+
+      {canViewSalesTargets && <section className="sales-target-panel">
+        <div className="sales-target-heading">
+          <SectionHeading icon={ChartNoAxesCombined} title={`Monthly sales target · ${snapshot?.salesTargets?.month || getCurrentMonth()}`} description="Order-count target compared with orders entered this month." />
+          {canManageSalesTargets && <button className="button secondary" onClick={() => onOpenModule('Sales_Targets')}>Manage targets</button>}
+        </div>
+        {!snapshot?.salesTargets?.configured ? (
+          <div className="table-state">Sales target sheet is not set up yet. Run setupDatabaseSheets() in Apps Script.</div>
+        ) : snapshot.salesTargets.rows.length ? (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Sales user</th><th>Monthly target</th><th>Orders entered</th><th>Achievement</th></tr></thead>
+              <tbody>{snapshot.salesTargets.rows.map((row) => <tr key={row.email}>
+                <td data-label="Sales user">{row.name}</td>
+                <td data-label="Monthly target">{formatNumber(row.target)}</td>
+                <td data-label="Orders entered">{formatNumber(row.actual)}</td>
+                <td data-label="Achievement">{formatNumber(row.achievement)}%</td>
+              </tr>)}</tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="table-empty"><b>{bootstrap.role === 'ADMIN' ? 'No targets assigned for this month.' : 'No monthly target is assigned to you yet.'}</b>
+            {bootstrap.role !== 'ADMIN' && <span>Ask an administrator to set your target.</span>}
+          </div>
+        )}
+      </section>}
 
       {hasAccountingAccess && <section className="accounting-panel">
         <SectionHeading icon={Wallet} title={`Accounting records · ${accountingMonth}`} description="Finance transactions and expenses for the selected month." />

@@ -99,7 +99,9 @@ function getConnectionStatus_() {
 }
 
 function getDashboardSnapshot() {
-  const profile = getRoleProfile_(getIdentity_());
+  const email = getIdentity_();
+  const profile = getRoleProfile_(email);
+  profile.email = email;
   const access = getPermissionSnapshot_(profile);
   const spreadsheet = getSpreadsheet_();
   const today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
@@ -107,6 +109,7 @@ function getDashboardSnapshot() {
   const tableCount = function (moduleName) {
     if (!canRead(moduleName)) return null;
     const sheet = spreadsheet.getSheetByName(moduleName);
+    if (!sheet && moduleName === 'Sales_Targets') return null;
     if (!sheet) throw new Error('Database tab ' + moduleName + ' is missing. Run setupDatabaseSheets().');
     return Math.max(0, sheet.getLastRow() - 1);
   };
@@ -117,8 +120,8 @@ function getDashboardSnapshot() {
   const orderCounts = ['D2C_Orders', 'Marketplace_Orders', 'B2B_Orders'].map(function (name) {
     return tableCount(name);
   });
-  const totalOrders = orderCounts.every(function (count) { return count !== null; }) ? orderCounts.reduce(function (sum, count) {
-    return sum + count;
+  const totalOrders = orderCounts.some(function (count) { return count !== null; }) ? orderCounts.reduce(function (sum, count) {
+    return sum + (count || 0);
   }, 0) : null;
 
   return {
@@ -141,6 +144,97 @@ function getDashboardSnapshot() {
     }, {}),
     products: products,
     platforms: canRead('Marketplace_Orders') ? getPlatformCounts_(spreadsheet) : null,
+    salesTargets: profile.role === 'ADMIN' || isSalesTargetRole_(profile.role)
+      ? getMonthlySalesTargetSummary_(profile, today.substring(0, 7), spreadsheet)
+      : null,
+  };
+}
+
+function getMonthlySalesTargetSummary_(profile, month, spreadsheet) {
+  const targetSheet = spreadsheet.getSheetByName('Sales_Targets');
+  if (!targetSheet) return { month: month, configured: false, rows: [] };
+  const targetHeaders = getHeaderMap_(targetSheet);
+  const requiredHeaders = ['Target_Email', 'Target_Month', 'Target_Order_Count'];
+  requiredHeaders.forEach(function (field) {
+    if (!targetHeaders[field]) throw new Error('Sales_Targets is missing required column ' + field + '. Run setupDatabaseSheets().');
+  });
+
+  const employeeSheet = spreadsheet.getSheetByName('Employees');
+  const employeeNames = {};
+  const employeeIds = {};
+  if (employeeSheet && employeeSheet.getLastRow() > 1) {
+    const employeeHeaders = getHeaderMap_(employeeSheet);
+    if (employeeHeaders.Email && employeeHeaders.ID) {
+      const employeeRows = employeeSheet.getRange(2, 1, employeeSheet.getLastRow() - 1, employeeSheet.getLastColumn()).getValues();
+      employeeRows.forEach(function (row) {
+        const email = String(row[employeeHeaders.Email - 1] || '').trim().toLowerCase();
+        if (!email) return;
+        employeeIds[email] = String(row[employeeHeaders.ID - 1] || email);
+        employeeNames[email] = employeeHeaders.Employee_Name
+          ? String(row[employeeHeaders.Employee_Name - 1] || email)
+          : email;
+      });
+    }
+  }
+
+  const targetRows = targetSheet.getLastRow() > 1
+    ? targetSheet.getRange(2, 1, targetSheet.getLastRow() - 1, targetSheet.getLastColumn()).getValues()
+    : [];
+  const currentEmail = String(profile.email || '').trim().toLowerCase();
+  const targets = targetRows.filter(function (row) {
+    const email = String(row[targetHeaders.Target_Email - 1] || '').trim().toLowerCase();
+    return String(row[targetHeaders.Target_Month - 1] || '').trim() === month
+      && (profile.role === 'ADMIN' || email === currentEmail);
+  }).map(function (row) {
+    const email = String(row[targetHeaders.Target_Email - 1] || '').trim().toLowerCase();
+    return {
+      email: email,
+      name: employeeNames[email] || email,
+      target: Number(row[targetHeaders.Target_Order_Count - 1]) || 0,
+      actual: 0,
+    };
+  });
+
+  const targetsByEmployeeId = {};
+  const targetsByEmail = {};
+  targets.forEach(function (target) {
+    const employeeId = String(employeeIds[target.email] || target.email).trim().toLowerCase();
+    targetsByEmployeeId[employeeId] = target;
+    targetsByEmail[target.email] = target;
+  });
+  if (targets.length) {
+    ['D2C_Orders', 'Marketplace_Orders', 'B2B_Orders'].forEach(function (moduleName) {
+      const sheet = getDashboardSheet_(spreadsheet, moduleName);
+      const headers = getHeaderMap_(sheet);
+      if (!headers.Employee_ID || !headers.Order_Date || sheet.getLastRow() < 2) return;
+      const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+      rows.forEach(function (row) {
+        const ownerId = String(row[headers.Employee_ID - 1] || '').trim().toLowerCase();
+        const orderDate = row[headers.Order_Date - 1];
+        const orderMonth = orderDate instanceof Date
+          ? Utilities.formatDate(orderDate, Session.getScriptTimeZone(), 'yyyy-MM')
+          : String(orderDate || '').substring(0, 7);
+        if (orderMonth !== month) return;
+        const target = targetsByEmployeeId[ownerId] || targetsByEmail[ownerId];
+        if (target) target.actual += 1;
+      });
+    });
+  }
+
+  return {
+    month: month,
+    configured: true,
+    rows: targets.map(function (target) {
+      return {
+        email: target.email,
+        name: target.name,
+        target: target.target,
+        actual: target.actual,
+        achievement: target.target > 0 ? Math.round((target.actual / target.target) * 100) : 0,
+      };
+    }).sort(function (first, second) {
+      return first.name.localeCompare(second.name);
+    }),
   };
 }
 
