@@ -13,6 +13,8 @@ const ALLOWED_ACTIONS = new Set([
   'uploadFile',
   'searchFiles',
   'getAuthorizedFilePreview',
+  'getProductLabelDownloads',
+  'getAuthorizedLabelPdf',
   'postInventoryMovement',
   'releaseQcStock',
 ]);

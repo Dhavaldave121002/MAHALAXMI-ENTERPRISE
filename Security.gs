@@ -201,6 +201,20 @@ function canReadProductCatalogCards_(profile, permissions) {
   return permissions.read.indexOf('Products') !== -1 || isSalesTargetRole_(profile.role);
 }
 
+function canReadProductLabelDownloads_(profile, permissions) {
+  return profile.role === 'SUPERVISOR' || permissions.read.indexOf('Product_Listings') !== -1;
+}
+
+function requireProductLabelReadAccess_() {
+  const email = getIdentity_();
+  const profile = getRoleProfile_(email);
+  const permissions = getPermissionSnapshot_(profile);
+  if (!canReadProductLabelDownloads_(profile, permissions)) {
+    throw new Error('Your role is not permitted to view product label downloads.');
+  }
+  return { email: email, role: profile.role, roleId: profile.roleId };
+}
+
 function isEcommerceExecutiveRole_(role) {
   return role === 'ECOMMERCE_EXECUTIVE' || role === 'E_COMMERCE_EXECUTIVE';
 }

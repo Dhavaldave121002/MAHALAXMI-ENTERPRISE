@@ -64,6 +64,8 @@ function doPost(event) {
     uploadFile: function (args) { return uploadFile(args[0]); },
     searchFiles: function (args) { return searchFiles(args[0]); },
     getAuthorizedFilePreview: function (args) { return getAuthorizedFilePreview(args[0]); },
+    getProductLabelDownloads: function (args) { return getProductLabelDownloads(args[0]); },
+    getAuthorizedLabelPdf: function (args) { return getAuthorizedLabelPdf(args[0]); },
     postInventoryMovement: function (args) { return postInventoryMovement(args[0]); },
     releaseQcStock: function (args) { return releaseQcStock(args[0], args[1], args[2]); },
   };

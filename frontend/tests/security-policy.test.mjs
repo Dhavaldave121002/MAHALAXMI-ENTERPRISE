@@ -8,7 +8,7 @@ const securitySource = await readFile(new URL('../../Security.gs', import.meta.u
 function snapshotFor(rolePolicy, role = 'SUPERVISOR') {
   const context = {
     DATA_SCHEMAS: {
-      Products: [], Production_Batches: [], Production_Entries: [], Inventory: [], Audit_Logs: [], File_Metadata: [],
+      Products: [], Product_Listings: [], Production_Batches: [], Production_Entries: [], Inventory: [], Audit_Logs: [], File_Metadata: [],
       D2C_Orders: [], Marketplace_Orders: [], B2B_Orders: [], Sales_Targets: [],
     },
     PropertiesService: {
@@ -95,4 +95,16 @@ test('sales and e-commerce roles can read dashboard product cards without produc
   assert.equal(context.canReadProductCatalogCards_({ role: 'E_COMMERCE_EXECUTIVE' }, noProductModuleAccess), true);
   assert.equal(context.canReadProductCatalogCards_({ role: 'SUPERVISOR' }, noProductModuleAccess), false);
   assert.equal(context.canReadProductCatalogCards_({ role: 'EMPLOYEE' }, { read: ['Products'] }), true);
+});
+
+test('supervisors get label-only product listing access without Product_Listings module access', () => {
+  const context = {};
+  vm.createContext(context);
+  vm.runInContext(securitySource, context, { filename: 'Security.gs' });
+  assert.equal(context.canReadProductLabelDownloads_({ role: 'SUPERVISOR' }, { read: [] }), true);
+  assert.equal(context.canReadProductLabelDownloads_({ role: 'SALES_EXECUTIVE' }, { read: [] }), false);
+  assert.equal(context.canReadProductLabelDownloads_({ role: 'EMPLOYEE' }, { read: ['Product_Listings'] }), true);
+
+  const supervisorPermissions = snapshotFor({}, 'SUPERVISOR');
+  assert.equal(supervisorPermissions.read.includes('Product_Listings'), false);
 });

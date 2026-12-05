@@ -38,6 +38,7 @@ import { getAuthBootstrap, refreshErpSession, signInWithEmail, signOutFromErp } 
 import type { Bootstrap, ConnectionItem, DashboardSnapshot, MonthlyAccountingPage, ProductionSummary, ProductCard as ProductRecord } from './types';
 
 const ModuleScreen = lazy(() => import('./ModuleScreen'));
+const ProductLabelsPanel = lazy(() => import('./ProductLabelsPanel'));
 
 const WORKFLOW = [
   { title: 'Purchase · Raw Material', note: 'Supplier · PO · GRN', icon: ShoppingBag, color: 'blue' },
@@ -477,6 +478,7 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
   const canViewSalesTargets = bootstrap.role === 'ADMIN' || isSalesDashboardRole(bootstrap.role);
   const canManageSalesTargets = bootstrap.role === 'ADMIN' && bootstrap.modules.includes('Sales_Targets');
   const canViewProductCatalog = bootstrap.modules.includes('Products') || isSalesDashboardRole(bootstrap.role);
+  const canViewProductLabels = bootstrap.role === 'SUPERVISOR' || bootstrap.modules.includes('Product_Listings');
   const accountingQuery = useQuery({
     queryKey: ['monthly-accounting', accountingMonth, accountingPage],
     queryFn: ({ signal }) => callErp<MonthlyAccountingPage>(
@@ -636,6 +638,14 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
           ))}
         </section>
       </>}
+
+      {canViewProductLabels && <Suspense fallback={<LoadingState message="Loading product label tools..." />}>
+        <ProductLabelsPanel
+          accessToken={accessToken}
+          cacheScope={`${bootstrap.user}:${bootstrap.role}`}
+          canUpload={bootstrap.uploadableModules.includes('Product_Listings')}
+        />
+      </Suspense>}
 
       {bootstrap.modules.includes('Marketplace_Orders') && <>
         <SectionHeading icon={ShoppingBag} title="Marketplace channels" description="Marketplace order activity by platform." />

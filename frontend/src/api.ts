@@ -11,6 +11,8 @@ export type ApiAction =
   | 'uploadFile'
   | 'searchFiles'
   | 'getAuthorizedFilePreview'
+  | 'getProductLabelDownloads'
+  | 'getAuthorizedLabelPdf'
   | 'postInventoryMovement'
   | 'releaseQcStock';
 

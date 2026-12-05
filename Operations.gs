@@ -151,6 +151,73 @@ function getDashboardSnapshot() {
   };
 }
 
+function getProductLabelDownloads(options) {
+  requireProductLabelReadAccess_();
+  const filters = options && typeof options === 'object' ? options : {};
+  const query = String(filters.query || '').trim().toLowerCase();
+  const selectedPlatform = String(filters.platform || '').trim().toLowerCase();
+  const offset = Math.max(0, Math.floor(Number(filters.offset) || 0));
+  const limit = Math.min(100, Math.max(1, Math.floor(Number(filters.limit) || 25)));
+  const productsSheet = getDataSheet_('Products');
+  const listingsSheet = getDataSheet_('Product_Listings');
+  const metadataSheet = getDataSheet_('File_Metadata');
+  const productsHeaders = getHeaderMap_(productsSheet);
+  const listingsHeaders = getHeaderMap_(listingsSheet);
+  const metadataHeaders = getHeaderMap_(metadataSheet);
+  const readRecords = function (sheet, headers) {
+    return sheet.getLastRow() < 2
+      ? []
+      : sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues()
+        .map(function (row) { return rowToRecord_(row, headers); });
+  };
+  const productsById = {};
+  readRecords(productsSheet, productsHeaders).forEach(function (product) {
+    productsById[String(product.ID)] = product;
+  });
+  const latestLabelsByListing = {};
+  readRecords(metadataSheet, metadataHeaders).forEach(function (file) {
+    if (String(file.Record_Module) !== 'Product_Listings'
+      || String(file.Purpose || '').trim().toLowerCase() !== 'platform-label'
+      || String(file.MIME_Type || '').toLowerCase() !== 'application/pdf') return;
+    latestLabelsByListing[String(file.Record_ID)] = {
+      fileId: String(file.File_ID || ''),
+      fileName: String(file.File_Name || ''),
+    };
+  });
+
+  const allRecords = readRecords(listingsSheet, listingsHeaders).map(function (listing) {
+    const product = productsById[String(listing.Product_ID)];
+    if (!product) throw new Error('A product listing references a product that no longer exists.');
+    const sku = String(product.SKU || '').trim();
+    if (!sku) throw new Error('A product listing has no ERP SKU. Add the SKU before downloading labels.');
+    const officialLabel = latestLabelsByListing[String(listing.ID)] || null;
+    return {
+      listingId: String(listing.ID || ''),
+      sku: sku,
+      productName: String(product.Product_Name || ''),
+      platform: String(listing.Platform || ''),
+      platformSku: String(listing.Platform_SKU || ''),
+      officialPdfFileId: officialLabel ? officialLabel.fileId : '',
+      officialPdfFileName: officialLabel ? officialLabel.fileName : '',
+    };
+  }).sort(function (left, right) {
+    return left.platform.localeCompare(right.platform) || left.sku.localeCompare(right.sku);
+  });
+  const platforms = Array.from(new Set(allRecords.map(function (record) { return record.platform; }))).sort();
+  const records = allRecords.filter(function (record) {
+    const searchable = [record.sku, record.productName, record.platform, record.platformSku].join(' ').toLowerCase();
+    return (!selectedPlatform || record.platform.toLowerCase() === selectedPlatform)
+      && (!query || searchable.indexOf(query) !== -1);
+  });
+  return {
+    records: records.slice(offset, offset + limit),
+    offset: offset,
+    limit: limit,
+    total: records.length,
+    platforms: platforms,
+  };
+}
+
 function getMonthlySalesTargetSummary_(profile, month, spreadsheet) {
   const targetSheet = spreadsheet.getSheetByName('Sales_Targets');
   if (!targetSheet) return { month: month, configured: false, rows: [] };

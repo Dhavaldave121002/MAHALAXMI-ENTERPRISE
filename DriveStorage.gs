@@ -34,11 +34,21 @@ function uploadFile(payload) {
   }
 
   const mimeType = String(payload.mimeType || '').toLowerCase();
+  const purpose = String(payload.purpose || '').trim().toLowerCase();
+  const isPlatformLabel = moduleName === 'Product_Listings' && purpose === 'platform-label';
+  if (isPlatformLabel && mimeType !== 'application/pdf') {
+    throw new Error('Official platform labels must be uploaded as PDF files.');
+  }
   const mediaType = getMediaType_(mimeType);
   const fileName = sanitizeFileName_(payload.fileName);
   const bytes = Utilities.base64Decode(payload.base64Data);
   if (!bytes.length || bytes.length > STORAGE_CONFIG.maxUploadBytes) {
     throw new Error('File size must be between 1 byte and 25 MB.');
+  }
+  if (isPlatformLabel) {
+    const pdfSignature = String.fromCharCode.apply(null, bytes.slice(0, 5));
+    if (bytes.length > 2.5 * 1024 * 1024) throw new Error('Official platform PDFs are limited to 2.5 MB.');
+    if (pdfSignature !== '%PDF-') throw new Error('The uploaded official platform label is not a valid PDF.');
   }
 
   const root = getOrCreateRootFolder_();
@@ -174,6 +184,9 @@ function sanitizeFileName_(name) {
 function resolveUploadRoute_(moduleName, mediaType, purpose) {
   const mediaSubfolder = mediaType.charAt(0) + mediaType.slice(1).toLowerCase() + 's';
   const other = { folderName: '17_OTHER_ATTACHMENTS', mediaSubfolder: mediaSubfolder };
+  if (moduleName === 'Product_Listings' && String(purpose || '').trim().toLowerCase() === 'platform-label') {
+    return { folderName: '12_SHIPPING_LABELS', mediaSubfolder: 'Platform_PDFs' };
+  }
   const routes = {
     Products: {
       IMAGE: String(purpose || '').toLowerCase() === 'listing'
@@ -332,6 +345,41 @@ function getAuthorizedFilePreview(fileId) {
     mimeType: file.getMimeType(),
     driveUrl: file.getUrl(),
     previewUrl: String(row[headers.Preview_URL - 1] || ''),
+  };
+}
+
+function getAuthorizedLabelPdf(fileId) {
+  if (!fileId) throw new Error('A registered platform label file ID is required.');
+  const sheet = getDataSheet_('File_Metadata');
+  const headers = getHeaderMap_(sheet);
+  const rows = sheet.getLastRow() > 1
+    ? sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues()
+    : [];
+  const row = rows.filter(function (values) {
+    return String(values[headers.File_ID - 1]) === String(fileId);
+  })[0];
+  if (!row) throw new Error('The requested file is not registered in the ERP database.');
+  if (String(row[headers.Record_Module - 1]) !== 'Product_Listings'
+    || String(row[headers.Purpose - 1] || '').trim().toLowerCase() !== 'platform-label') {
+    throw new Error('Only registered platform label PDFs can be downloaded here.');
+  }
+  requireProductLabelReadAccess_();
+  const file = DriveApp.getFileById(String(fileId));
+  if (file.isTrashed()) throw new Error('The requested platform label PDF has been moved to Drive trash.');
+  if (String(file.getMimeType()).toLowerCase() !== 'application/pdf') {
+    throw new Error('The registered platform label is not a PDF.');
+  }
+  const bytes = file.getBlob().getBytes();
+  if (!bytes.length || bytes.length > 2.5 * 1024 * 1024) {
+    throw new Error('The registered platform label PDF exceeds the 2.5 MB download limit.');
+  }
+  if (String.fromCharCode.apply(null, bytes.slice(0, 5)) !== '%PDF-') {
+    throw new Error('The registered platform label file is not a valid PDF.');
+  }
+  return {
+    fileName: sanitizeFileName_(file.getName()),
+    mimeType: 'application/pdf',
+    base64Data: Utilities.base64Encode(bytes),
   };
 }
 

@@ -121,12 +121,13 @@ The owner must choose an Apps Script web-app access setting reachable by the Ver
 - Every record write uses server-generated IDs, timestamps, employee identity, validation, duplicate checks, and audit history.
 - Design uploads receive versions and preserve supersession metadata.
 - Files are private by default. Users need both ERP module permission and actual Drive access to preview private files.
+- Product labels use existing `Product_Listings`: the dashboard generates one printable Code 128 PDF per listing with the ERP SKU, and users with listing-upload permission can attach an official PDF (up to 2.5 MB). Supervisors can view and download only these label records/PDFs; they do not receive general Product or Product Listings access. Generated labels are not marketplace shipping/FNSKU labels, and no marketplace API is called.
 - No marketplace API integration or official logo assets are claimed until owner credentials/assets are supplied and their use is verified.
 
 ## API actions
 
 `frontend/api/auth.js` proxies sign-in, session refresh, logout, and setup checks to Apps Script. `frontend/api/erp.js` accepts an allowlist of ERP operations and forwards the short-lived access token; Apps Script verifies its HMAC signature, active session, and current role before doing any work. User provisioning is available only through this authenticated API, and Apps Script requires the caller to have the Admin role.
 
-The ERP proxy supports status/bootstrap, dashboard summaries, paginated list/search/read, record create/update, Admin-only user provisioning, file upload/search/preview, stock movements, and QC stock release. Spreadsheet, Drive, and other administrative setup functions remain editor-only and are not exposed through the public Vercel API.
+The ERP proxy supports status/bootstrap, dashboard summaries, paginated list/search/read, record create/update, Admin-only user provisioning, file upload/search/preview, label-only product listing and PDF download, stock movements, and QC stock release. Deploy the latest Apps Script and frontend versions to enable the label workflow; it uses existing tabs and needs no additional sheet setup. Spreadsheet, Drive, and other administrative setup functions remain editor-only and are not exposed through the public Vercel API.
 # Mahalaxmi_Enterprise_ERP
 # MAHALAXMI-ENTERPRISE
