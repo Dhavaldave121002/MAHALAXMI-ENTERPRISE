@@ -50,10 +50,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 h1, h2, h3, p { margin-top: 0; }
 .overview-hero h1, .page-heading h1 { margin: 0 0 4px; color: var(--navy); font-family: inherit; font-size: 24px; letter-spacing: -.5px; }
 .overview-hero p:last-child, .page-heading p { margin: 0; color: var(--muted); font-size: 11px; }
-.hero-date { min-width: 104px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; text-align: right; }
-.hero-date span, .hero-date b { display: block; }
+.hero-date { min-width: 160px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; text-align: right; }
+.hero-date span, .hero-date b, .hero-date label { display: block; }
 .hero-date span { color: var(--muted); font-size: 9px; }
 .hero-date b { margin-top: 3px; color: var(--navy); font-size: 12px; }
+.hero-date label { margin-top: 8px; color: var(--muted); font-size: 9px; text-align: left; }
+.hero-date input { width: 100%; margin-top: 4px; padding: 5px 6px; border: 1px solid var(--line); border-radius: 6px; color: var(--navy); font-size: 11px; }
+.accounting-panel { margin-top: 17px; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: var(--shadow); }
+.accounting-panel .section-heading { margin-top: 12px; }
+.accounting-panel .table-wrap { max-height: 390px; }
+.accounting-panel .pagination { padding: 10px 12px; border-top: 1px solid #eef1f5; }
 .stats-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 9px; }
 .stat-card { min-width: 0; min-height: 96px; padding: 11px; border: 1px solid #dfe7f0; border-radius: 13px; background: linear-gradient(145deg, #fff, #f8fbff); box-shadow: 0 3px 12px rgb(18 50 86 / 4%); }
 .stat-top { display: flex; align-items: center; gap: 7px; color: #63758c; font-size: 9px; font-weight: 650; }
@@ -319,7 +325,7 @@ tbody tr:hover { background: #fbfdff; }
   .overview-hero { align-items: flex-start; }
   .overview-hero h1, .page-heading h1 { font-size: 21px; }
   .overview-hero p:last-child { max-width: 260px; line-height: 1.4; }
-  .hero-date { min-width: 80px; padding: 7px; }
+  .hero-date { min-width: 136px; padding: 7px; }
   .hero-date b { font-size: 9px; }
   .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
   .production-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }

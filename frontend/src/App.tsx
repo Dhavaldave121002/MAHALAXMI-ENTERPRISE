@@ -35,7 +35,7 @@ import {
 } from 'lucide-react';
 import { callErp } from './api';
 import { getAuthBootstrap, refreshErpSession, signInWithEmail, signOutFromErp } from './auth';
-import type { Bootstrap, ConnectionItem, DashboardSnapshot, ProductionSummary, ProductCard as ProductRecord } from './types';
+import type { Bootstrap, ConnectionItem, DashboardSnapshot, MonthlyAccountingPage, ProductionSummary, ProductCard as ProductRecord } from './types';
 
 const ModuleScreen = lazy(() => import('./ModuleScreen'));
 
@@ -166,6 +166,11 @@ const STATUS_TITLES: Record<string, string> = {
 function formatNumber(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(Number(value))) return '—';
   return Number(value).toLocaleString('en-IN');
+}
+
+function getCurrentMonth(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 }
 
 function statusClass(status: string): string {
@@ -356,6 +361,7 @@ export default function App() {
                       <Overview
                         bootstrap={bootstrap}
                         snapshot={snapshot}
+                        accessToken={accessToken}
                         departments={accessibleDepartments}
                         onOpenDepartment={(name) => { setDepartment(name); setPage('department'); }}
                         onOpenModule={showModule}
@@ -450,13 +456,28 @@ function SignInScreen({ onSignIn, configurationMissing, serviceError }: {
   );
 }
 
-function Overview({ bootstrap, snapshot, departments, onOpenDepartment, onOpenModule }: {
+function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartment, onOpenModule }: {
   bootstrap: Bootstrap;
   snapshot?: DashboardSnapshot;
+  accessToken: string;
   departments: Array<(typeof DEPARTMENTS)[number] & { visibleModules: string[] }>;
   onOpenDepartment: (name: string) => void;
   onOpenModule: (name: string, initialSearch?: string) => void;
 }) {
+  const [accountingMonth, setAccountingMonth] = useState(getCurrentMonth);
+  const [accountingPage, setAccountingPage] = useState(0);
+  const hasAccountingAccess = bootstrap.modules.includes('Finance') || bootstrap.modules.includes('Expenses');
+  const accountingQuery = useQuery({
+    queryKey: ['monthly-accounting', accountingMonth, accountingPage],
+    queryFn: ({ signal }) => callErp<MonthlyAccountingPage>(
+      accessToken,
+      'getMonthlyAccountingRecords',
+      [accountingMonth, accountingPage * 50, 50],
+      signal,
+    ),
+    enabled: hasAccountingAccess && Boolean(accountingMonth),
+    retry: false,
+  });
   const kpis = snapshot?.kpis;
   const stats = [
     { title: 'Total orders', value: formatNumber(kpis?.totalOrders), note: 'D2C · Marketplace · B2B', icon: ShoppingBag, color: 'blue' },
@@ -472,12 +493,49 @@ function Overview({ bootstrap, snapshot, departments, onOpenDepartment, onOpenMo
     <>
       <section className="overview-hero">
         <div><p className="eyebrow">CONNECTED OPERATIONS</p><h1>Business overview</h1><p>Live numbers are read from your authorized ERP records—not demo data.</p></div>
-        <div className="hero-date"><span>Today</span><b>{snapshot?.today || '—'}</b></div>
+        <div className="hero-date">
+          <span>Today</span><b>{snapshot?.today || '—'}</b>
+          {hasAccountingAccess && <>
+            <label htmlFor="accounting-month">Accounting month</label>
+            <input id="accounting-month" type="month" required value={accountingMonth} onChange={(event) => {
+              setAccountingMonth(event.target.value);
+              setAccountingPage(0);
+            }} />
+          </>}
+        </div>
       </section>
 
       <section className="stats-grid" aria-label="ERP overview statistics">
         {stats.map((item) => <StatCard key={item.title} {...item} />)}
       </section>
+
+      {hasAccountingAccess && <section className="accounting-panel">
+        <SectionHeading icon={Wallet} title={`Accounting records · ${accountingMonth}`} description="Finance transactions and expenses for the selected month." />
+        {accountingQuery.isPending ? <div className="table-state">Loading monthly accounting records…</div>
+          : accountingQuery.isError ? <div className="table-error"><b>Accounting records could not be loaded.</b><span>{accountingQuery.error instanceof Error ? accountingQuery.error.message : 'Try again.'}</span><button className="button secondary" onClick={() => accountingQuery.refetch()}>Retry</button></div>
+            : !accountingQuery.data?.records.length ? <div className="table-empty"><b>No accounting records for this month.</b></div>
+              : <>
+                <div className="table-wrap">
+                  <table>
+                    <thead><tr><th>Date</th><th>Module</th><th>Type</th><th>Reference / Description</th><th>Amount</th></tr></thead>
+                    <tbody>{accountingQuery.data.records.map((entry) => <tr key={`${entry.module}-${String(entry.record.ID)}`}>
+                      <td>{entry.date}</td>
+                      <td>{entry.module.replace(/_/g, ' ')}</td>
+                      <td>{String(entry.record.Transaction_Type || entry.record.Expense_Type || '—')}</td>
+                      <td>{String(entry.record.Reference_ID || entry.record.Description || '—')}</td>
+                      <td>₹{formatNumber(Number(entry.record.Amount) || 0)}</td>
+                    </tr>)}</tbody>
+                  </table>
+                </div>
+                <footer className="pagination">
+                  <span>{accountingQuery.data.total} record{accountingQuery.data.total === 1 ? '' : 's'} · Page {accountingPage + 1} of {Math.max(1, Math.ceil(accountingQuery.data.total / 50))}</span>
+                  <div>
+                    <button className="button secondary compact" onClick={() => setAccountingPage((page) => Math.max(0, page - 1))} disabled={accountingPage === 0 || accountingQuery.isFetching}>Previous</button>
+                    <button className="button secondary compact" onClick={() => setAccountingPage((page) => page + 1)} disabled={(accountingPage + 1) * 50 >= accountingQuery.data.total || accountingQuery.isFetching}>Next</button>
+                  </div>
+                </footer>
+              </>}
+      </section>}
 
       {snapshot?.production && bootstrap.role === 'SUPERVISOR' && (
         <ProductionPerformance production={snapshot.production} today={snapshot.today} />

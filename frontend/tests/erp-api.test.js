@@ -72,6 +72,28 @@ test('forwards only the session token and approved ERP action to Apps Script', a
   assert.equal(Object.prototype.hasOwnProperty.call(requestBody, 'email'), false);
 });
 
+test('forwards month and pagination for authorized accounting records', async () => {
+  configureServer();
+  let requestBody;
+  globalThis.fetch = async (_url, init) => {
+    requestBody = JSON.parse(init.body);
+    return Response.json({ ok: true, data: { records: [], total: 0, offset: 0, limit: 50 } });
+  };
+  const res = responseRecorder();
+  await handler({
+    method: 'POST',
+    headers: { authorization: 'Bearer supervisor-session-token' },
+    body: {
+      action: 'getMonthlyAccountingRecords',
+      args: ['2026-11', 0, 50],
+    },
+  }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(requestBody.action, 'getMonthlyAccountingRecords');
+  assert.deepEqual(requestBody.args, ['2026-11', 0, 50]);
+});
+
 test('forwards the authenticated user-provisioning action to Apps Script', async () => {
   configureServer();
   let requestBody;

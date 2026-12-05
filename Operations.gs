@@ -144,6 +144,62 @@ function getDashboardSnapshot() {
   };
 }
 
+function getMonthlyAccountingRecords(month, offset, limit) {
+  const monthKey = String(month || '');
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthKey)) {
+    throw new Error('Select a valid accounting month in YYYY-MM format.');
+  }
+  const profile = getRoleProfile_(getIdentity_());
+  const access = getPermissionSnapshot_(profile);
+  const requestedOffset = Number(offset || 0);
+  const requestedLimit = Number(limit || 50);
+  if (!isFinite(requestedOffset) || requestedOffset < 0
+    || !isFinite(requestedLimit) || requestedLimit < 1) {
+    throw new Error('Accounting record pagination values are invalid.');
+  }
+  const settings = {
+    offset: Math.floor(requestedOffset),
+    limit: Math.min(100, Math.floor(requestedLimit)),
+  };
+  const modules = [
+    { name: 'Finance', dateField: 'Transaction_Date' },
+    { name: 'Expenses', dateField: 'Expense_Date' },
+  ].filter(function (module) {
+    return access.read.indexOf(module.name) !== -1;
+  });
+  if (!modules.length) throw new Error('You do not have permission to view accounting records.');
+
+  const spreadsheet = getSpreadsheet_();
+  const records = [];
+  modules.forEach(function (module) {
+    const sheet = getDashboardSheet_(spreadsheet, module.name);
+    const headers = getHeaderMap_(sheet);
+    if (!headers[module.dateField] || sheet.getLastRow() < 2) return;
+    const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+    rows.forEach(function (row) {
+      const dateValue = row[headers[module.dateField] - 1];
+      const dateKey = dateValue instanceof Date
+        ? Utilities.formatDate(dateValue, Session.getScriptTimeZone(), 'yyyy-MM-dd')
+        : String(dateValue || '').substring(0, 10);
+      if (dateKey.substring(0, 7) !== monthKey) return;
+      records.push({
+        module: module.name,
+        date: dateKey,
+        record: serializeRecord_(rowToRecord_(row, headers)),
+      });
+    });
+  });
+  records.sort(function (a, b) {
+    return b.date.localeCompare(a.date) || a.module.localeCompare(b.module);
+  });
+  return {
+    records: records.slice(settings.offset, settings.offset + settings.limit),
+    total: records.length,
+    offset: settings.offset,
+    limit: settings.limit,
+  };
+}
+
 function readProductCards_(spreadsheet, canReadInventory, canReadProductImages) {
   const productSheet = getDashboardSheet_(spreadsheet, 'Products');
   const productHeaders = getHeaderMap_(productSheet);

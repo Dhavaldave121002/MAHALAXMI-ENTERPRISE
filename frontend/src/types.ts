@@ -58,6 +58,19 @@ export type DashboardSnapshot = {
   production: ProductionSummary | null;
 };
 
+export type MonthlyAccountingRecord = {
+  module: 'Finance' | 'Expenses';
+  date: string;
+  record: ErpRecord;
+};
+
+export type MonthlyAccountingPage = {
+  records: MonthlyAccountingRecord[];
+  total: number;
+  offset: number;
+  limit: number;
+};
+
 export type ProductionSummaryItem = {
   id: string;
   name: string;

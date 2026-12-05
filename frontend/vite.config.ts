@@ -20,6 +20,7 @@ function localApiPlugin(env: Record<string, string>) {
   const allowedActions = new Set([
     'getErpBootstrap',
     'getDashboardSnapshot',
+    'getMonthlyAccountingRecords',
     'getSystemStatus',
     'listRecords',
     'searchRecords',

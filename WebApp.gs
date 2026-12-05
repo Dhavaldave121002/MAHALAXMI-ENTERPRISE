@@ -54,6 +54,7 @@ function doPost(event) {
   const handlers = {
     getErpBootstrap: function () { return getErpBootstrap(); },
     getDashboardSnapshot: function () { return getDashboardSnapshot(); },
+    getMonthlyAccountingRecords: function (args) { return getMonthlyAccountingRecords(args[0], args[1], args[2]); },
     getSystemStatus: function () { return getSystemStatus(); },
     listRecords: function (args) { return listRecords(args[0], args[1]); },
     searchRecords: function (args) { return searchRecords(args[0], args[1], args[2]); },
