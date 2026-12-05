@@ -152,6 +152,14 @@ function getPermissionSnapshot_(profile) {
         : modules.slice();
     }
   });
+    if (profile.role === 'SUPERVISOR') {
+      const supervisorDeniedModules = ['QC_Inspections', 'QC_Rejections', 'Leads', 'Product_Listings'];
+      Object.keys(result).forEach(function (operation) {
+        result[operation] = result[operation].filter(function (moduleName) {
+          return supervisorDeniedModules.indexOf(moduleName) === -1;
+        });
+      });
+    }
   result.write = result.write.concat(result.create, result.update).filter(function (name, index, list) {
     return list.indexOf(name) === index;
   });
@@ -162,10 +170,10 @@ function getDefaultRolePolicy_(role) {
   if (role === 'SUPERVISOR') {
     const operationalModules = [
       'Production_Plans', 'Production_Batches', 'Production_Entries', 'Machines',
-      'QC_Inspections', 'QC_Rejections', 'Inventory', 'Inventory_Transactions',
-      'Stock_Transfers', 'Raw_Materials', 'Customers', 'Leads', 'Quotations',
+      'Inventory', 'Inventory_Transactions', 'Stock_Transfers', 'Raw_Materials',
+      'Customers', 'Quotations',
       'Sales_Orders', 'B2B_Orders', 'D2C_Orders', 'Marketplace_Orders',
-      'Product_Listings', 'Dispatch', 'Returns', 'Settlements', 'Suppliers',
+      'Dispatch', 'Returns', 'Settlements', 'Suppliers',
       'Purchase_Orders', 'GRN', 'Finance', 'Expenses', 'Employees', 'Attendance',
       'Tasks', 'Daily_Reports', 'Design_Tasks', 'Social_Media_Plans', 'Reports',
       'Approvals', 'Notifications', 'Products', 'Product_Categories', 'Product_Variants'
@@ -175,8 +183,8 @@ function getDefaultRolePolicy_(role) {
       create: operationalModules,
       update: operationalModules,
       write: operationalModules,
-      approve: ['QC_Inspections', 'QC_Rejections', 'Approvals', 'Returns'],
-      upload: ['Design_Tasks', 'Daily_Reports', 'QC_Inspections', 'Products', 'Product_Listings']
+      approve: ['Approvals', 'Returns'],
+      upload: ['Design_Tasks', 'Daily_Reports', 'Products']
     };
   }
   if (role === 'EMPLOYEE') {

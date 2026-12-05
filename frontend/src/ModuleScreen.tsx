@@ -327,8 +327,8 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
         onClose={() => { if (!createUserMutation.isPending) setShowUserProvisionEditor(false); }}
         onCreate={(user) => createUserMutation.mutate(user)}
       />}
-      {showMovement && <MovementEditor busy={movementMutation.isPending} onClose={() => { if (!movementMutation.isPending) setShowMovement(false); }} onSave={(payload) => movementMutation.mutate(payload)} />}
-      {showTransfer && <TransferEditor busy={transferMutation.isPending} onClose={() => { if (!transferMutation.isPending) setShowTransfer(false); }} onSave={(payload) => transferMutation.mutate(payload)} />}
+      {showMovement && <MovementEditor role={bootstrap.role} busy={movementMutation.isPending} onClose={() => { if (!movementMutation.isPending) setShowMovement(false); }} onSave={(payload) => movementMutation.mutate(payload)} />}
+      {showTransfer && <TransferEditor role={bootstrap.role} busy={transferMutation.isPending} onClose={() => { if (!transferMutation.isPending) setShowTransfer(false); }} onSave={(payload) => transferMutation.mutate(payload)} />}
       {viewing && <RecordView record={viewing} onClose={() => setViewing(null)} />}
       {filesFor && <FilesDialog moduleName={moduleName} record={filesFor} accessToken={accessToken} onClose={() => setFilesFor(null)} />}
     </section>
@@ -480,7 +480,8 @@ function RecordEditor({ moduleName, schema, required, record, allowUploads, busy
   </Modal>;
 }
 
-function MovementEditor({ busy, onClose, onSave }: {
+function MovementEditor({ role, busy, onClose, onSave }: {
+  role: string;
   busy: boolean;
   onClose: () => void;
   onSave: (payload: Record<string, string | number>) => void;
@@ -494,6 +495,7 @@ function MovementEditor({ busy, onClose, onSave }: {
     event.preventDefault();
     onSave({
       ...values,
+      location: role === 'SUPERVISOR' ? 'RAW_PRODUCTION' : values.location,
       itemType,
       quantity: Number(values.quantity),
       idempotencyKey: newIdempotencyKey(),
@@ -507,7 +509,9 @@ function MovementEditor({ busy, onClose, onSave }: {
       <div className="form-grid">
         <div className="field"><label htmlFor="move-type">Item type</label><select id="move-type" value={itemType} onChange={(event) => { setItemType(event.target.value); setValues((current) => ({ ...current, transactionType: event.target.value === 'RAW_MATERIAL' ? 'RECEIPT' : 'QC_PASS' })); }}><option value="PRODUCT">Product</option><option value="RAW_MATERIAL">Raw material</option></select></div>
         <Field label="Item record ID" required value={values.itemId} onChange={(value) => setValues((current) => ({ ...current, itemId: value }))} />
-        <Field label="Stock location" required value={values.location} onChange={(value) => setValues((current) => ({ ...current, location: value }))} />
+        {role === 'SUPERVISOR'
+          ? <div className="field"><label>Stock location</label><input value="RAW_PRODUCTION" readOnly /></div>
+          : <Field label="Stock location" required value={values.location} onChange={(value) => setValues((current) => ({ ...current, location: value }))} />}
         <div className="field"><label htmlFor="move-kind">Movement type</label><select id="move-kind" value={values.transactionType} onChange={(event) => setValues((current) => ({ ...current, transactionType: event.target.value }))}>{options.map((option) => <option key={option} value={option}>{option.replace(/_/g, ' ')}</option>)}</select></div>
         <Field label="Quantity" required type="number" value={values.quantity} onChange={(value) => setValues((current) => ({ ...current, quantity: value }))} />
         <Field label="Source module" value={values.sourceModule} onChange={(value) => setValues((current) => ({ ...current, sourceModule: value }))} placeholder="e.g. GRN, QC_Inspections" />
@@ -520,7 +524,8 @@ function MovementEditor({ busy, onClose, onSave }: {
   </Modal>;
 }
 
-function TransferEditor({ busy, onClose, onSave }: {
+function TransferEditor({ role, busy, onClose, onSave }: {
+  role: string;
   busy: boolean;
   onClose: () => void;
   onSave: (payload: {
@@ -551,8 +556,8 @@ function TransferEditor({ busy, onClose, onSave }: {
       transferNumber: transferNumber.trim(),
       itemType,
       itemId: itemId.trim(),
-      fromLocation: fromLocation.trim(),
-      toLocation: toLocation.trim(),
+      fromLocation: role === 'SUPERVISOR' ? 'RAW_PRODUCTION' : fromLocation.trim(),
+      toLocation: role === 'SUPERVISOR' ? 'FINISHED_GOODS' : toLocation.trim(),
       quantity: Number(quantity),
     });
   }
@@ -569,8 +574,15 @@ function TransferEditor({ busy, onClose, onSave }: {
           </select>
         </div>
         <Field label="Item record ID" required value={itemId} onChange={setItemId} />
-        <Field label="From location" required value={fromLocation} onChange={setFromLocation} />
-        <Field label="To location" required value={toLocation} onChange={setToLocation} />
+        {role === 'SUPERVISOR'
+          ? <>
+            <div className="field"><label>From location</label><input value="RAW_PRODUCTION" readOnly /></div>
+            <div className="field"><label>To location</label><input value="FINISHED_GOODS" readOnly /></div>
+          </>
+          : <>
+            <Field label="From location" required value={fromLocation} onChange={setFromLocation} />
+            <Field label="To location" required value={toLocation} onChange={setToLocation} />
+          </>}
         <Field label="Quantity" required type="number" value={quantity} onChange={setQuantity} />
         {validationError && <p className="dialog-error full">{validationError}</p>}
       </div>

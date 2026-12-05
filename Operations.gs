@@ -484,6 +484,21 @@ function postInventoryMovement(payload) {
   const transactionType = String(payload.transactionType || '').toUpperCase();
   const direction = INVENTORY_DIRECTIONS[transactionType];
   if (direction === undefined) throw new Error('Unsupported inventory transaction type.');
+  if (identity.role === 'SUPERVISOR') {
+    const supervisorTypes = ['RECEIPT', 'TRANSFER_IN', 'TRANSFER_OUT'];
+    if (supervisorTypes.indexOf(transactionType) === -1) {
+      throw new Error('Supervisor stock movements are limited to receipts and stock transfers.');
+    }
+    if (transactionType === 'RECEIPT' && location !== 'RAW_PRODUCTION') {
+      throw new Error('Supervisor receipts must be entered at RAW_PRODUCTION.');
+    }
+    if (transactionType === 'TRANSFER_OUT' && location !== 'RAW_PRODUCTION') {
+      throw new Error('Supervisor transfer-out must start at RAW_PRODUCTION.');
+    }
+    if (transactionType === 'TRANSFER_IN' && location !== 'FINISHED_GOODS') {
+      throw new Error('Supervisor transfer-in must finish at FINISHED_GOODS.');
+    }
+  }
   const quantity = Number(payload.quantity);
   if (!isFinite(quantity) || quantity <= 0) throw new Error('quantity must be a positive number.');
   const idempotencyKey = String(payload.idempotencyKey || '').trim();
