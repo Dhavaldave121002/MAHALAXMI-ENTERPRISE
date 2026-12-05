@@ -608,22 +608,6 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
           })}
         </section>
       </> : <>
-        <SectionHeading
-          icon={ArrowDownRight}
-          title="End-to-end business flow"
-          description="Every stage is linked through shared records and the inventory ledger."
-        />
-        <section className="workflow-grid" aria-label="Business process flow">
-          {WORKFLOW.map((step, index) => {
-            const Icon = step.icon;
-            return <div className="workflow-card" key={step.title}>
-              <span className={`flow-icon ${step.color}`}><Icon size={18} /></span>
-              <span className="flow-copy"><b>{step.title}</b><small>{step.note}</small></span>
-              <span className="flow-number">{String(index + 1).padStart(2, '0')}</span>
-            </div>;
-          })}
-        </section>
-
         {canViewProductCatalog && <>
           <SectionHeading icon={PackageCheck} title="Product catalog" description={bootstrap.modules.includes('Products')
             ? 'Actual product records and uploaded Drive images.'
@@ -674,6 +658,24 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
         description={bootstrap.role === 'ADMIN' ? 'Only items that need attention are shown.' : 'Live status, with setup gaps called out explicitly.'}
       />
       <ConnectionGrid connection={bootstrap.connection} warningsOnly={bootstrap.role === 'ADMIN'} />
+
+      {bootstrap.role !== 'SUPERVISOR' && <>
+        <SectionHeading
+          icon={ArrowDownRight}
+          title="End-to-end business flow"
+          description="Every stage is linked through shared records and the inventory ledger."
+        />
+        <section className="workflow-grid" aria-label="Business process flow">
+          {WORKFLOW.map((step, index) => {
+            const Icon = step.icon;
+            return <div className="workflow-card" key={step.title}>
+              <span className={`flow-icon ${step.color}`}><Icon size={18} /></span>
+              <span className="flow-copy"><b>{step.title}</b><small>{step.note}</small></span>
+              <span className="flow-number">{String(index + 1).padStart(2, '0')}</span>
+            </div>;
+          })}
+        </section>
+      </>}
     </>
   );
 }
