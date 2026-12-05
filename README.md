@@ -37,7 +37,7 @@ Use the supplied Mahalaxmi Enterprise logo at `frontend/public/mahalaxmi-logo.jp
 2. Add the administrator's email to Apps Script `ADMIN_EMAILS`.
 3. Run `setErpUserPassword('admin@company.com', 'a-long-unique-password')` in the Apps Script editor while signed in as an allowlisted administrator. Use a unique password with at least 12 characters.
 4. Create active roles and permissions in the shared `Roles` and `Permissions` tabs.
-5. Run `createErpUser(email, roleId, employeeRecordId, temporaryPassword)` as an administrator for each staff account. Pass an empty string for `employeeRecordId` if that employee link is not available yet.
+5. In the Admin dashboard, open **Users → Create user**, choose an active role, and set a temporary password. This creates the `Users` record and authentication credentials together. The equivalent Apps Script function is `createErpUser(email, roleId, employeeRecordId, temporaryPassword)`; pass an empty string for `employeeRecordId` if that employee link is not available yet.
 6. Give employees the ERP URL and temporary password through a private channel. Passwords cannot be retrieved from the database.
 
 For a password reset, an administrator runs `setErpUserPassword(email, newPassword)`. This invalidates the user's existing sessions. The sign-in page tells staff to contact their ERP administrator; there is no public account registration or password-reset email workflow.
@@ -117,8 +117,8 @@ The owner must choose an Apps Script web-app access setting reachable by the Ver
 
 ## API actions
 
-`frontend/api/auth.js` proxies sign-in, session refresh, logout, and setup checks to Apps Script. `frontend/api/erp.js` accepts an allowlist of ERP operations and forwards the short-lived access token; Apps Script verifies its HMAC signature, active session, and current role before doing any work.
+`frontend/api/auth.js` proxies sign-in, session refresh, logout, and setup checks to Apps Script. `frontend/api/erp.js` accepts an allowlist of ERP operations and forwards the short-lived access token; Apps Script verifies its HMAC signature, active session, and current role before doing any work. User provisioning is available only through this authenticated API, and Apps Script requires the caller to have the Admin role.
 
-The ERP proxy supports status/bootstrap, dashboard summaries, paginated list/search/read, create/update, file upload/search/preview, stock movements, and QC stock release. Administrative setup functions are not exposed through the public Vercel API.
+The ERP proxy supports status/bootstrap, dashboard summaries, paginated list/search/read, record create/update, Admin-only user provisioning, file upload/search/preview, stock movements, and QC stock release. Spreadsheet, Drive, and other administrative setup functions remain editor-only and are not exposed through the public Vercel API.
 # Mahalaxmi_Enterprise_ERP
 # MAHALAXMI-ENTERPRISE

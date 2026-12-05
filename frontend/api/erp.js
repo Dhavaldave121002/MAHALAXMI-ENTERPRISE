@@ -8,6 +8,7 @@ const ALLOWED_ACTIONS = new Set([
   'searchRecords',
   'getRecord',
   'saveRecord',
+  'createErpUser',
   'uploadFile',
   'searchFiles',
   'getAuthorizedFilePreview',

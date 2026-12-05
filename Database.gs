@@ -120,6 +120,9 @@ function saveRecord(payload) {
   if (!record || typeof record !== 'object' || Array.isArray(record)) {
     throw new Error('A record object is required.');
   }
+  if (sheetName === 'Users' && !record.ID) {
+    throw new Error('Create ERP users through the secure user-provisioning workflow.');
+  }
   ['Products', 'Product_Variants', 'Raw_Materials'].forEach(function (inventoryModule) {
     if (sheetName === inventoryModule && Object.prototype.hasOwnProperty.call(record, 'Stock_Qty')) {
       throw new Error('Stock_Qty is managed by the centralized inventory ledger.');

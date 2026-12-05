@@ -6,6 +6,7 @@ export type ApiAction =
   | 'searchRecords'
   | 'getRecord'
   | 'saveRecord'
+  | 'createErpUser'
   | 'uploadFile'
   | 'searchFiles'
   | 'getAuthorizedFilePreview'

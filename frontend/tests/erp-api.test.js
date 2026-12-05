@@ -72,6 +72,29 @@ test('forwards only the session token and approved ERP action to Apps Script', a
   assert.equal(Object.prototype.hasOwnProperty.call(requestBody, 'email'), false);
 });
 
+test('forwards the authenticated user-provisioning action to Apps Script', async () => {
+  configureServer();
+  let requestBody;
+  globalThis.fetch = async (_url, init) => {
+    requestBody = JSON.parse(init.body);
+    return Response.json({ ok: true, data: { id: 'user-id', email: 'staff@example.com', roleId: 'role-id' } });
+  };
+  const res = responseRecorder();
+  await handler({
+    method: 'POST',
+    headers: { authorization: 'Bearer admin-session-token' },
+    body: {
+      action: 'createErpUser',
+      args: ['staff@example.com', 'role-id', '', 'temporary-password-long-enough'],
+    },
+  }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(requestBody.action, 'createErpUser');
+  assert.equal(requestBody.accessToken, 'admin-session-token');
+  assert.deepEqual(requestBody.args, ['staff@example.com', 'role-id', '', 'temporary-password-long-enough']);
+});
+
 test('requires a session token before contacting Apps Script', async () => {
   configureServer();
   let backendCalled = false;

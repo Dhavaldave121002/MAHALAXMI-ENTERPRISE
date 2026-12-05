@@ -47,6 +47,7 @@ export default function ModuleScreen({ moduleName, accessToken, bootstrap, onBac
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [editing, setEditing] = useState<ErpRecord | null>(null);
   const [showEditor, setShowEditor] = useState(false);
+  const [showUserProvisionEditor, setShowUserProvisionEditor] = useState(false);
   const [showMovement, setShowMovement] = useState(false);
   const [filesFor, setFilesFor] = useState<ErpRecord | null>(null);
   const [viewing, setViewing] = useState<ErpRecord | null>(null);
@@ -117,6 +118,17 @@ export default function ModuleScreen({ moduleName, accessToken, bootstrap, onBac
     onError: (error) => setNotice({ type: 'error', text: error instanceof Error ? error.message : 'Record could not be saved.' }),
   });
 
+  const createUserMutation = useMutation({
+    mutationFn: (user: { email: string; roleId: string; employeeRecordId: string; password: string }) =>
+      callErp(accessToken, 'createErpUser', [user.email, user.roleId, user.employeeRecordId, user.password]),
+    onSuccess: async () => {
+      setShowUserProvisionEditor(false);
+      setNotice({ type: 'success', text: 'ERP user created. Share the temporary password privately.' });
+      await invalidateModuleQueries(queryClient, moduleName);
+    },
+    onError: (error) => setNotice({ type: 'error', text: error instanceof Error ? error.message : 'ERP user could not be created.' }),
+  });
+
   const movementMutation = useMutation({
     mutationFn: (movement: Record<string, string | number>) => callErp(accessToken, 'postInventoryMovement', [movement]),
     onSuccess: async () => {
@@ -171,7 +183,11 @@ export default function ModuleScreen({ moduleName, accessToken, bootstrap, onBac
           <button className="button secondary" onClick={onBack}><ArrowLeft size={14} /> Back</button>
           <button className="button secondary" onClick={exportCurrentPage} disabled={!records.length}><Download size={15} /> Export page</button>
           {showMovementAction && <button className="button secondary" onClick={() => setShowMovement(true)}><BoxesIcon /> Post stock movement</button>}
-          {showCreate && <button className="button primary" onClick={() => { setEditing(null); setShowEditor(true); }}><Plus size={16} /> New record</button>}
+          {showCreate && <button className="button primary" onClick={() => {
+            setEditing(null);
+            if (moduleName === 'Users') setShowUserProvisionEditor(true);
+            else setShowEditor(true);
+          }}><Plus size={16} />{moduleName === 'Users' ? 'Create user' : 'New record'}</button>}
         </div>
       </header>
 
@@ -194,7 +210,7 @@ export default function ModuleScreen({ moduleName, accessToken, bootstrap, onBac
         ) : recordsQuery.isError ? (
           <div className="table-error"><b>Records could not be loaded.</b><span>{recordsQuery.error instanceof Error ? recordsQuery.error.message : 'Try again.'}</span><button className="button secondary" onClick={() => recordsQuery.refetch()}>Retry</button></div>
         ) : records.length === 0 ? (
-          <div className="table-empty"><FileText size={23} /><b>{debouncedSearch ? 'No matching records.' : 'No records yet.'}</b><span>{debouncedSearch ? 'Try a different search term.' : showCreate ? 'Create the first record for this module.' : 'No records are available for this module.'}</span></div>
+          <div className="table-empty"><FileText size={23} /><b>{debouncedSearch ? 'No matching records.' : 'No records yet.'}</b><span>{debouncedSearch ? 'Try a different search term.' : moduleName === 'Users' && showCreate ? 'Create the first login-enabled ERP user.' : showCreate ? 'Create the first record for this module.' : 'No records are available for this module.'}</span></div>
         ) : (
           <div className="table-wrap">
             <table>
@@ -231,11 +247,90 @@ export default function ModuleScreen({ moduleName, accessToken, bootstrap, onBac
         onClose={() => { if (!saveMutation.isPending) { setShowEditor(false); setEditing(null); } }}
         onSave={saveRecord}
       />}
+      {showUserProvisionEditor && <UserProvisionEditor
+        accessToken={accessToken}
+        busy={createUserMutation.isPending}
+        onClose={() => { if (!createUserMutation.isPending) setShowUserProvisionEditor(false); }}
+        onCreate={(user) => createUserMutation.mutate(user)}
+      />}
       {showMovement && <MovementEditor busy={movementMutation.isPending} onClose={() => { if (!movementMutation.isPending) setShowMovement(false); }} onSave={(payload) => movementMutation.mutate(payload)} />}
       {viewing && <RecordView record={viewing} onClose={() => setViewing(null)} />}
       {filesFor && <FilesDialog moduleName={moduleName} record={filesFor} accessToken={accessToken} onClose={() => setFilesFor(null)} />}
     </section>
   );
+}
+
+function UserProvisionEditor({ accessToken, busy, onClose, onCreate }: {
+  accessToken: string;
+  busy: boolean;
+  onClose: () => void;
+  onCreate: (user: { email: string; roleId: string; employeeRecordId: string; password: string }) => void;
+}) {
+  const [email, setEmail] = useState('');
+  const [employeeRecordId, setEmployeeRecordId] = useState('');
+  const [roleId, setRoleId] = useState('');
+  const [password, setPassword] = useState('');
+  const [passwordConfirmation, setPasswordConfirmation] = useState('');
+  const [validationError, setValidationError] = useState('');
+  const rolesQuery = useQuery({
+    queryKey: ['active-erp-roles'],
+    queryFn: ({ signal }) => callErp<RecordPage>(accessToken, 'listRecords', ['Roles', { offset: 0, limit: 200 }], signal),
+  });
+  const activeRoles = (rolesQuery.data?.records || []).filter(
+    (role) => String(role.Status || '').toUpperCase() === 'ACTIVE',
+  );
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (password !== passwordConfirmation) {
+      setValidationError('Passwords do not match.');
+      return;
+    }
+    setValidationError('');
+    onCreate({
+      email: email.trim(),
+      roleId,
+      employeeRecordId: employeeRecordId.trim(),
+      password,
+    });
+  }
+
+  return <Modal title="Create ERP user" onClose={onClose}>
+    {rolesQuery.isPending ? (
+      <div className="dialog-state"><LoaderCircle className="spin-icon" size={18} /> Loading active roles…</div>
+    ) : rolesQuery.isError ? (
+      <div className="dialog-error">{rolesQuery.error instanceof Error ? rolesQuery.error.message : 'Active roles could not be loaded.'}</div>
+    ) : activeRoles.length === 0 ? (
+      <div className="dialog-error">Create an active role and permissions before provisioning a staff user.</div>
+    ) : <form onSubmit={submit}>
+      <div className="form-grid">
+        <div className="field full">
+          <label className="required" htmlFor="new-user-email">Company email</label>
+          <input id="new-user-email" type="email" autoComplete="email" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} required />
+        </div>
+        <Field label="Employee record ID (optional)" value={employeeRecordId} onChange={setEmployeeRecordId} placeholder="Leave blank if not linked yet" />
+        <div className="field">
+          <label className="required" htmlFor="new-user-role">Active role</label>
+          <select id="new-user-role" value={roleId} onChange={(event) => setRoleId(event.target.value)} required>
+            <option value="">Select a role</option>
+            {activeRoles.map((role) => <option key={String(role.ID)} value={String(role.ID)}>{String(role.Role_Name || 'Unnamed role')}</option>)}
+          </select>
+        </div>
+        <div className="field">
+          <label className="required" htmlFor="new-user-password">Temporary password</label>
+          <input id="new-user-password" type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={12} maxLength={256} required />
+          <small>Use at least 12 characters. The password is stored as a hash, never shown again.</small>
+        </div>
+        <div className="field">
+          <label className="required" htmlFor="new-user-password-confirm">Confirm temporary password</label>
+          <input id="new-user-password-confirm" type="password" autoComplete="new-password" value={passwordConfirmation} onChange={(event) => setPasswordConfirmation(event.target.value)} minLength={12} maxLength={256} required />
+        </div>
+        {validationError && <p className="dialog-error full">{validationError}</p>}
+      </div>
+      <p className="form-help">The account and its login credentials are created together. Share the temporary password with the user through a private channel.</p>
+      <footer className="modal-actions"><button type="button" className="button secondary" onClick={onClose} disabled={busy}>Cancel</button><button type="submit" className="button primary" disabled={busy || !roleId}><Check size={14} />{busy ? 'Creating…' : 'Create user'}</button></footer>
+    </form>}
+  </Modal>;
 }
 
 function RecordEditor({ moduleName, schema, required, record, allowUploads, busy, onClose, onSave }: {
