@@ -624,6 +624,23 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
           })}
         </section>
 
+        {canViewProductCatalog && <>
+          <SectionHeading icon={PackageCheck} title="Product catalog" description={bootstrap.modules.includes('Products')
+            ? 'Actual product records and uploaded Drive images.'
+            : 'Read-only product images, names, SKUs, and selling prices.'} />
+          <section className="product-grid">
+            {snapshot?.products?.length
+              ? snapshot.products.map((product) => <ProductCard
+                key={product.id}
+                product={product}
+                canOpen={bootstrap.modules.includes('Products')}
+                showStock={bootstrap.modules.includes('Inventory')}
+                onOpen={() => onOpenModule('Products')}
+              />)
+              : <EmptyCard message="No product records yet." />}
+          </section>
+        </>}
+
         <SectionHeading icon={LayoutDashboard} title="Department dashboards" description="Select a square card to open its dashboard. You’ll only see modules your role can access." />
         <section className="department-grid">
           {departments.map((item) => (
@@ -633,23 +650,6 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
               onOpen={() => onOpenDepartment(item.name)}
             />
           ))}
-        </section>
-      </>}
-
-      {canViewProductCatalog && <>
-        <SectionHeading icon={PackageCheck} title="Product catalog" description={bootstrap.modules.includes('Products')
-          ? 'Actual product records and uploaded Drive images.'
-          : 'Read-only product images, names, SKUs, and selling prices.'} />
-        <section className="product-grid">
-          {snapshot?.products?.length
-            ? snapshot.products.map((product) => <ProductCard
-              key={product.id}
-              product={product}
-              canOpen={bootstrap.modules.includes('Products')}
-              showStock={bootstrap.modules.includes('Inventory')}
-              onOpen={() => onOpenModule('Products')}
-            />)
-            : <EmptyCard message="No product records yet." />}
         </section>
       </>}
 
