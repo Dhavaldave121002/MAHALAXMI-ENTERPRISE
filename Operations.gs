@@ -150,6 +150,9 @@ function getMonthlyAccountingRecords(month, offset, limit) {
     throw new Error('Select a valid accounting month in YYYY-MM format.');
   }
   const profile = getRoleProfile_(getIdentity_());
+  if (profile.role !== 'ADMIN') {
+    throw new Error('Monthly accounting reports are available to administrators only.');
+  }
   const access = getPermissionSnapshot_(profile);
   const requestedOffset = Number(offset || 0);
   const requestedLimit = Number(limit || 50);

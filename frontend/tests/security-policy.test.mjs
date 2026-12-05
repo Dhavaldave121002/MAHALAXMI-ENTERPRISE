@@ -7,7 +7,9 @@ const securitySource = await readFile(new URL('../../Security.gs', import.meta.u
 
 function snapshotFor(rolePolicy) {
   const context = {
-    DATA_SCHEMAS: { Products: [], Inventory: [], Audit_Logs: [], File_Metadata: [] },
+    DATA_SCHEMAS: {
+      Products: [], Production_Batches: [], Production_Entries: [], Inventory: [], Audit_Logs: [], File_Metadata: [],
+    },
     PropertiesService: {
       getScriptProperties: () => ({
         getProperty: (key) => key === 'ROLE_PERMISSIONS_JSON' ? JSON.stringify(rolePolicy) : '',
@@ -23,17 +25,17 @@ function snapshotFor(rolePolicy) {
 }
 
 test('create-only role grants do not grant update access', () => {
-  const permissions = snapshotFor({ SUPERVISOR: { read: ['Products'], create: ['Products'] } });
-  assert.deepEqual(Array.from(permissions.create), ['Products']);
+  const permissions = snapshotFor({ SUPERVISOR: { read: ['Production_Entries'], create: ['Production_Entries'] } });
+  assert.deepEqual(Array.from(permissions.create), ['Production_Entries']);
   assert.deepEqual(Array.from(permissions.update), []);
-  assert.deepEqual(Array.from(permissions.write), ['Products']);
+  assert.deepEqual(Array.from(permissions.write), ['Production_Entries']);
 });
 
 test('legacy write grants remain compatible and give both CRUD operations', () => {
-  const permissions = snapshotFor({ SUPERVISOR: { read: ['Products'], write: ['Products'] } });
-  assert.deepEqual(Array.from(permissions.create), ['Products']);
-  assert.deepEqual(Array.from(permissions.update), ['Products']);
-  assert.deepEqual(Array.from(permissions.write), ['Products']);
+  const permissions = snapshotFor({ SUPERVISOR: { read: ['Production_Entries'], write: ['Production_Entries'] } });
+  assert.deepEqual(Array.from(permissions.create), ['Production_Entries']);
+  assert.deepEqual(Array.from(permissions.update), ['Production_Entries']);
+  assert.deepEqual(Array.from(permissions.write), ['Production_Entries']);
 });
 
 test('admin roles use dedicated inventory operations instead of generic inventory writes', () => {

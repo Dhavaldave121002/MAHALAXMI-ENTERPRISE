@@ -253,7 +253,9 @@ export default function App() {
   const accessibleDepartments = useMemo(() => DEPARTMENTS.map((item) => ({
     ...item,
     visibleModules: item.modules.filter((name) => bootstrap?.modules.includes(name)),
-  })).filter((item) => item.visibleModules.length > 0), [bootstrap]);
+  })).filter((item) => item.visibleModules.length > 0
+    && (bootstrap?.role !== 'SUPERVISOR'
+      || ['Production & QC', 'Inventory & Warehouse', 'Dispatch & Returns'].includes(item.name))), [bootstrap]);
 
   const refreshMutation = useMutation({
     mutationFn: async () => {
@@ -466,7 +468,8 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
 }) {
   const [accountingMonth, setAccountingMonth] = useState(getCurrentMonth);
   const [accountingPage, setAccountingPage] = useState(0);
-  const hasAccountingAccess = bootstrap.modules.includes('Finance') || bootstrap.modules.includes('Expenses');
+  const hasAccountingAccess = bootstrap.role === 'ADMIN'
+    && (bootstrap.modules.includes('Finance') || bootstrap.modules.includes('Expenses'));
   const accountingQuery = useQuery({
     queryKey: ['monthly-accounting', accountingMonth, accountingPage],
     queryFn: ({ signal }) => callErp<MonthlyAccountingPage>(
@@ -480,14 +483,17 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
   });
   const kpis = snapshot?.kpis;
   const stats = [
-    { title: 'Total orders', value: formatNumber(kpis?.totalOrders), note: 'D2C · Marketplace · B2B', icon: ShoppingBag, color: 'blue' },
-    { title: 'Products', value: formatNumber(kpis?.totalProducts), note: 'Master catalog', icon: PackageSearch, color: 'teal' },
-    { title: "Today's production", value: formatNumber(kpis?.todayProduction), note: snapshot?.today || 'From production entries', icon: Factory, color: 'orange' },
-    { title: 'Inventory units', value: formatNumber(kpis?.totalInventory), note: 'Current balance snapshots', icon: Boxes, color: 'violet' },
-    { title: 'Recorded receipts', value: kpis?.settledReceipts == null ? '—' : `₹${formatNumber(kpis.settledReceipts)}`, note: 'Finance receipt transactions', icon: Wallet, color: 'green' },
-    { title: 'Team members', value: formatNumber(kpis?.totalTeam), note: 'Employee records', icon: Users, color: 'blue' },
-    { title: 'Overdue tasks', value: formatNumber(kpis?.overdueTasks), note: 'Open tasks past due date', icon: Clock3, color: 'red' },
-  ];
+    { module: 'Marketplace_Orders', title: 'Total orders', value: formatNumber(kpis?.totalOrders), note: 'D2C · Marketplace · B2B', icon: ShoppingBag, color: 'blue' },
+    { module: 'Products', title: 'Products', value: formatNumber(kpis?.totalProducts), note: 'Master catalog', icon: PackageSearch, color: 'teal' },
+    { module: 'Production_Entries', title: "Today's production", value: formatNumber(kpis?.todayProduction), note: snapshot?.today || 'From production entries', icon: Factory, color: 'orange' },
+    { module: 'Inventory', title: 'Inventory units', value: formatNumber(kpis?.totalInventory), note: 'Current balance snapshots', icon: Boxes, color: 'violet' },
+    { module: 'Finance', title: 'Recorded receipts', value: kpis?.settledReceipts == null ? '—' : `₹${formatNumber(kpis.settledReceipts)}`, note: 'Finance receipt transactions', icon: Wallet, color: 'green' },
+    { module: 'Employees', title: 'Team members', value: formatNumber(kpis?.totalTeam), note: 'Employee records', icon: Users, color: 'blue' },
+    { module: 'Tasks', title: 'Overdue tasks', value: formatNumber(kpis?.overdueTasks), note: 'Open tasks past due date', icon: Clock3, color: 'red' },
+  ].filter((item) => bootstrap.modules.includes(item.module));
+  const visibleWorkflow = bootstrap.role === 'SUPERVISOR'
+    ? WORKFLOW.filter((step) => ['Receive & Store', 'Production', 'Quality Check', 'Dispatch', 'Returns & Service'].includes(step.title))
+    : WORKFLOW;
 
   return (
     <>
@@ -506,7 +512,7 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
       </section>
 
       <section className="stats-grid" aria-label="ERP overview statistics">
-        {stats.map((item) => <StatCard key={item.title} {...item} />)}
+        {stats.map((item) => <StatCard key={item.title} title={item.title} value={item.value} note={item.note} icon={item.icon} color={item.color} />)}
       </section>
 
       {hasAccountingAccess && <section className="accounting-panel">
@@ -541,9 +547,15 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
         <ProductionPerformance production={snapshot.production} today={snapshot.today} />
       )}
 
-      <SectionHeading icon={ArrowDownRight} title="End-to-end business flow" description="Every stage is linked through shared records and the inventory ledger." />
+      <SectionHeading
+        icon={ArrowDownRight}
+        title={bootstrap.role === 'SUPERVISOR' ? 'Supervisor workflow' : 'End-to-end business flow'}
+        description={bootstrap.role === 'SUPERVISOR'
+          ? 'Production, inventory, QC, dispatch and returns.'
+          : 'Every stage is linked through shared records and the inventory ledger.'}
+      />
       <section className="workflow-grid" aria-label="Business process flow">
-        {WORKFLOW.map((step, index) => {
+        {visibleWorkflow.map((step, index) => {
           const Icon = step.icon;
           return <div className="workflow-card" key={step.title}>
             <span className={`flow-icon ${step.color}`}><Icon size={18} /></span>
@@ -566,25 +578,29 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
         ))}
       </section>
 
-      <SectionHeading icon={PackageCheck} title="Product catalog" description="Actual product records and uploaded Drive images. No stock or image placeholders." />
-      <section className="product-grid">
-        {snapshot?.products?.length
-          ? snapshot.products.map((product) => <ProductCard key={product.id} product={product} onOpen={() => onOpenModule('Products')} />)
-          : <EmptyCard message={bootstrap.modules.includes('Products') ? 'No product records yet.' : 'Product records are restricted for this role.'} />}
-      </section>
+      {bootstrap.modules.includes('Products') && <>
+        <SectionHeading icon={PackageCheck} title="Product catalog" description="Actual product records and uploaded Drive images. No stock or image placeholders." />
+        <section className="product-grid">
+          {snapshot?.products?.length
+            ? snapshot.products.map((product) => <ProductCard key={product.id} product={product} onOpen={() => onOpenModule('Products')} />)
+            : <EmptyCard message="No product records yet." />}
+        </section>
+      </>}
 
-      <SectionHeading icon={ShoppingBag} title="Marketplace channels" description="Marketplace order activity by platform." />
-      <section className="platform-grid">
-        {PLATFORMS.map((platform) => {
-          return <button className="platform-card" key={platform.name} aria-label={`${platform.name} marketplace orders`} title={platform.name} onClick={() => onOpenModule('Marketplace_Orders', platform.name)} disabled={!bootstrap.modules.includes('Marketplace_Orders')}>
-            <span className={`platform-mark${platform.logo ? '' : ' platform-mark-fallback'}`}>
-              {platform.logo
-                ? <img src={platform.logo} alt={`${platform.name} logo`} loading="lazy" />
-                : <ShoppingBag size={30} aria-hidden="true" />}
-            </span>
-          </button>;
-        })}
-      </section>
+      {bootstrap.modules.includes('Marketplace_Orders') && <>
+        <SectionHeading icon={ShoppingBag} title="Marketplace channels" description="Marketplace order activity by platform." />
+        <section className="platform-grid">
+          {PLATFORMS.map((platform) => {
+            return <button className="platform-card" key={platform.name} aria-label={`${platform.name} marketplace orders`} title={platform.name} onClick={() => onOpenModule('Marketplace_Orders', platform.name)}>
+              <span className={`platform-mark${platform.logo ? '' : ' platform-mark-fallback'}`}>
+                {platform.logo
+                  ? <img src={platform.logo} alt={`${platform.name} logo`} loading="lazy" />
+                  : <ShoppingBag size={30} aria-hidden="true" />}
+              </span>
+            </button>;
+          })}
+        </section>
+      </>}
 
       <SectionHeading icon={ShieldCheck} title="Connection & access status" description="Live status, with setup gaps called out explicitly." />
       <ConnectionGrid connection={bootstrap.connection} />

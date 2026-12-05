@@ -121,7 +121,7 @@ function getPermissionSnapshot_(profile) {
           if (isPermissionEnabled_(row, headers.Can_Approve)) result.approve.push(moduleName);
           if (isPermissionEnabled_(row, headers.Can_Upload) || isPermissionEnabled_(row, headers.Can_Create)) result.upload.push(moduleName);
         });
-        return result;
+        return applySupervisorModuleRestrictions_(profile, result);
       }
     }
   }
@@ -152,31 +152,36 @@ function getPermissionSnapshot_(profile) {
         : modules.slice();
     }
   });
-    if (profile.role === 'SUPERVISOR') {
-      const supervisorDeniedModules = ['QC_Inspections', 'QC_Rejections', 'Leads', 'Product_Listings'];
-      Object.keys(result).forEach(function (operation) {
-        result[operation] = result[operation].filter(function (moduleName) {
-          return supervisorDeniedModules.indexOf(moduleName) === -1;
-        });
-      });
-    }
   result.write = result.write.concat(result.create, result.update).filter(function (name, index, list) {
     return list.indexOf(name) === index;
   });
-  return result;
+  return applySupervisorModuleRestrictions_(profile, result);
+}
+
+function applySupervisorModuleRestrictions_(profile, permissions) {
+  if (profile.role !== 'SUPERVISOR') return permissions;
+  const supervisorAllowedModules = [
+    'Production_Plans', 'Production_Batches', 'Production_Entries', 'Machines',
+    'QC_Inspections', 'QC_Rejections', 'Inventory', 'Inventory_Transactions',
+    'Stock_Transfers', 'Raw_Materials', 'Dispatch', 'Returns',
+  ];
+  const supervisorReadOnlyModules = ['Production_Plans', 'Production_Batches', 'Machines'];
+  Object.keys(permissions).forEach(function (operation) {
+    permissions[operation] = permissions[operation].filter(function (moduleName) {
+      return supervisorAllowedModules.indexOf(moduleName) !== -1
+        && (['create', 'update', 'write'].indexOf(operation) === -1
+          || supervisorReadOnlyModules.indexOf(moduleName) === -1);
+    });
+  });
+  return permissions;
 }
 
 function getDefaultRolePolicy_(role) {
   if (role === 'SUPERVISOR') {
     const operationalModules = [
       'Production_Plans', 'Production_Batches', 'Production_Entries', 'Machines',
-      'Inventory', 'Inventory_Transactions', 'Stock_Transfers', 'Raw_Materials',
-      'Customers', 'Quotations',
-      'Sales_Orders', 'B2B_Orders', 'D2C_Orders', 'Marketplace_Orders',
-      'Dispatch', 'Returns', 'Settlements', 'Suppliers',
-      'Purchase_Orders', 'GRN', 'Finance', 'Expenses', 'Employees', 'Attendance',
-      'Tasks', 'Daily_Reports', 'Design_Tasks', 'Social_Media_Plans', 'Reports',
-      'Approvals', 'Notifications', 'Products', 'Product_Categories', 'Product_Variants'
+      'QC_Inspections', 'QC_Rejections', 'Inventory', 'Inventory_Transactions',
+      'Stock_Transfers', 'Raw_Materials', 'Dispatch', 'Returns'
     ];
     return {
       read: operationalModules,
