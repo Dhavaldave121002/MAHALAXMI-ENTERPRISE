@@ -455,7 +455,9 @@ function RecordEditor({ moduleName, schema, required, record, allowUploads, busy
     <form onSubmit={submit}>
       <div className="form-grid">
         {fields.map((field) => <div className={`field ${isLongField(field) ? 'full' : ''}`} key={field}>
-          <label className={required.includes(field) ? 'required' : ''} htmlFor={`field-${field}`}>{field.replace(/_/g, ' ')}</label>
+          <label className={required.includes(field) ? 'required' : ''} htmlFor={`field-${field}`}>
+            {moduleName === 'Machines' && field === 'Machine_Name' ? 'Machine Name (Work Performed)' : field.replace(/_/g, ' ')}
+          </label>
           {isBooleanField(field) ? (
             <select id={`field-${field}`} value={values[field] || 'false'} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))}>
               <option value="false">No</option><option value="true">Yes</option>
@@ -468,7 +470,7 @@ function RecordEditor({ moduleName, schema, required, record, allowUploads, busy
           ) : isLongField(field) ? (
             <textarea id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)} maxLength={50000} />
           ) : (
-            <input id={`field-${field}`} type={inputType(field)} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)} step={isNumericField(field) ? 'any' : undefined} />
+            <input id={`field-${field}`} type={inputType(field)} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)} step={isNumericField(field) ? 'any' : undefined} placeholder={moduleName === 'Machines' && field === 'Machine_Name' ? 'e.g. Stitching Machine' : undefined} />
           )}
         </div>)}
         {allowUploads && record?.ID && <div className="field full upload-field">
