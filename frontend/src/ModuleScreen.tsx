@@ -50,6 +50,7 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
   const [showEditor, setShowEditor] = useState(false);
   const [showUserProvisionEditor, setShowUserProvisionEditor] = useState(false);
   const [showMovement, setShowMovement] = useState(false);
+  const [showTransfer, setShowTransfer] = useState(false);
   const [filesFor, setFilesFor] = useState<ErpRecord | null>(null);
   const [viewing, setViewing] = useState<ErpRecord | null>(null);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -145,6 +146,72 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
     onError: (error) => setNotice({ type: 'error', text: error instanceof Error ? error.message : 'Inventory movement was rejected.' }),
   });
 
+  const transferMutation = useMutation({
+    mutationFn: async (transfer: {
+      transferNumber: string;
+      itemType: 'PRODUCT' | 'RAW_MATERIAL';
+      itemId: string;
+      fromLocation: string;
+      toLocation: string;
+      quantity: number;
+    }) => {
+      const idempotencyKey = newIdempotencyKey();
+      const saved = await callErp<{ id: string }>(accessToken, 'saveRecord', [{
+        sheetName: 'Stock_Transfers',
+        record: {
+          Transfer_Number: transfer.transferNumber,
+          From_Location: transfer.fromLocation,
+          To_Location: transfer.toLocation,
+          Item_Type: transfer.itemType,
+          Item_ID: transfer.itemId,
+          Quantity: transfer.quantity,
+          Status: 'PENDING',
+          Idempotency_Key: idempotencyKey,
+        },
+      }]);
+      try {
+        await callErp(accessToken, 'postInventoryMovement', [{
+          itemType: transfer.itemType,
+          itemId: transfer.itemId,
+          location: transfer.fromLocation,
+          transactionType: 'TRANSFER_OUT',
+          quantity: transfer.quantity,
+          sourceModule: 'Stock_Transfers',
+          sourceId: saved.id,
+          idempotencyKey: newIdempotencyKey(),
+        }]);
+        await callErp(accessToken, 'postInventoryMovement', [{
+          itemType: transfer.itemType,
+          itemId: transfer.itemId,
+          location: transfer.toLocation,
+          transactionType: 'TRANSFER_IN',
+          quantity: transfer.quantity,
+          sourceModule: 'Stock_Transfers',
+          sourceId: saved.id,
+          idempotencyKey: newIdempotencyKey(),
+        }]);
+        await callErp(accessToken, 'saveRecord', [{
+          sheetName: 'Stock_Transfers',
+          record: { ID: saved.id, Status: 'COMPLETED' },
+        }]);
+        return saved.id;
+      } catch (error) {
+        await callErp(accessToken, 'saveRecord', [{
+          sheetName: 'Stock_Transfers',
+          record: { ID: saved.id, Status: 'FAILED' },
+        }]).catch(() => undefined);
+        throw error;
+      }
+    },
+    onSuccess: async (transferId) => {
+      setShowTransfer(false);
+      setNotice({ type: 'success', text: `Stock transfer ${transferId} completed through the inventory ledger.` });
+      await invalidateModuleQueries(queryClient, moduleName);
+      await queryClient.invalidateQueries({ queryKey: ['dashboard-snapshot'] });
+    },
+    onError: (error) => setNotice({ type: 'error', text: error instanceof Error ? error.message : 'Stock transfer was rejected.' }),
+  });
+
   const releaseMutation = useMutation({
     mutationFn: (id: string) => callErp(accessToken, 'releaseQcStock', [id, 'RAW_PRODUCTION', newIdempotencyKey()]),
     onSuccess: async () => {
@@ -178,6 +245,7 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
 
   const showCreate = canCreate && !isReadOnly && !isBalance;
   const showMovementAction = (isBalance || isLedger) && canMoveStock;
+  const showTransferAction = moduleName === 'Stock_Transfers' && canCreate && canMoveStock;
   const pageTitle = moduleName.replace(/_/g, ' ');
 
   return (
@@ -188,6 +256,7 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
           <button className="button secondary" onClick={onBack}><ArrowLeft size={14} /> Back</button>
           <button className="button secondary" onClick={exportCurrentPage} disabled={!records.length}><Download size={15} /> Export page</button>
           {showMovementAction && <button className="button secondary" onClick={() => setShowMovement(true)}><BoxesIcon /> Post stock movement</button>}
+          {showTransferAction && <button className="button secondary" onClick={() => setShowTransfer(true)}>Transfer stock</button>}
           {showCreate && <button className="button primary" onClick={() => {
             setEditing(null);
             if (moduleName === 'Users') setShowUserProvisionEditor(true);
@@ -259,6 +328,7 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
         onCreate={(user) => createUserMutation.mutate(user)}
       />}
       {showMovement && <MovementEditor busy={movementMutation.isPending} onClose={() => { if (!movementMutation.isPending) setShowMovement(false); }} onSave={(payload) => movementMutation.mutate(payload)} />}
+      {showTransfer && <TransferEditor busy={transferMutation.isPending} onClose={() => { if (!transferMutation.isPending) setShowTransfer(false); }} onSave={(payload) => transferMutation.mutate(payload)} />}
       {viewing && <RecordView record={viewing} onClose={() => setViewing(null)} />}
       {filesFor && <FilesDialog moduleName={moduleName} record={filesFor} accessToken={accessToken} onClose={() => setFilesFor(null)} />}
     </section>
@@ -446,6 +516,69 @@ function MovementEditor({ busy, onClose, onSave }: {
       </div>
       <p className="form-help">The backend checks available stock, linked records, QC status and duplicate idempotency keys before posting.</p>
       <footer className="modal-actions"><button type="button" className="button secondary" onClick={onClose} disabled={busy}>Cancel</button><button type="submit" className="button primary" disabled={busy}><Check size={14} />{busy ? 'Posting…' : 'Post movement'}</button></footer>
+    </form>
+  </Modal>;
+}
+
+function TransferEditor({ busy, onClose, onSave }: {
+  busy: boolean;
+  onClose: () => void;
+  onSave: (payload: {
+    transferNumber: string;
+    itemType: 'PRODUCT' | 'RAW_MATERIAL';
+    itemId: string;
+    fromLocation: string;
+    toLocation: string;
+    quantity: number;
+  }) => void;
+}) {
+  const [transferNumber, setTransferNumber] = useState('');
+  const [itemType, setItemType] = useState<'PRODUCT' | 'RAW_MATERIAL'>('PRODUCT');
+  const [itemId, setItemId] = useState('');
+  const [fromLocation, setFromLocation] = useState('RAW_PRODUCTION');
+  const [toLocation, setToLocation] = useState('FINISHED_GOODS');
+  const [quantity, setQuantity] = useState('');
+  const [validationError, setValidationError] = useState('');
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (fromLocation.trim() === toLocation.trim()) {
+      setValidationError('Source and destination locations must be different.');
+      return;
+    }
+    setValidationError('');
+    onSave({
+      transferNumber: transferNumber.trim(),
+      itemType,
+      itemId: itemId.trim(),
+      fromLocation: fromLocation.trim(),
+      toLocation: toLocation.trim(),
+      quantity: Number(quantity),
+    });
+  }
+
+  return <Modal title="Transfer stock" onClose={onClose}>
+    <form onSubmit={submit}>
+      <div className="form-grid">
+        <Field label="Transfer number (optional)" value={transferNumber} onChange={setTransferNumber} placeholder="e.g. TRF-2026-001" />
+        <div className="field">
+          <label className="required" htmlFor="transfer-item-type">Item type</label>
+          <select id="transfer-item-type" value={itemType} onChange={(event) => setItemType(event.target.value as 'PRODUCT' | 'RAW_MATERIAL')}>
+            <option value="PRODUCT">Product</option>
+            <option value="RAW_MATERIAL">Raw material</option>
+          </select>
+        </div>
+        <Field label="Item record ID" required value={itemId} onChange={setItemId} />
+        <Field label="From location" required value={fromLocation} onChange={setFromLocation} />
+        <Field label="To location" required value={toLocation} onChange={setToLocation} />
+        <Field label="Quantity" required type="number" value={quantity} onChange={setQuantity} />
+        {validationError && <p className="dialog-error full">{validationError}</p>}
+      </div>
+      <p className="form-help">This creates the transfer and posts transfer-out and transfer-in entries to the central stock ledger.</p>
+      <footer className="modal-actions">
+        <button type="button" className="button secondary" onClick={onClose} disabled={busy}>Cancel</button>
+        <button type="submit" className="button primary" disabled={busy}><Check size={14} />{busy ? 'Transferring…' : 'Complete transfer'}</button>
+      </footer>
     </form>
   </Modal>;
 }
