@@ -154,6 +154,9 @@ h1, h2, h3, p { margin-top: 0; }
 .status-card b { display: block; color: #2b425f; font-size: 8px; }
 .status-card small { display: block; margin-top: 4px; color: #748297; font-size: 8px; line-height: 1.45; overflow-wrap: anywhere; }
 .status-card em { display: block; margin-top: 5px; color: #66778d; font-size: 7px; font-style: normal; font-weight: 800; text-transform: uppercase; }
+.system-status-okay { display: inline-flex; align-items: center; gap: 8px; padding: 8px 11px; border: 1px solid #d5eadc; border-radius: 20px; background: #f2fbf5; color: #267347; font-size: 9px; font-weight: 750; }
+.system-status-okay .status-dot { margin: 0; background: #198754; }
+.system-status-unavailable { padding: 10px 12px; border: 1px solid #ecdcb9; border-radius: 10px; background: #fff9ea; color: #795512; font-size: 9px; }
 .setup-notice, .inline-error, .inline-notice, .workflow-banner { display: flex; align-items: flex-start; gap: 9px; margin: 10px 0; padding: 11px 13px; border: 1px solid #ecdcb9; border-radius: 10px; background: #fff9ea; color: #795512; font-size: 10px; line-height: 1.5; }
 .setup-notice svg, .workflow-banner svg { flex: none; }
 .setup-notice b { margin-right: 3px; }

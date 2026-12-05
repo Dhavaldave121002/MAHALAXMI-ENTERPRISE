@@ -608,22 +608,6 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
           })}
         </section>
       </> : <>
-        <SectionHeading
-          icon={ArrowDownRight}
-          title="End-to-end business flow"
-          description="Every stage is linked through shared records and the inventory ledger."
-        />
-        <section className="workflow-grid" aria-label="Business process flow">
-          {WORKFLOW.map((step, index) => {
-            const Icon = step.icon;
-            return <div className="workflow-card" key={step.title}>
-              <span className={`flow-icon ${step.color}`}><Icon size={18} /></span>
-              <span className="flow-copy"><b>{step.title}</b><small>{step.note}</small></span>
-              <span className="flow-number">{String(index + 1).padStart(2, '0')}</span>
-            </div>;
-          })}
-        </section>
-
         <SectionHeading icon={LayoutDashboard} title="Department dashboards" description="Select a square card to open its dashboard. You’ll only see modules your role can access." />
         <section className="department-grid">
           {departments.map((item) => (
@@ -668,8 +652,30 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
         </section>
       </>}
 
-      <SectionHeading icon={ShieldCheck} title="Connection & access status" description="Live status, with setup gaps called out explicitly." />
-      <ConnectionGrid connection={bootstrap.connection} />
+      <SectionHeading
+        icon={ShieldCheck}
+        title={bootstrap.role === 'ADMIN' ? 'System alerts' : 'Connection & access status'}
+        description={bootstrap.role === 'ADMIN' ? 'Only items that need attention are shown.' : 'Live status, with setup gaps called out explicitly.'}
+      />
+      <ConnectionGrid connection={bootstrap.connection} warningsOnly={bootstrap.role === 'ADMIN'} />
+
+      {bootstrap.role !== 'SUPERVISOR' && <>
+        <SectionHeading
+          icon={ArrowDownRight}
+          title="End-to-end business flow"
+          description="Every stage is linked through shared records and the inventory ledger."
+        />
+        <section className="workflow-grid" aria-label="Business process flow">
+          {WORKFLOW.map((step, index) => {
+            const Icon = step.icon;
+            return <div className="workflow-card" key={step.title}>
+              <span className={`flow-icon ${step.color}`}><Icon size={18} /></span>
+              <span className="flow-copy"><b>{step.title}</b><small>{step.note}</small></span>
+              <span className="flow-number">{String(index + 1).padStart(2, '0')}</span>
+            </div>;
+          })}
+        </section>
+      </>}
     </>
   );
 }
@@ -819,7 +825,10 @@ function ProductCard({ product, canOpen, showStock, onOpen }: {
     : <article className="product-card">{card}</article>;
 }
 
-function ConnectionGrid({ connection }: { connection: Bootstrap['connection'] }) {
+function ConnectionGrid({ connection, warningsOnly = false }: {
+  connection: Bootstrap['connection'];
+  warningsOnly?: boolean;
+}) {
   const labels: Record<string, string> = {
     frontend: 'Vercel React frontend',
     authentication: 'Google authentication',
@@ -828,9 +837,28 @@ function ConnectionGrid({ connection }: { connection: Bootstrap['connection'] })
     marketplace: 'Marketplace APIs',
     platformLogos: 'Platform logo assets',
   };
+  const checks = Object.entries(connection).map(([key, item]) => ({
+    key,
+    label: labels[key] || key,
+    item,
+  }));
+  checks.push({
+    key: 'apiProxy',
+    label: 'Vercel API proxy',
+    item: { status: 'CONNECTED', detail: 'Authenticated requests are routed through the same-origin serverless endpoint.' },
+  });
+  const visibleChecks = warningsOnly
+    ? checks.filter(({ item }) => item.status !== 'CONNECTED' && item.status !== 'TESTED_SUCCESSFULLY')
+    : checks;
+
+  if (warningsOnly && checks.length > 0 && visibleChecks.length === 0) {
+    return <div className="system-status-okay"><span className="status-dot" />All systems operational</div>;
+  }
+  if (warningsOnly && checks.length === 0) {
+    return <div className="system-status-unavailable">Connection checks are unavailable.</div>;
+  }
   return <div className="status-grid">
-    {Object.entries(connection).map(([key, item]) => <StatusCard key={key} label={labels[key] || key} item={item} />)}
-    <StatusCard label="Vercel API proxy" item={{ status: 'CONNECTED', detail: 'Authenticated requests are routed through the same-origin serverless endpoint.' }} />
+    {visibleChecks.map(({ key, label, item }) => <StatusCard key={key} label={label} item={item} />)}
   </div>;
 }
 
