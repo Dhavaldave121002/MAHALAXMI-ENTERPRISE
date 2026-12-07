@@ -113,6 +113,32 @@ test('forwards inventory item option requests through the ERP proxy', async () =
   assert.deepEqual(requestBody.args, ['PRODUCT']);
 });
 
+test('forwards P&L and sales order item option actions through the ERP proxy', async () => {
+  configureServer();
+  const forwarded = [];
+  globalThis.fetch = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    forwarded.push(body);
+    return Response.json({ ok: true, data: {} });
+  };
+  for (const [action, args] of [
+    ['getMonthlyProfitAndLoss', ['2026-03']],
+    ['getSalesOrderItemOptions', []],
+  ]) {
+    const res = responseRecorder();
+    await handler({
+      method: 'POST',
+      headers: { authorization: 'Bearer admin-session-token' },
+      body: { action, args },
+    }, res);
+    assert.equal(res.statusCode, 200);
+  }
+  assert.deepEqual(forwarded.map(({ action, args }) => ({ action, args })), [
+    { action: 'getMonthlyProfitAndLoss', args: ['2026-03'] },
+    { action: 'getSalesOrderItemOptions', args: [] },
+  ]);
+});
+
 test('forwards the authenticated user-provisioning action to Apps Script', async () => {
   configureServer();
   let requestBody;

@@ -186,7 +186,7 @@ function applyRoleModuleRestrictions_(profile, permissions) {
     }
     if (isEcommerceExecutiveRole_(profile.role)) {
       permissions[operation] = ['read', 'create', 'update', 'write'].indexOf(operation) !== -1
-        ? ['D2C_Orders', 'Marketplace_Orders']
+        ? ['D2C_Orders', 'Marketplace_Orders', 'Sales_Order_Items']
         : [];
     }
   });
@@ -247,7 +247,7 @@ function getDefaultRolePolicy_(role) {
     };
   }
   if (isEcommerceExecutiveRole_(role)) {
-    const orderModules = ['D2C_Orders', 'Marketplace_Orders'];
+    const orderModules = ['D2C_Orders', 'Marketplace_Orders', 'Sales_Order_Items'];
     return {
       read: orderModules,
       create: orderModules,

@@ -86,6 +86,28 @@ export type MonthlyAccountingPage = {
   limit: number;
 };
 
+export type MonthlyProfitAndLoss = {
+  month: string;
+  recognizedOrders: number;
+  itemizedOrders: number;
+  unitemizedOrders: number;
+  linesMissingCost: number;
+  invalidLines: number;
+  invalidExpenses: number;
+  grossSales: number;
+  discounts: number;
+  refunds: number;
+  taxesExcluded: number;
+  netSales: number;
+  costOfGoodsSold: number;
+  grossProfit: number | null;
+  platformFees: number;
+  courierFees: number;
+  otherExpenses: number;
+  netProfit: number | null;
+  isComplete: boolean;
+};
+
 export type ProductionSummaryItem = {
   id: string;
   name: string;

@@ -2,6 +2,8 @@ export type ApiAction =
   | 'getErpBootstrap'
   | 'getDashboardSnapshot'
   | 'getMonthlyAccountingRecords'
+  | 'getMonthlyProfitAndLoss'
+  | 'getSalesOrderItemOptions'
   | 'getSystemStatus'
   | 'listRecords'
   | 'searchRecords'

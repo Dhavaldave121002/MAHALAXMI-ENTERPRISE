@@ -9,7 +9,7 @@ function snapshotFor(rolePolicy, role = 'SUPERVISOR') {
   const context = {
     DATA_SCHEMAS: {
       Products: [], Product_Listings: [], Production_Batches: [], Production_Entries: [], Inventory: [], Audit_Logs: [], File_Metadata: [],
-      D2C_Orders: [], Marketplace_Orders: [], B2B_Orders: [], Sales_Targets: [],
+      D2C_Orders: [], Marketplace_Orders: [], B2B_Orders: [], Sales_Order_Items: [], Sales_Targets: [],
     },
     PropertiesService: {
       getScriptProperties: () => ({
@@ -52,15 +52,15 @@ test('admin roles use dedicated inventory operations instead of generic inventor
   assert.equal(permissions.write.includes('Inventory_Transactions'), true);
 });
 
-test('e-commerce executives can manage only D2C and marketplace orders', () => {
+test('e-commerce executives can manage D2C, marketplace, and order item records', () => {
   const permissions = snapshotFor({}, 'ECOMMERCE_EXECUTIVE');
   for (const operation of ['read', 'create', 'update', 'write']) {
-    assert.deepEqual(Array.from(permissions[operation]).sort(), ['D2C_Orders', 'Marketplace_Orders']);
+    assert.deepEqual(Array.from(permissions[operation]).sort(), ['D2C_Orders', 'Marketplace_Orders', 'Sales_Order_Items']);
   }
   assert.deepEqual(Array.from(permissions.approve), []);
   assert.deepEqual(Array.from(permissions.upload), []);
   const hyphenatedRole = snapshotFor({}, 'E_COMMERCE_EXECUTIVE');
-  assert.deepEqual(Array.from(hyphenatedRole.write).sort(), ['D2C_Orders', 'Marketplace_Orders']);
+  assert.deepEqual(Array.from(hyphenatedRole.write).sort(), ['D2C_Orders', 'Marketplace_Orders', 'Sales_Order_Items']);
 });
 
 test('explicit e-commerce permissions cannot grant unrelated modules or sales targets', () => {
@@ -72,8 +72,8 @@ test('explicit e-commerce permissions cannot grant unrelated modules or sales ta
       upload: ['*'],
     },
   }, 'ECOMMERCE_EXECUTIVE');
-  assert.deepEqual(Array.from(permissions.read).sort(), ['D2C_Orders', 'Marketplace_Orders']);
-  assert.deepEqual(Array.from(permissions.write).sort(), ['D2C_Orders', 'Marketplace_Orders']);
+  assert.deepEqual(Array.from(permissions.read).sort(), ['D2C_Orders', 'Marketplace_Orders', 'Sales_Order_Items']);
+  assert.deepEqual(Array.from(permissions.write).sort(), ['D2C_Orders', 'Marketplace_Orders', 'Sales_Order_Items']);
   assert.deepEqual(Array.from(permissions.approve), []);
   assert.deepEqual(Array.from(permissions.upload), []);
 });

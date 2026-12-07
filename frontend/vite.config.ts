@@ -21,6 +21,8 @@ function localApiPlugin(env: Record<string, string>) {
     'getErpBootstrap',
     'getDashboardSnapshot',
     'getMonthlyAccountingRecords',
+    'getMonthlyProfitAndLoss',
+    'getSalesOrderItemOptions',
     'getSystemStatus',
     'listRecords',
     'searchRecords',

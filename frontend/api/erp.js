@@ -4,6 +4,8 @@ const ALLOWED_ACTIONS = new Set([
   'getErpBootstrap',
   'getDashboardSnapshot',
   'getMonthlyAccountingRecords',
+  'getMonthlyProfitAndLoss',
+  'getSalesOrderItemOptions',
   'getSystemStatus',
   'listRecords',
   'searchRecords',

@@ -141,7 +141,7 @@ function saveRecord(payload) {
     throw new Error(sheetName + ' is append-only.');
   }
   const allowedFields = Object.keys(headers);
-  const protectedFields = ['Created_At', 'Updated_At', 'Employee_ID'];
+  const protectedFields = ['Created_At', 'Updated_At', 'Employee_ID', 'Unit_Cost_Price'];
   Object.keys(record).forEach(function (field) {
     if (allowedFields.indexOf(field) === -1) throw new Error('Unknown field ' + field + ' for ' + sheetName + '.');
     if (protectedFields.indexOf(field) !== -1) throw new Error(field + ' is managed by the server.');
@@ -155,6 +155,20 @@ function saveRecord(payload) {
   if (sheetName === 'Products' && !record.ID && !String(cleanRecord.SKU || '').trim()) {
     cleanRecord.SKU = generateProductSku_(id);
   }
+  if (sheetName === 'Products') {
+    const currentCost = existingRow ? getCurrentRecordValue_(sheet, existingRow, headers.Cost_Price) : undefined;
+    const costPrice = Number(cleanRecord.Cost_Price !== undefined ? cleanRecord.Cost_Price : currentCost);
+    if (!isFinite(costPrice) || costPrice <= 0) throw new Error('Cost_Price must be greater than zero.');
+  }
+  if (sheetName === 'Expenses') {
+    const currentAmount = existingRow ? getCurrentRecordValue_(sheet, existingRow, headers.Amount) : undefined;
+    const amount = Number(cleanRecord.Amount !== undefined ? cleanRecord.Amount : currentAmount);
+    if (!isFinite(amount) || amount <= 0) throw new Error('Expense Amount must be greater than zero.');
+    const expenseDate = cleanRecord.Expense_Date !== undefined
+      ? cleanRecord.Expense_Date
+      : getCurrentRecordValue_(sheet, existingRow, headers.Expense_Date);
+    validateCalendarDate_(expenseDate, 'Expense_Date');
+  }
   REQUIRED_FIELDS[sheetName] && REQUIRED_FIELDS[sheetName].forEach(function (field) {
     const value = existingRow ? getCurrentRecordValue_(sheet, existingRow, headers[field]) : undefined;
     const nextValue = cleanRecord[field] !== undefined ? cleanRecord[field] : value;
@@ -162,6 +176,9 @@ function saveRecord(payload) {
       throw new Error(field + ' is required for ' + sheetName + '.');
     }
   });
+  if (sheetName === 'Sales_Order_Items') {
+    prepareSalesOrderItemRecord_(cleanRecord, existingRow, sheet, headers);
+  }
   if (ORDER_SHEETS.concat(['B2B_Orders']).indexOf(sheetName) !== -1) {
     const orderDate = cleanRecord.Order_Date !== undefined
       ? cleanRecord.Order_Date
@@ -244,6 +261,60 @@ function generateProductSku_(recordId) {
   return 'MLX-' + compactId.substring(0, 16);
 }
 
+function prepareSalesOrderItemRecord_(record, existingRow, sheet, headers) {
+  const previous = existingRow ? getRowObject_(sheet, existingRow, headers) : {};
+  function valueOf(field) {
+    return record[field] !== undefined ? record[field] : previous[field];
+  }
+
+  const orderModule = String(valueOf('Order_Module') || '');
+  const orderId = String(valueOf('Order_ID') || '');
+  const productId = String(valueOf('Product_ID') || '');
+  if (ORDER_SHEETS.indexOf(orderModule) === -1) {
+    throw new Error('Order_Module is not a supported sales order module.');
+  }
+  requireModuleAccess_(orderModule, 'read');
+  if (!findRowById_(getDataSheet_(orderModule), orderId)) {
+    throw new Error('Order_ID does not exist in ' + orderModule + '.');
+  }
+  if (existingRow && (
+    (record.Order_Module !== undefined && String(record.Order_Module) !== String(previous.Order_Module))
+    || (record.Order_ID !== undefined && String(record.Order_ID) !== String(previous.Order_ID))
+    || (record.Product_ID !== undefined && String(record.Product_ID) !== String(previous.Product_ID))
+  )) {
+    throw new Error('Order and product links cannot be changed after an order item is created.');
+  }
+
+  const productSheet = getDataSheet_('Products');
+  const productRow = findRowById_(productSheet, productId);
+  if (!productRow) throw new Error('Product_ID does not exist in Products.');
+  if (!existingRow) {
+    const productHeaders = getHeaderMap_(productSheet);
+    const unitCost = Number(getCurrentRecordValue_(productSheet, productRow, productHeaders.Cost_Price));
+    if (!isFinite(unitCost) || unitCost <= 0) {
+      throw new Error('Add a positive Cost_Price to the product before recording this order item.');
+    }
+    record.Unit_Cost_Price = unitCost;
+  } else {
+    record.Unit_Cost_Price = previous.Unit_Cost_Price;
+  }
+
+  const quantity = Number(valueOf('Quantity'));
+  const unitSalePrice = Number(valueOf('Unit_Sale_Price'));
+  if (!isFinite(quantity) || quantity <= 0) throw new Error('Quantity must be greater than zero.');
+  if (!isFinite(unitSalePrice) || unitSalePrice < 0) throw new Error('Unit_Sale_Price cannot be negative.');
+  const discount = Number(valueOf('Discount_Amount') || 0);
+  const refund = Number(valueOf('Refund_Amount') || 0);
+  const tax = Number(valueOf('Tax_Amount') || 0);
+  ['Discount_Amount', 'Tax_Amount', 'Platform_Fee', 'Courier_Fee', 'Refund_Amount'].forEach(function (field) {
+    const amount = Number(valueOf(field) || 0);
+    if (!isFinite(amount) || amount < 0) throw new Error(field + ' cannot be negative.');
+  });
+  if (discount + refund + tax > quantity * unitSalePrice) {
+    throw new Error('Discount_Amount, Refund_Amount, and Tax_Amount cannot exceed the order item sale amount.');
+  }
+}
+
 function validateSalesTargetRecord_(record) {
   const email = String(record.Target_Email || '').trim().toLowerCase();
   const month = String(record.Target_Month || '').trim();
@@ -269,15 +340,19 @@ function validateSalesTargetRecord_(record) {
 }
 
 function validateSalesOrderDate_(value) {
+  validateCalendarDate_(value, 'Order_Date');
+}
+
+function validateCalendarDate_(value, fieldName) {
   if (value instanceof Date && !isNaN(value.getTime())) return;
   const dateText = String(value || '').trim();
   const match = /^(\d{4})-(\d{2})-(\d{2})(?:T.*)?$/.exec(dateText);
-  if (!match) throw new Error('Order_Date must be a valid calendar date.');
+  if (!match) throw new Error(fieldName + ' must be a valid calendar date.');
   const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
   if (date.getUTCFullYear() !== Number(match[1])
     || date.getUTCMonth() !== Number(match[2]) - 1
     || date.getUTCDate() !== Number(match[3])) {
-    throw new Error('Order_Date must be a valid calendar date.');
+    throw new Error(fieldName + ' must be a valid calendar date.');
   }
 }
 

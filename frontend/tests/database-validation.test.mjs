@@ -77,9 +77,102 @@ test('new products get an ERP SKU automatically when no SKU is provided', () => 
   const { context, rows } = createProductSaveContext();
   const result = context.saveRecord({
     sheetName: 'Products',
-    record: { Product_Name: 'Sample product' },
+    record: { Product_Name: 'Sample product', Cost_Price: 100 },
   });
 
   assert.equal(result.record.SKU, 'MLX-12345678ABCDEFAB');
   assert.equal(rows[0][4], result.record.SKU);
+});
+
+test('sales order item cost is copied from the product and cannot be supplied by the client', () => {
+  const productHeaders = ['ID', 'SKU', 'Product_Name', 'Cost_Price'];
+  const orderHeaders = ['ID', 'Order_Number', 'Order_Date', 'Status'];
+  const itemHeaders = ['ID', 'Order_Module', 'Order_ID', 'Product_ID', 'Quantity', 'Unit_Sale_Price', 'Unit_Cost_Price', 'Discount_Amount', 'Tax_Amount', 'Platform_Fee', 'Courier_Fee', 'Refund_Amount'];
+  const rowsByName = {
+    Products: { headers: productHeaders, rows: [['product-id', 'MLX-1', 'Sample shirt', 40]] },
+    D2C_Orders: { headers: orderHeaders, rows: [['order-id', 'D2C-1', '2026-03-01', 'DELIVERED']] },
+    Sales_Order_Items: { headers: itemHeaders, rows: [] },
+  };
+  const headerMap = (sheet) => Object.fromEntries(sheet.headers.map((header, index) => [header, index + 1]));
+  const sheetFor = (name) => {
+    const data = rowsByName[name];
+    return {
+      name,
+      getLastRow: () => data.rows.length + 1,
+      getLastColumn: () => data.headers.length,
+      getRange: (row, column, rowCount, columnCount) => ({
+        getValues: () => data.rows.slice(row - 1, row - 1 + rowCount)
+          .map((values) => values.slice(column - 1, column - 1 + columnCount)),
+      }),
+    };
+  };
+  const context = {
+    getDataSheet_: sheetFor,
+    getHeaderMap_: (sheet) => headerMap(rowsByName[sheet.name]),
+    findRowById_: (sheet, id) => {
+      const data = Object.values(rowsByName).find((item) => item.rows.some((row) => String(row[0]) === String(id)));
+      return data ? data.rows.findIndex((row) => String(row[0]) === String(id)) + 2 : 0;
+    },
+    getCurrentRecordValue_: (sheet, row, column) => {
+      const data = rowsByName[sheet.name];
+      return data?.rows[row - 2]?.[column - 1];
+    },
+    getRowObject_: () => ({}),
+    requireModuleAccess_: () => {},
+  };
+  vm.createContext(context);
+  vm.runInContext(configSource, context, { filename: 'Config.gs' });
+  vm.runInContext(databaseSource, context, { filename: 'Database.gs' });
+  Object.assign(context, {
+    getDataSheet_: sheetFor,
+    getHeaderMap_: (sheet) => headerMap(rowsByName[sheet.name]),
+    findRowById_: (sheet, id) => {
+      const data = Object.values(rowsByName).find((item) => item.rows.some((row) => String(row[0]) === String(id)));
+      return data ? data.rows.findIndex((row) => String(row[0]) === String(id)) + 2 : 0;
+    },
+    getCurrentRecordValue_: (sheet, row, column) => {
+      const data = rowsByName[sheet.name];
+      return data?.rows[row - 2]?.[column - 1];
+    },
+    getRowObject_: () => ({}),
+    requireModuleAccess_: () => {},
+  });
+  const sheet = sheetFor('Sales_Order_Items');
+  const record = {
+    Order_Module: 'D2C_Orders',
+    Order_ID: 'order-id',
+    Product_ID: 'product-id',
+    Quantity: 2,
+    Unit_Sale_Price: 100,
+    Discount_Amount: 0,
+    Tax_Amount: 0,
+    Platform_Fee: 0,
+    Courier_Fee: 0,
+    Refund_Amount: 0,
+  };
+
+  context.prepareSalesOrderItemRecord_(record, 0, sheet, headerMap(rowsByName.Sales_Order_Items));
+  assert.equal(record.Unit_Cost_Price, 40);
+  assert.equal(record.Discount_Amount, 0);
+  assert.equal(record.Refund_Amount, 0);
+
+  const maliciousContext = {
+    normalizeModuleName_: (name) => name,
+    requireModuleAccess_: () => {},
+    getDataSheet_: () => sheet,
+    getHeaderMap_: () => headerMap(rowsByName.Sales_Order_Items),
+    findRowById_: () => 0,
+    Utilities: { getUuid: () => 'new-item-id' },
+  };
+  vm.createContext(maliciousContext);
+  vm.runInContext(databaseSource, maliciousContext, { filename: 'Database.gs' });
+  Object.assign(maliciousContext, {
+    getDataSheet_: () => sheet,
+    getHeaderMap_: () => headerMap(rowsByName.Sales_Order_Items),
+    findRowById_: () => 0,
+  });
+  assert.throws(() => maliciousContext.saveRecord({
+    sheetName: 'Sales_Order_Items',
+    record: { Unit_Cost_Price: 1 },
+  }), /Unit_Cost_Price is managed by the server/);
 });

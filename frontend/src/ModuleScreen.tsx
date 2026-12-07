@@ -28,10 +28,15 @@ const PAGE_SIZE = 25;
 const MACHINE_OPERATION_OPTIONS = ['Stitching'];
 type InventoryItemType = 'PRODUCT' | 'RAW_MATERIAL';
 type InventoryItemOption = { id: string; code: string; name: string };
+type SalesOrderItemOptions = {
+  orderModules: string[];
+  orders: Array<{ id: string; module: string; number: string; date: string; status: string }>;
+  products: Array<{ id: string; sku: string; name: string }>;
+};
 const SERVER_FIELDS = new Set([
   'ID', 'Created_At', 'Updated_At', 'Employee_ID', 'File_ID', 'Folder_ID', 'File_Metadata_ID',
   'Drive_URL', 'Preview_URL', 'Size_Bytes', 'MIME_Type', 'Media_Type', 'Folder_Name',
-  'Version_Number', 'Supersedes_Metadata_ID', 'Last_Transaction_ID',
+  'Version_Number', 'Supersedes_Metadata_ID', 'Last_Transaction_ID', 'Unit_Cost_Price',
 ]);
 
 type Props = {
@@ -137,6 +142,12 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
         ? { type: 'error', text: `${moduleName.replace(/_/g, ' ')} record saved, but an attachment failed to upload (${result.uploadFailure}). Edit the record to retry.` }
         : { type: 'success', text: `${moduleName.replace(/_/g, ' ')} record saved${result.uploaded ? `; ${result.uploaded} file(s) uploaded` : ''}.` });
       await invalidateModuleQueries(queryClient, moduleName);
+      if (['Sales_Order_Items', 'D2C_Orders', 'Marketplace_Orders', 'B2B_Orders', 'Expenses'].includes(moduleName)) {
+        await queryClient.invalidateQueries({ queryKey: ['monthly-profit-and-loss'] });
+      }
+      if (moduleName === 'Finance' || moduleName === 'Expenses') {
+        await queryClient.invalidateQueries({ queryKey: ['monthly-accounting'] });
+      }
     },
     onError: (error) => setNotice({ type: 'error', text: error instanceof Error ? error.message : 'Record could not be saved.' }),
   });
@@ -330,6 +341,8 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
       </section>
 
       {showEditor && <RecordEditor
+        accessToken={accessToken}
+        cacheScope={`${bootstrap.user}:${bootstrap.role}`}
         moduleName={moduleName}
         language={language}
         schema={schema}
@@ -429,7 +442,9 @@ function UserProvisionEditor({ accessToken, language, busy, onClose, onCreate }:
   </Modal>;
 }
 
-function RecordEditor({ moduleName, language, schema, required, record, allowUploads, busy, onClose, onSave }: {
+function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, required, record, allowUploads, busy, onClose, onSave }: {
+  accessToken: string;
+  cacheScope: string;
   moduleName: string;
   language: UiLanguage;
   schema: string[];
@@ -448,15 +463,26 @@ function RecordEditor({ moduleName, language, schema, required, record, allowUpl
         result[field] = value == null ? '' : String(value);
       }
     });
+    if (!record && moduleName === 'Sales_Order_Items') {
+      ['Discount_Amount', 'Tax_Amount', 'Platform_Fee', 'Courier_Fee', 'Refund_Amount']
+        .forEach((field) => { result[field] = '0'; });
+    }
     if (!record && schema.includes('Status') && !result.Status) result.Status = 'ACTIVE';
     if (!record && schema.includes('Idempotency_Key') && !result.Idempotency_Key) result.Idempotency_Key = newIdempotencyKey();
     return result;
   });
   const [files, setFiles] = useState<File[]>([]);
   const [purpose, setPurpose] = useState('product');
+  const salesOrderItemOptionsQuery = useQuery({
+    queryKey: ['sales-order-item-options', cacheScope, moduleName],
+    queryFn: ({ signal }) => callErp<SalesOrderItemOptions>(accessToken, 'getSalesOrderItemOptions', [], signal),
+    enabled: moduleName === 'Sales_Order_Items',
+    retry: false,
+  });
   const fields = schema.filter((field) => !SERVER_FIELDS.has(field)
     && !isLedgerStockField(moduleName, field)
-    && !(moduleName === 'Products' && field === 'SKU'));
+    && !(moduleName === 'Products' && field === 'SKU')
+    && !(moduleName === 'Sales_Order_Items' && field === 'Idempotency_Key'));
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -470,6 +496,7 @@ function RecordEditor({ moduleName, language, schema, required, record, allowUpl
         if (Number.isFinite(numeric)) clean[field] = numeric;
       } else clean[field] = value;
     });
+    if (moduleName === 'Sales_Order_Items' && !record) clean.Idempotency_Key = values.Idempotency_Key || newIdempotencyKey();
     if (record?.ID) clean.ID = record.ID;
     onSave(clean, files, purpose);
   }
@@ -481,11 +508,35 @@ function RecordEditor({ moduleName, language, schema, required, record, allowUpl
           {record?.SKU
             ? `${translate(language, 'ERP product code')}: ${record.SKU}. ${translate(language, 'Platform SKUs are managed separately in Product Listings.')}`
             : translate(language, 'ERP product code is generated automatically when you save. Platform SKUs are managed separately in Product Listings.')}
+          {' '}{translate(language, 'Enter the product cost; it is saved with each order item for profit reporting.')}
         </span></div>}
+        {moduleName === 'Sales_Order_Items' && <div className="field full">
+          <span className="helper-text">{translate(language, 'Enter a tax-inclusive unit price. Enter GST, discount, refund and fee amounts as line totals; change the zero defaults when applicable. Refunds exclude GST. Add one row per product; split order-level fees across rows. Product cost is saved automatically.')}</span>
+          {salesOrderItemOptionsQuery.isError && <span className="dialog-error">{salesOrderItemOptionsQuery.error instanceof Error ? translate(language, salesOrderItemOptionsQuery.error.message) : translate(language, 'Order and product options could not be loaded.')}</span>}
+          {salesOrderItemOptionsQuery.isSuccess && (!salesOrderItemOptionsQuery.data.orders.length || !salesOrderItemOptionsQuery.data.products.length) && <span className="helper-text">{translate(language, 'Add an order and a product with a positive cost price before recording order items.')}</span>}
+        </div>}
         {fields.map((field) => <div className={`field ${isLongField(field) ? 'full' : ''}`} key={field}>
           <label className={required.includes(field) ? 'required' : ''} htmlFor={`field-${field}`}>
             {moduleName === 'Machines' && field === 'Machine_Name'
               ? translate(language, 'Machine Name (Work Performed)')
+              : moduleName === 'Sales_Order_Items' && field === 'Order_Module'
+              ? translate(language, 'Order source')
+              : moduleName === 'Sales_Order_Items' && field === 'Order_ID'
+              ? translate(language, 'Order')
+              : moduleName === 'Sales_Order_Items' && field === 'Product_ID'
+              ? translate(language, 'Product')
+              : moduleName === 'Sales_Order_Items' && field === 'Unit_Sale_Price'
+              ? translate(language, 'Tax-inclusive item price')
+              : moduleName === 'Sales_Order_Items' && field === 'Discount_Amount'
+              ? translate(language, 'Line discount total')
+              : moduleName === 'Sales_Order_Items' && field === 'Tax_Amount'
+              ? translate(language, 'Line GST total')
+              : moduleName === 'Sales_Order_Items' && field === 'Platform_Fee'
+              ? translate(language, 'Line platform fee share')
+              : moduleName === 'Sales_Order_Items' && field === 'Courier_Fee'
+              ? translate(language, 'Line courier fee share')
+              : moduleName === 'Sales_Order_Items' && field === 'Refund_Amount'
+              ? translate(language, 'Line refund excluding GST')
               : moduleName === 'Sales_Targets' && field === 'Target_Email'
               ? translate(language, 'Sales / E-commerce User Email')
                 : moduleName === 'Sales_Targets' && field === 'Target_Order_Count'
@@ -500,6 +551,21 @@ function RecordEditor({ moduleName, language, schema, required, record, allowUpl
             <select id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)}>
               <option value="">{translate(language, 'Select machine work')}</option>
               {MACHINE_OPERATION_OPTIONS.map((operation) => <option key={operation} value={operation}>{operation}</option>)}
+            </select>
+          ) : moduleName === 'Sales_Order_Items' && field === 'Order_Module' ? (
+            <select id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, Order_Module: event.target.value, Order_ID: '' }))} required disabled={Boolean(record) || salesOrderItemOptionsQuery.isPending || salesOrderItemOptionsQuery.isError}>
+              <option value="">{translate(language, 'Select order source')}</option>
+              {salesOrderItemOptionsQuery.data?.orderModules.map((module) => <option key={module} value={module}>{translate(language, module.replace(/_/g, ' '))}</option>)}
+            </select>
+          ) : moduleName === 'Sales_Order_Items' && field === 'Order_ID' ? (
+            <select id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required disabled={Boolean(record) || salesOrderItemOptionsQuery.isPending || salesOrderItemOptionsQuery.isError || !values.Order_Module}>
+              <option value="">{translate(language, 'Select order')}</option>
+              {salesOrderItemOptionsQuery.data?.orders.filter((order) => order.module === values.Order_Module).map((order) => <option key={order.id} value={order.id}>{order.number}{order.date ? ` · ${order.date}` : ''}{order.status ? ` · ${order.status}` : ''}</option>)}
+            </select>
+          ) : moduleName === 'Sales_Order_Items' && field === 'Product_ID' ? (
+            <select id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required disabled={Boolean(record) || salesOrderItemOptionsQuery.isPending || salesOrderItemOptionsQuery.isError}>
+              <option value="">{translate(language, 'Select product')}</option>
+              {salesOrderItemOptionsQuery.data?.products.map((product) => <option key={product.id} value={product.id}>{product.sku ? `${product.sku} · ` : ''}{product.name || product.id}</option>)}
             </select>
           ) : isLongField(field) ? (
             <textarea id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)} maxLength={50000} />

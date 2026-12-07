@@ -525,6 +525,203 @@ function readLookupRows_(spreadsheet, sheetName, fields) {
   return lookup;
 }
 
+function getSalesOrderItemOptions() {
+  const identity = requireModuleAccess_('Sales_Order_Items', 'create');
+  const profile = getRoleProfile_(identity.email);
+  const permissions = getPermissionSnapshot_(profile);
+  const spreadsheet = getSpreadsheet_();
+  const orderModules = ORDER_SHEETS.filter(function (moduleName) {
+    return permissions.read.indexOf(moduleName) !== -1;
+  });
+  orderModules.concat(['Products']).forEach(function (moduleName) {
+    const sheet = spreadsheet.getSheetByName(moduleName);
+    if (!sheet) throw new Error('Database tab ' + moduleName + ' is missing. Run setupDatabaseSheets().');
+  });
+  const orders = [];
+  orderModules.forEach(function (moduleName) {
+    requireAccountingHeaders_(spreadsheet.getSheetByName(moduleName), moduleName, ['ID', 'Order_Number', 'Order_Date', 'Status']);
+    const records = readLookupRows_(spreadsheet, moduleName, ['Order_Number', 'Order_Date', 'Status']);
+    Object.keys(records).forEach(function (id) {
+      orders.push({
+        id: id,
+        module: moduleName,
+        number: String(records[id].Order_Number || id),
+        date: getAccountingDateKey_(records[id].Order_Date),
+        status: String(records[id].Status || ''),
+      });
+    });
+  });
+  requireAccountingHeaders_(spreadsheet.getSheetByName('Products'), 'Products', ['ID', 'SKU', 'Product_Name', 'Cost_Price']);
+  const products = readLookupRows_(spreadsheet, 'Products', ['SKU', 'Product_Name', 'Cost_Price']);
+  return {
+    orderModules: orderModules,
+    orders: orders,
+    products: Object.keys(products).filter(function (id) {
+      const cost = Number(products[id].Cost_Price);
+      return isFinite(cost) && cost > 0;
+    }).map(function (id) {
+      return {
+        id: id,
+        sku: String(products[id].SKU || ''),
+        name: String(products[id].Product_Name || ''),
+      };
+    }),
+  };
+}
+
+function getMonthlyProfitAndLoss(month) {
+  const monthKey = String(month || '');
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthKey)) {
+    throw new Error('Select a valid accounting month in YYYY-MM format.');
+  }
+  const profile = getRoleProfile_(getIdentity_());
+  if (profile.role !== 'ADMIN') throw new Error('Profit and loss reports are available to administrators only.');
+
+  const spreadsheet = getSpreadsheet_();
+  const orders = {};
+  const recognizedStatuses = ['DELIVERED', 'COMPLETED', 'FULFILLED'];
+  ORDER_SHEETS.concat(['Sales_Order_Items', 'Expenses']).forEach(function (moduleName) {
+    if (!spreadsheet.getSheetByName(moduleName)) {
+      throw new Error('Database tab ' + moduleName + ' is missing. Run setupDatabaseSheets().');
+    }
+  });
+  ORDER_SHEETS.forEach(function (moduleName) {
+    const sheet = spreadsheet.getSheetByName(moduleName);
+    const headers = requireAccountingHeaders_(sheet, moduleName, ['ID', 'Order_Date', 'Status']);
+    if (sheet.getLastRow() < 2) return;
+    const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+    rows.forEach(function (row) {
+      const date = getAccountingDateKey_(row[headers.Order_Date - 1]);
+      const status = String(row[headers.Status - 1] || '').trim().toUpperCase();
+      const id = String(row[headers.ID - 1] || '');
+      if (!id || date.substring(0, 7) !== monthKey || recognizedStatuses.indexOf(status) === -1) return;
+      orders[moduleName + ':' + id] = { module: moduleName, id: id, lineCount: 0 };
+    });
+  });
+
+  let grossSales = 0;
+  let discounts = 0;
+  let refunds = 0;
+  let taxes = 0;
+  let costOfGoodsSold = 0;
+  let platformFees = 0;
+  let courierFees = 0;
+  let unitemizedOrders = 0;
+  let linesMissingCost = 0;
+  let itemizedOrders = 0;
+  let invalidLines = 0;
+  const lineSheet = spreadsheet.getSheetByName('Sales_Order_Items');
+  const lineHeaders = requireAccountingHeaders_(lineSheet, 'Sales_Order_Items', ['Order_Module', 'Order_ID', 'Quantity', 'Unit_Sale_Price', 'Unit_Cost_Price', 'Discount_Amount', 'Tax_Amount', 'Platform_Fee', 'Courier_Fee', 'Refund_Amount']);
+  if (lineSheet.getLastRow() > 1) {
+    const headers = lineHeaders;
+    const rows = lineSheet.getRange(2, 1, lineSheet.getLastRow() - 1, lineSheet.getLastColumn()).getValues();
+    rows.forEach(function (row) {
+      const key = String(row[headers.Order_Module - 1] || '') + ':' + String(row[headers.Order_ID - 1] || '');
+      const order = orders[key];
+      if (!order) return;
+      const quantity = Number(row[headers.Quantity - 1]);
+      const unitPrice = Number(row[headers.Unit_Sale_Price - 1]);
+      order.lineCount += 1;
+      const amounts = ['Discount_Amount', 'Refund_Amount', 'Tax_Amount', 'Platform_Fee', 'Courier_Fee'].map(function (field) {
+        const value = row[headers[field] - 1];
+        return value === '' || value === null || value === undefined ? NaN : Number(value);
+      });
+      if (!isFinite(quantity) || quantity <= 0 || !isFinite(unitPrice) || unitPrice < 0
+        || amounts.some(function (amount) { return !isFinite(amount) || amount < 0; })
+        || amounts[0] + amounts[1] + amounts[2] > quantity * unitPrice) {
+        invalidLines += 1;
+        return;
+      }
+      grossSales += quantity * unitPrice;
+      discounts += amounts[0];
+      refunds += amounts[1];
+      taxes += amounts[2];
+      platformFees += amounts[3];
+      courierFees += amounts[4];
+      const unitCost = Number(row[headers.Unit_Cost_Price - 1]);
+      if (!isFinite(unitCost) || unitCost <= 0) linesMissingCost += 1;
+      else costOfGoodsSold += quantity * unitCost;
+    });
+  }
+  Object.keys(orders).forEach(function (key) {
+    if (orders[key].lineCount) itemizedOrders += 1;
+    else unitemizedOrders += 1;
+  });
+
+  let otherExpenses = 0;
+  let invalidExpenses = 0;
+  const expenseSheet = spreadsheet.getSheetByName('Expenses');
+  const expenseHeaders = requireAccountingHeaders_(expenseSheet, 'Expenses', ['Expense_Date', 'Amount']);
+  if (expenseSheet && expenseSheet.getLastRow() > 1) {
+    const headers = expenseHeaders;
+    const rows = expenseSheet.getRange(2, 1, expenseSheet.getLastRow() - 1, expenseSheet.getLastColumn()).getValues();
+    rows.forEach(function (row) {
+      const expenseDate = getAccountingDateKey_(row[headers.Expense_Date - 1]);
+      if (!isValidAccountingDateKey_(expenseDate)) {
+        invalidExpenses += 1;
+        return;
+      }
+      if (expenseDate.substring(0, 7) !== monthKey) return;
+      const amount = Number(row[headers.Amount - 1]);
+      if (!isFinite(amount) || amount <= 0) invalidExpenses += 1;
+      else otherExpenses += amount;
+    });
+  }
+
+  const netSales = grossSales - discounts - refunds - taxes;
+  const isComplete = unitemizedOrders === 0 && linesMissingCost === 0 && invalidLines === 0 && invalidExpenses === 0;
+  const grossProfit = isComplete ? netSales - costOfGoodsSold : null;
+  const netProfit = isComplete
+    ? grossProfit - platformFees - courierFees - otherExpenses
+    : null;
+  return {
+    month: monthKey,
+    recognizedOrders: Object.keys(orders).length,
+    itemizedOrders: itemizedOrders,
+    unitemizedOrders: unitemizedOrders,
+    linesMissingCost: linesMissingCost,
+    invalidLines: invalidLines,
+    invalidExpenses: invalidExpenses,
+    grossSales: grossSales,
+    discounts: discounts,
+    refunds: refunds,
+    taxesExcluded: taxes,
+    netSales: netSales,
+    costOfGoodsSold: costOfGoodsSold,
+    grossProfit: grossProfit,
+    platformFees: platformFees,
+    courierFees: courierFees,
+    otherExpenses: otherExpenses,
+    netProfit: netProfit,
+    isComplete: isComplete,
+  };
+}
+
+function getAccountingDateKey_(value) {
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return Utilities.formatDate(value, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  }
+  return String(value || '').substring(0, 10);
+}
+
+function requireAccountingHeaders_(sheet, moduleName, fields) {
+  if (!sheet) throw new Error('Database tab ' + moduleName + ' is missing. Run setupDatabaseSheets().');
+  const headers = getHeaderMap_(sheet);
+  fields.forEach(function (field) {
+    if (!headers[field]) throw new Error('Database tab ' + moduleName + ' is missing the ' + field + ' column. Run setupDatabaseSheets().');
+  });
+  return headers;
+}
+
+function isValidAccountingDateKey_(dateKey) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  if (!match) return false;
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  return date.getUTCFullYear() === Number(match[1])
+    && date.getUTCMonth() === Number(match[2]) - 1
+    && date.getUTCDate() === Number(match[3]);
+}
+
 function getInventoryItemOptions(itemType) {
   const type = String(itemType || '');
   const sheetName = type === 'PRODUCT' ? 'Products'

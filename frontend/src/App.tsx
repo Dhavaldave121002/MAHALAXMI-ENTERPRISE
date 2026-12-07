@@ -39,7 +39,7 @@ import { DELIVERY_PARTNERS } from './deliveryPartners';
 import HelpGuide from './HelpGuide';
 import LanguagePicker from './LanguagePicker';
 import { guideSteps, savedLanguage, translate, type UiLanguage } from './i18n';
-import type { Bootstrap, ConnectionItem, DashboardSnapshot, MonthlyAccountingPage, ProductionSummary, ProductCard as ProductRecord } from './types';
+import type { Bootstrap, ConnectionItem, DashboardSnapshot, MonthlyAccountingPage, MonthlyProfitAndLoss, ProductionSummary, ProductCard as ProductRecord } from './types';
 
 const ModuleScreen = lazy(() => import('./ModuleScreen'));
 const ProductLabelsPanel = lazy(() => import('./ProductLabelsPanel'));
@@ -95,7 +95,7 @@ const DEPARTMENTS = [
     description: 'Marketplace channels, orders and listings',
     icon: ShoppingBag,
     color: 'blue',
-    modules: ['D2C_Orders', 'Marketplace_Orders', 'Product_Listings', 'Dispatch', 'Returns', 'Settlements'],
+    modules: ['D2C_Orders', 'Marketplace_Orders', 'Sales_Order_Items', 'Product_Listings', 'Dispatch', 'Returns', 'Settlements'],
     metrics: ['D2C_Orders', 'Marketplace_Orders'],
   },
   {
@@ -509,6 +509,17 @@ function Overview({ bootstrap, snapshot, accessToken, language, departments, onO
     enabled: hasAccountingAccess && Boolean(accountingMonth),
     retry: false,
   });
+  const profitAndLossQuery = useQuery({
+    queryKey: ['monthly-profit-and-loss', accountingMonth],
+    queryFn: ({ signal }) => callErp<MonthlyProfitAndLoss>(
+      accessToken,
+      'getMonthlyProfitAndLoss',
+      [accountingMonth],
+      signal,
+    ),
+    enabled: bootstrap.role === 'ADMIN' && Boolean(accountingMonth),
+    retry: false,
+  });
   const kpis = snapshot?.kpis;
   const stats = [
     { module: 'Marketplace_Orders', title: 'Total orders', value: formatNumber(kpis?.totalOrders), note: 'D2C · Marketplace · B2B', icon: ShoppingBag, color: 'blue' },
@@ -550,7 +561,7 @@ function Overview({ bootstrap, snapshot, accessToken, language, departments, onO
         <div><p className="eyebrow">{translate(language, 'CONNECTED OPERATIONS')}</p><h1>{translate(language, 'Business overview')}</h1><p>{translate(language, 'Live numbers are read from your authorized ERP records—not demo data.')}</p></div>
         <div className="hero-date">
           <span>{translate(language, 'Today')}</span><b>{snapshot?.today || '—'}</b>
-          {hasAccountingAccess && <>
+          {bootstrap.role === 'ADMIN' && <>
             <label htmlFor="accounting-month">{translate(language, 'Accounting month')}</label>
             <input id="accounting-month" type="month" required value={accountingMonth} onChange={(event) => {
               setAccountingMonth(event.target.value);
@@ -617,6 +628,26 @@ function Overview({ bootstrap, snapshot, accessToken, language, departments, onO
                   </div>
                 </footer>
               </>}
+      </section>}
+
+      {bootstrap.role === 'ADMIN' && <section className="accounting-panel">
+        <SectionHeading icon={ChartNoAxesCombined} title={`${translate(language, 'Monthly profit & loss')} · ${accountingMonth}`} description={translate(language, 'Delivered orders only. Enter items and fees manually until marketplace APIs are connected. Excludes GST and settlements; subtracts product cost, marketplace/courier fees and recorded expenses.')} />
+        {profitAndLossQuery.isPending ? <div className="table-state">{translate(language, 'Loading profit and loss…')}</div>
+          : profitAndLossQuery.isError ? <div className="table-error"><b>{translate(language, 'Profit and loss could not be loaded.')}</b><span>{profitAndLossQuery.error instanceof Error ? profitAndLossQuery.error.message : translate(language, 'Try again.')}</span><button className="button secondary" onClick={() => profitAndLossQuery.refetch()}>{translate(language, 'Retry')}</button></div>
+            : profitAndLossQuery.data && <>
+              <div className="stats-grid accounting-stats">
+                <StatCard title={translate(language, 'Net sales')} value={`₹${formatNumber(profitAndLossQuery.data.netSales)}`} note={`${formatNumber(profitAndLossQuery.data.recognizedOrders)} ${translate(language, 'delivered orders')} · ${translate(language, 'after discounts, refunds and GST')}`} icon={ShoppingBag} color="blue" />
+                <StatCard title={translate(language, 'Product cost')} value={`₹${formatNumber(profitAndLossQuery.data.costOfGoodsSold)}`} note={translate(language, 'Saved cost snapshot at order entry')} icon={PackageSearch} color="orange" />
+                <StatCard title={translate(language, 'Platform & courier fees')} value={`₹${formatNumber(profitAndLossQuery.data.platformFees + profitAndLossQuery.data.courierFees)}`} note={`${translate(language, 'Platform')}: ₹${formatNumber(profitAndLossQuery.data.platformFees)} · ${translate(language, 'Courier')}: ₹${formatNumber(profitAndLossQuery.data.courierFees)}`} icon={Truck} color="violet" />
+                <StatCard title={translate(language, 'Recorded expenses')} value={`₹${formatNumber(profitAndLossQuery.data.otherExpenses)}`} note={translate(language, 'From Expenses for the selected month')} icon={Wallet} color="red" />
+                <StatCard title={translate(language, 'Net profit')} value={profitAndLossQuery.data.isComplete ? `₹${formatNumber(profitAndLossQuery.data.netProfit || 0)}` : translate(language, 'Incomplete')} note={translate(language, 'Net sales − product cost − fees − expenses')} icon={ChartNoAxesCombined} color={profitAndLossQuery.data.isComplete ? 'green' : 'red'} />
+              </div>
+              {!profitAndLossQuery.data.isComplete && <div className="workflow-banner">
+                <CircleAlert size={16} />
+                <span>{translate(language, 'Profit is hidden when order item or expense data is incomplete or invalid.')} {profitAndLossQuery.data.unitemizedOrders > 0 && `${profitAndLossQuery.data.unitemizedOrders} ${translate(language, 'delivered orders need item details')}.`} {profitAndLossQuery.data.linesMissingCost > 0 && `${profitAndLossQuery.data.linesMissingCost} ${translate(language, 'order items need cost data')}.`} {profitAndLossQuery.data.invalidLines > 0 && `${profitAndLossQuery.data.invalidLines} ${translate(language, 'order item rows have invalid amounts')}.`} {profitAndLossQuery.data.invalidExpenses > 0 && `${profitAndLossQuery.data.invalidExpenses} ${translate(language, 'expense rows have invalid amounts')}.`}</span>
+                {bootstrap.modules.includes('Sales_Order_Items') && <button className="button secondary compact" onClick={() => onOpenModule('Sales_Order_Items')}>{translate(language, 'Add order items')}</button>}
+              </div>}
+            </>}
       </section>}
 
       {snapshot?.production && bootstrap.role === 'SUPERVISOR' && (

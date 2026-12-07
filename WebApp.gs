@@ -55,6 +55,8 @@ function doPost(event) {
     getErpBootstrap: function () { return getErpBootstrap(); },
     getDashboardSnapshot: function () { return getDashboardSnapshot(); },
     getMonthlyAccountingRecords: function (args) { return getMonthlyAccountingRecords(args[0], args[1], args[2]); },
+    getMonthlyProfitAndLoss: function (args) { return getMonthlyProfitAndLoss(args[0]); },
+    getSalesOrderItemOptions: function () { return getSalesOrderItemOptions(); },
     getSystemStatus: function () { return getSystemStatus(); },
     listRecords: function (args) { return listRecords(args[0], args[1]); },
     searchRecords: function (args) { return searchRecords(args[0], args[1], args[2]); },
