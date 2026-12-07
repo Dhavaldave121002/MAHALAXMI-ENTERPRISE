@@ -36,6 +36,9 @@ import {
 import { callErp } from './api';
 import { getAuthBootstrap, refreshErpSession, signInWithEmail, signOutFromErp } from './auth';
 import { DELIVERY_PARTNERS } from './deliveryPartners';
+import HelpGuide from './HelpGuide';
+import LanguagePicker from './LanguagePicker';
+import { guideSteps, savedLanguage, translate, type UiLanguage } from './i18n';
 import type { Bootstrap, ConnectionItem, DashboardSnapshot, MonthlyAccountingPage, ProductionSummary, ProductCard as ProductRecord } from './types';
 
 const ModuleScreen = lazy(() => import('./ModuleScreen'));
@@ -190,6 +193,7 @@ function isSalesDashboardRole(role: string): boolean {
 }
 
 export default function App() {
+  const [language, setLanguage] = useState<UiLanguage>(savedLanguage);
   const [accessToken, setAccessToken] = useState('');
   const [authReady, setAuthReady] = useState(false);
   const [authConfigured, setAuthConfigured] = useState(true);
@@ -199,6 +203,10 @@ export default function App() {
   const [moduleName, setModuleName] = useState('');
   const [moduleSearch, setModuleSearch] = useState('');
   const queryClient = useQueryClient();
+
+  useEffect(() => {
+    window.localStorage.setItem('mahalaxmi-erp-language', language);
+  }, [language]);
 
   useEffect(() => {
     let active = true;
@@ -322,6 +330,8 @@ export default function App() {
         onSignIn={onSignIn}
         configurationMissing={!authConfigured}
         serviceError={authError}
+        language={language}
+        onLanguageChange={setLanguage}
       />
     );
   }
@@ -333,30 +343,31 @@ export default function App() {
           <span className="brand-mark"><img src="/mahalaxmi-logo.jpeg" alt="" /></span>
           <span className="brand-copy"><b>MAHALAXMI</b><small>ENTERPRISE · ERP</small></span>
         </button>
-        <div className="top-title"><b>COMPLETE ERP SYSTEM</b><span>From raw material to customer delivery</span></div>
+        <div className="top-title"><b>MAHALAXMI ERP</b><span>From raw material to customer delivery</span></div>
         <div className="top-actions">
-          <span className={`connection-pill ${pill.className}`}><i />{pill.label}</span>
-          <div className="user-chip"><span className="user-avatar">{(bootstrap?.user || 'ME').slice(0, 2).toUpperCase()}</span><span><b>{bootstrap?.user || 'Signed in'}</b><small>{bootstrap?.role?.replace(/_/g, ' ') || 'Verifying role…'}</small></span></div>
-          <button className="icon-button" onClick={() => refreshMutation.mutate()} title="Refresh data" aria-label="Refresh data" disabled={refreshMutation.isPending}><RefreshCw size={17} className={refreshMutation.isPending ? 'spin-icon' : ''} /></button>
-          <button className="icon-button signout-button" onClick={signOut} title="Sign out" aria-label="Sign out"><LogOut size={16} /></button>
+          <span className={`connection-pill ${pill.className}`}><i />{translate(language, pill.label)}</span>
+          <LanguagePicker language={language} onChange={setLanguage} />
+          <div className="user-chip"><span className="user-avatar">{(bootstrap?.user || 'ME').slice(0, 2).toUpperCase()}</span><span><b>{bootstrap?.user || translate(language, 'Signed in')}</b><small>{translate(language, bootstrap?.role?.replace(/_/g, ' ') || 'Verifying role…')}</small></span></div>
+          <button className="icon-button" onClick={() => refreshMutation.mutate()} title={translate(language, 'Refresh data')} aria-label={translate(language, 'Refresh data')} disabled={refreshMutation.isPending}><RefreshCw size={17} className={refreshMutation.isPending ? 'spin-icon' : ''} /></button>
+          <button className="icon-button signout-button" onClick={signOut} title={translate(language, 'Sign out')} aria-label={translate(language, 'Sign out')}><LogOut size={16} /></button>
         </div>
       </header>
 
       <main className="page-shell">
-        {bootstrapQuery.isPending && <LoadingState message="Verifying your role and loading ERP access…" />}
+        {bootstrapQuery.isPending && <LoadingState message={translate(language, 'Verifying your role and loading ERP access…')} />}
         {bootstrapQuery.isError && <ErrorState message={bootError || 'ERP access could not be verified.'} onRetry={() => bootstrapQuery.refetch()} />}
         {bootstrap && isPendingConfig && (
           <div className="setup-notice">
             <CircleAlert size={18} />
-            <span><b>Backend setup is not complete.</b> Live business data will appear only after Apps Script, Sheets and Drive are configured and tested.</span>
+            <span><b>{translate(language, 'Backend setup is not complete.')}</b> {translate(language, 'Live business data will appear only after Apps Script, Sheets and Drive are configured and tested.')}</span>
           </div>
         )}
         {bootstrap && (
           <>
             <nav className="breadcrumbs" aria-label="Breadcrumb">
-              <button onClick={() => setPage('overview')}>Overview</button>
+              <button onClick={() => setPage('overview')}>{translate(language, 'Overview')}</button>
               {page !== 'overview' && <><ArrowRight size={13} /><button onClick={() => setPage('department')}>{page === 'module' ? department || 'Dashboard' : department}</button></>}
-              {page === 'module' && <><ArrowRight size={13} /><span>{moduleName.replace(/_/g, ' ')}</span></>}
+              {page === 'module' && <><ArrowRight size={13} /><span>{translate(language, moduleName.replace(/_/g, ' '))}</span></>}
             </nav>
 
             {page === 'overview' && (
@@ -365,11 +376,12 @@ export default function App() {
                 : snapshotQuery.isError && bootstrap.connection.spreadsheet?.status === 'CONNECTED'
                   ? <ErrorState message={snapshotQuery.error instanceof Error ? snapshotQuery.error.message : 'Dashboard data could not be loaded.'} onRetry={() => snapshotQuery.refetch()} />
                   : <>
-                      {snapshotQuery.isError && <div className="setup-notice"><CircleAlert size={18} /><span><b>Live metrics are unavailable.</b> {snapshotQuery.error instanceof Error ? snapshotQuery.error.message : 'Finish the Apps Script and Sheets setup to load business data.'}</span></div>}
+                      {snapshotQuery.isError && <div className="setup-notice"><CircleAlert size={18} /><span><b>{translate(language, 'Live metrics are unavailable.')}</b> {snapshotQuery.error instanceof Error ? snapshotQuery.error.message : translate(language, 'Finish the Apps Script and Sheets setup to load business data.')}</span></div>}
                       <Overview
                         bootstrap={bootstrap}
                         snapshot={snapshot}
                         accessToken={accessToken}
+                        language={language}
                         departments={accessibleDepartments}
                         onOpenDepartment={(name) => { setDepartment(name); setPage('department'); }}
                         onOpenModule={showModule}
@@ -383,6 +395,7 @@ export default function App() {
                 department={accessibleDepartments.find((item) => item.name === department)}
                 bootstrap={bootstrap}
                 snapshot={snapshot}
+                language={language}
                 onOpenModule={showModule}
               />
             )}
@@ -394,6 +407,7 @@ export default function App() {
                   initialSearch={moduleSearch}
                   accessToken={accessToken}
                   bootstrap={bootstrap}
+                  language={language}
                   onBack={() => setPage('department')}
                 />
               </Suspense>
@@ -402,18 +416,20 @@ export default function App() {
         )}
 
         {bootstrap && snapshotQuery.isError && page !== 'overview' && (
-          <div className="inline-error">Dashboard summary is unavailable; module records remain independently accessible.</div>
+          <div className="inline-error">{translate(language, 'Dashboard summary is unavailable; module records remain independently accessible.')}</div>
         )}
       </main>
-      <footer className="app-footer"><span>MAHALAXMI ENTERPRISE</span><span>Private · Role controlled · Data backed</span></footer>
+      <footer className="app-footer"><span>MAHALAXMI ENTERPRISE</span><span>{translate(language, 'Private · Role controlled · Data backed')}</span></footer>
     </div>
   );
 }
 
-function SignInScreen({ onSignIn, configurationMissing, serviceError }: {
+function SignInScreen({ onSignIn, configurationMissing, serviceError, language, onLanguageChange }: {
   onSignIn: (email: string, password: string) => Promise<void>;
   configurationMissing: boolean;
   serviceError: string;
+  language: UiLanguage;
+  onLanguageChange: (language: UiLanguage) => void;
 }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -439,35 +455,37 @@ function SignInScreen({ onSignIn, configurationMissing, serviceError }: {
   return (
     <main className="auth-page">
       <section className="auth-card">
+        <div className="auth-language"><LanguagePicker language={language} onChange={onLanguageChange} /></div>
         <div className="auth-emblem"><img src="/mahalaxmi-logo.jpeg" alt="Mahalaxmi Enterprise logo" /></div>
-        <p className="eyebrow">MAHALAXMI ENTERPRISE</p>
-        <h1>One business.<br />One connected ERP.</h1>
-        <p className="auth-description">Sign in with your company email and password. Your Admin, Supervisor or Staff dashboard is selected from your ERP role.</p>
+        <p className="eyebrow">{translate(language, 'MAHALAXMI ENTERPRISE')}</p>
+        <h1>{translate(language, 'One business. One connected ERP.')}</h1>
+        <p className="auth-description">{translate(language, 'Sign in with your company email and password. Your Admin, Supervisor or Staff dashboard is selected from your ERP role.')}</p>
         {configurationMissing ? (
-          <div className="auth-warning"><CircleAlert size={18} /><span>Company login is not configured. Set up the Apps Script database and server-only Vercel connection as described in the deployment guide.</span></div>
+          <div className="auth-warning"><CircleAlert size={18} /><span>{translate(language, 'Company login is not configured. Ask your ERP administrator for help.')}</span></div>
         ) : (
           <form className="login-form" onSubmit={submit}>
-            <label className="login-field"><span>Company email</span><input type="email" name="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@company.com" required maxLength={254} disabled={busy} /></label>
-            <label className="login-field"><span>Password</span><span className="password-input"><input type={showPassword ? 'text' : 'password'} name="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={12} maxLength={256} disabled={busy} /><button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button></span></label>
-            {loginError && <p className="login-error" role="alert">{loginError}</p>}
-            {statusMessage && <p className="login-success" role="status">{statusMessage}</p>}
+            <label className="login-field"><span>{translate(language, 'Company email')}</span><input type="email" name="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@company.com" required maxLength={254} disabled={busy} /></label>
+            <label className="login-field"><span>{translate(language, 'Password')}</span><span className="password-input"><input type={showPassword ? 'text' : 'password'} name="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={12} maxLength={256} disabled={busy} /><button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={translate(language, showPassword ? 'Hide password' : 'Show password')}>{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button></span></label>
+            {loginError && <p className="login-error" role="alert">{translate(language, loginError)}</p>}
+            {statusMessage && <p className="login-success" role="status">{translate(language, statusMessage)}</p>}
             <button type="submit" className="button primary login-submit" disabled={busy || configurationMissing}>
-              {busy ? 'Please wait…' : 'Sign in securely'}
+              {busy ? translate(language, 'Please wait…') : translate(language, 'Sign in securely')}
             </button>
-            <button type="button" className="login-link" onClick={() => { setLoginError(''); setStatusMessage('Contact your ERP administrator to reset your password.'); }}>Forgot password?</button>
+            <button type="button" className="login-link" onClick={() => { setLoginError(''); setStatusMessage('Contact your ERP administrator to reset your password.'); }}>{translate(language, 'Forgot password?')}</button>
           </form>
         )}
-        <div className="auth-foot"><LockKeyhole size={14} /> Passwords are hashed by Apps Script and never stored in plaintext.</div>
-        <div className="auth-admin-note">Accounts are created by an ERP administrator. Public registration is disabled.</div>
+        <div className="auth-foot"><LockKeyhole size={14} /> {translate(language, 'Passwords are hashed by Apps Script and never stored in plaintext.')}</div>
+        <div className="auth-admin-note">{translate(language, 'Accounts are created by an ERP administrator. Public registration is disabled.')}</div>
       </section>
     </main>
   );
 }
 
-function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartment, onOpenModule }: {
+function Overview({ bootstrap, snapshot, accessToken, language, departments, onOpenDepartment, onOpenModule }: {
   bootstrap: Bootstrap;
   snapshot?: DashboardSnapshot;
   accessToken: string;
+  language: UiLanguage;
   departments: Array<(typeof DEPARTMENTS)[number] & { visibleModules: string[] }>;
   onOpenDepartment: (name: string) => void;
   onOpenModule: (name: string, initialSearch?: string) => void;
@@ -520,6 +538,7 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
       <ProductLabelsPanel
         accessToken={accessToken}
         cacheScope={`${bootstrap.user}:${bootstrap.role}`}
+        language={language}
         canUpload={bootstrap.uploadableModules.includes('Product_Listings')}
       />
     </Suspense>
@@ -528,11 +547,11 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
   return (
     <>
       <section className="overview-hero">
-        <div><p className="eyebrow">CONNECTED OPERATIONS</p><h1>Business overview</h1><p>Live numbers are read from your authorized ERP records—not demo data.</p></div>
+        <div><p className="eyebrow">{translate(language, 'CONNECTED OPERATIONS')}</p><h1>{translate(language, 'Business overview')}</h1><p>{translate(language, 'Live numbers are read from your authorized ERP records—not demo data.')}</p></div>
         <div className="hero-date">
-          <span>Today</span><b>{snapshot?.today || '—'}</b>
+          <span>{translate(language, 'Today')}</span><b>{snapshot?.today || '—'}</b>
           {hasAccountingAccess && <>
-            <label htmlFor="accounting-month">Accounting month</label>
+            <label htmlFor="accounting-month">{translate(language, 'Accounting month')}</label>
             <input id="accounting-month" type="month" required value={accountingMonth} onChange={(event) => {
               setAccountingMonth(event.target.value);
               setAccountingPage(0);
@@ -540,15 +559,16 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
           </>}
         </div>
       </section>
+      <HelpGuide language={language} steps={guideSteps(language, 'overview')} />
 
       <section className="stats-grid" aria-label="ERP overview statistics">
-        {stats.map((item) => <StatCard key={item.title} title={item.title} value={item.value} note={item.note} icon={item.icon} color={item.color} />)}
+        {stats.map((item) => <StatCard key={item.title} title={translate(language, item.title)} value={item.value} note={translate(language, item.note)} icon={item.icon} color={item.color} />)}
       </section>
 
       {canViewSalesTargets && <section className="sales-target-panel">
         <div className="sales-target-heading">
-          <SectionHeading icon={ChartNoAxesCombined} title={`Monthly sales target · ${snapshot?.salesTargets?.month || getCurrentMonth()}`} description="Order-count target compared with orders entered this month." />
-          {canManageSalesTargets && <button className="button secondary" onClick={() => onOpenModule('Sales_Targets')}>Manage targets</button>}
+          <SectionHeading icon={ChartNoAxesCombined} title={`${translate(language, 'Monthly sales target')} · ${snapshot?.salesTargets?.month || getCurrentMonth()}`} description={translate(language, 'Order-count target compared with orders entered this month.')} />
+          {canManageSalesTargets && <button className="button secondary" onClick={() => onOpenModule('Sales_Targets')}>{translate(language, 'Manage targets')}</button>}
         </div>
         {!snapshot?.salesTargets?.configured ? (
           <div className="table-state">Sales target sheet is not set up yet. Run setupDatabaseSheets() in Apps Script.</div>
@@ -572,7 +592,7 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
       </section>}
 
       {hasAccountingAccess && <section className="accounting-panel">
-        <SectionHeading icon={Wallet} title={`Accounting records · ${accountingMonth}`} description="Finance transactions and expenses for the selected month." />
+        <SectionHeading icon={Wallet} title={`${translate(language, 'Accounting records')} · ${accountingMonth}`} description={translate(language, 'Finance transactions and expenses for the selected month.')} />
         {accountingQuery.isPending ? <div className="table-state">Loading monthly accounting records…</div>
           : accountingQuery.isError ? <div className="table-error"><b>Accounting records could not be loaded.</b><span>{accountingQuery.error instanceof Error ? accountingQuery.error.message : 'Try again.'}</span><button className="button secondary" onClick={() => accountingQuery.refetch()}>Retry</button></div>
             : !accountingQuery.data?.records.length ? <div className="table-empty"><b>No accounting records for this month.</b></div>
@@ -604,7 +624,7 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
       )}
 
       {bootstrap.role === 'SUPERVISOR' ? <>
-        <SectionHeading icon={Factory} title="Supervisor process cards" description="Open a process directly; production plans, batches, and machines are view-only." />
+        <SectionHeading icon={Factory} title={translate(language, 'Supervisor process cards')} description={translate(language, 'Open a process directly; production plans, batches, and machines are view-only.')} />
         <section className="module-grid" aria-label="Supervisor operational processes">
           {supervisorProcessCards.map((item) => {
             const canCreate = bootstrap.creatableModules.includes(item.module);
@@ -622,9 +642,9 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
         {productLabelsPanel}
       </> : <>
         {canViewProductCatalog && <>
-          <SectionHeading icon={PackageCheck} title="Product catalog" description={bootstrap.modules.includes('Products')
+          <SectionHeading icon={PackageCheck} title={translate(language, 'Product catalog')} description={translate(language, bootstrap.modules.includes('Products')
             ? 'Actual product records and uploaded Drive images.'
-            : 'Read-only product images, names, SKUs, and selling prices.'} />
+            : 'Read-only product images, names, SKUs, and selling prices.')} />
           <section className="product-grid">
             {snapshot?.products?.length
               ? snapshot.products.map((product) => <ProductCard
@@ -634,17 +654,18 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
                 showStock={bootstrap.modules.includes('Inventory')}
                 onOpen={() => onOpenModule('Products')}
               />)
-              : <EmptyCard message="No product records yet." />}
+              : <EmptyCard message={translate(language, 'Product catalog is empty.')} />}
           </section>
         </>}
         {productLabelsPanel}
 
-        <SectionHeading icon={LayoutDashboard} title="Department dashboards" description="Select a square card to open its dashboard. You’ll only see modules your role can access." />
+        <SectionHeading icon={LayoutDashboard} title={translate(language, 'Department dashboards')} description={translate(language, 'Select a square card to open its dashboard. You’ll only see modules your role can access.')} />
         <section className="department-grid">
           {departments.map((item) => (
             <DepartmentCard
               key={item.name}
               department={item}
+              language={language}
               onOpen={() => onOpenDepartment(item.name)}
             />
           ))}
@@ -652,7 +673,7 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
       </>}
 
       {bootstrap.modules.includes('Marketplace_Orders') && <>
-        <SectionHeading icon={ShoppingBag} title="Marketplace channels" description="Marketplace order activity by platform." />
+        <SectionHeading icon={ShoppingBag} title={translate(language, 'Marketplace channels')} description={translate(language, 'Marketplace order activity by platform.')} />
         <section className="platform-grid">
           {PLATFORMS.map((platform) => {
             return <button className="platform-card" key={platform.name} aria-label={`${platform.name} marketplace orders`} title={platform.name} onClick={() => onOpenModule('Marketplace_Orders', platform.name)}>
@@ -667,7 +688,7 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
       </>}
 
       {bootstrap.modules.includes('Dispatch') && <>
-        <SectionHeading icon={Truck} title="Delivery partners" description="Choose a delivery partner to view its dispatch records." />
+        <SectionHeading icon={Truck} title={translate(language, 'Delivery partners')} description={translate(language, 'Choose a delivery partner to view its dispatch records.')} />
         <section className="delivery-grid">
           {DELIVERY_PARTNERS.map((partner) => (
             <button
@@ -769,29 +790,31 @@ function ProductionPerformance({ production, today }: { production: ProductionSu
   );
 }
 
-function DepartmentView({ name, department, bootstrap, snapshot, onOpenModule }: {
+function DepartmentView({ name, department, bootstrap, snapshot, language, onOpenModule }: {
   name: string;
   department?: (typeof DEPARTMENTS)[number] & { visibleModules: string[] };
   bootstrap: Bootstrap;
   snapshot?: DashboardSnapshot;
+  language: UiLanguage;
   onOpenModule: (name: string, initialSearch?: string) => void;
 }) {
   if (!department) return <ErrorState message="This dashboard is not available for your role." />;
   const metrics = department.metrics.map((module) => ({
-    title: module.replace(/_/g, ' '),
+    title: translate(language, module.replace(/_/g, ' ')),
     value: formatNumber(snapshot?.counts[module]),
   }));
   return (
     <section className="department-view">
       <div className="page-heading">
-        <div><p className="eyebrow">DEPARTMENT DASHBOARD</p><h1>{name}</h1><p>{department.description}</p></div>
+        <div><p className="eyebrow">{translate(language, 'DEPARTMENT DASHBOARD')}</p><h1>{translate(language, name)}</h1><p>{translate(language, department.description)}</p></div>
         <span className="role-badge"><ShieldCheck size={14} /> {bootstrap.role.replace(/_/g, ' ')}</span>
       </div>
       <div className="department-metrics">
         {metrics.map((metric) => <div className="detail-kpi" key={metric.title}><b>{metric.value}</b><small>{metric.title}</small></div>)}
         <div className="detail-kpi"><b>{department.visibleModules.length}</b><small>Accessible modules</small></div>
       </div>
-      <SectionHeading icon={LayoutDashboard} title="Modules" description="Open a record list to search, create, update or review authorized records." />
+      <HelpGuide language={language} steps={guideSteps(language, 'department')} />
+      <SectionHeading icon={LayoutDashboard} title={translate(language, 'Modules')} description={translate(language, 'Open a record list to search, create, update or review authorized records.')} />
       <div className="module-grid department-module-grid">
         {department.visibleModules.map((module) => (
           <button className="module-card department-module-card" key={module} onClick={() => onOpenModule(module)}>
@@ -799,7 +822,7 @@ function DepartmentView({ name, department, bootstrap, snapshot, onOpenModule }:
               <span className="module-icon"><ModuleIcon name={module} /></span>
               <span className="module-count">{formatNumber(snapshot?.counts[module])}</span>
             </span>
-            <span className="department-module-copy"><b>{module.replace(/_/g, ' ')}</b><small>{bootstrap.writableModules.includes(module) ? 'Read & update' : 'Read only'}</small></span>
+            <span className="department-module-copy"><b>{translate(language, module.replace(/_/g, ' '))}</b><small>{translate(language, bootstrap.writableModules.includes(module) ? 'Read & update' : 'Read only')}</small></span>
           </button>
         ))}
       </div>
@@ -823,18 +846,19 @@ function SectionHeading({ icon: Icon, title, description }: { icon: LucideIcon; 
   </div>;
 }
 
-function DepartmentCard({ department, onOpen }: {
+function DepartmentCard({ department, language, onOpen }: {
   department: (typeof DEPARTMENTS)[number] & { visibleModules: string[] };
+  language: UiLanguage;
   onOpen: () => void;
 }) {
   const Icon = department.icon;
-  return <button type="button" className={`department-card ${department.color}`} onClick={onOpen} aria-label={`Open ${department.name} dashboard`}>
+  return <button type="button" className={`department-card ${department.color}`} onClick={onOpen} aria-label={`${translate(language, 'Open')} ${translate(language, department.name)} ${translate(language, 'dashboard')}`}>
     <span className="department-card-top">
       <span className="department-icon"><Icon size={19} /></span>
       <ArrowRight className="department-card-arrow" size={16} aria-hidden="true" />
     </span>
-    <span className="department-card-copy"><b>{department.name}</b><small>{department.description}</small></span>
-    <span className="department-card-count"><b>{department.visibleModules.length}</b><small>modules available</small></span>
+    <span className="department-card-copy"><b>{translate(language, department.name)}</b><small>{translate(language, department.description)}</small></span>
+    <span className="department-card-count"><b>{department.visibleModules.length}</b><small>{translate(language, 'modules available')}</small></span>
   </button>;
 }
 

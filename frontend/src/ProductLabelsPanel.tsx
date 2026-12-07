@@ -4,6 +4,7 @@ import { Barcode, Download, FileText, LoaderCircle, Search, Upload } from 'lucid
 import { jsPDF } from 'jspdf';
 import JsBarcode from 'jsbarcode';
 import { callErp, fileToBase64, newIdempotencyKey } from './api';
+import { translate, type UiLanguage } from './i18n';
 
 const PAGE_SIZE = 25;
 const MAX_PDF_BYTES = 2.5 * 1024 * 1024;
@@ -36,10 +37,10 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'The label request failed. Please retry.';
 }
 
-function labelsLoadErrorMessage(error: unknown): string {
+function labelsLoadErrorMessage(error: unknown, language: UiLanguage): string {
   const message = errorMessage(error);
   if (/unsupported ERP API action/i.test(message)) {
-    return 'The connected Apps Script version is outdated. An administrator must deploy the latest Apps Script version, then reload this page.';
+    return translate(language, 'The connected Apps Script version is outdated. Ask your administrator to publish the latest version.');
   }
   return message;
 }
@@ -95,10 +96,11 @@ function createSkuLabel(record: ProductLabelRecord) {
   pdf.save(`${safeFilePart(record.sku)}-${safeFilePart(record.platform)}-sku-label.pdf`);
 }
 
-export default function ProductLabelsPanel({ accessToken, cacheScope, canUpload }: {
+export default function ProductLabelsPanel({ accessToken, cacheScope, canUpload, language }: {
   accessToken: string;
   cacheScope: string;
   canUpload: boolean;
+  language: UiLanguage;
 }) {
   const queryClient = useQueryClient();
   const [searchInput, setSearchInput] = useState('');
@@ -203,11 +205,11 @@ export default function ProductLabelsPanel({ accessToken, cacheScope, canUpload 
       <header className="label-panel-heading">
         <span className="label-panel-icon"><Barcode size={19} aria-hidden="true" /></span>
         <div>
-          <h2 id="product-label-heading">SKU and platform labels</h2>
-          <p>Generate one scannable ERP SKU label per listing, or download its uploaded official PDF.</p>
+          <h2 id="product-label-heading">{translate(language, 'SKU and platform labels')}</h2>
+          <p>{translate(language, 'Create a barcode label for each listing, or download its official PDF.')}</p>
         </div>
       </header>
-      <p className="label-panel-note">Generated PDFs encode the ERP SKU in Code 128. They are not marketplace shipping or FNSKU labels.</p>
+      <p className="label-panel-note">{translate(language, 'Generated PDFs use the ERP product code. They are not courier shipping labels.')}</p>
       <div className="label-panel-toolbar">
         <label className="label-search">
           <Search size={15} aria-hidden="true" />
@@ -218,8 +220,8 @@ export default function ProductLabelsPanel({ accessToken, cacheScope, canUpload 
               setSearchInput(event.target.value);
               setPage(0);
             }}
-            placeholder="Search SKU, product, or platform"
-            aria-label="Search product labels"
+            placeholder={translate(language, 'Search SKU, product, or platform')}
+            aria-label={translate(language, 'Search product labels')}
           />
         </label>
         <select
@@ -229,9 +231,9 @@ export default function ProductLabelsPanel({ accessToken, cacheScope, canUpload 
             setPlatform(event.target.value);
             setPage(0);
           }}
-          aria-label="Filter labels by platform"
+          aria-label={translate(language, 'Filter labels by platform')}
         >
-          <option value="">All platforms</option>
+          <option value="">{translate(language, 'All platforms')}</option>
           {(labelsQuery.data?.platforms || []).map((name) => <option value={name} key={name}>{name}</option>)}
         </select>
       </div>
@@ -239,30 +241,30 @@ export default function ProductLabelsPanel({ accessToken, cacheScope, canUpload 
       {actionError && <p className="label-feedback label-feedback-error" role="alert">{actionError}</p>}
       {actionMessage && <p className="label-feedback label-feedback-success" role="status">{actionMessage}</p>}
       {labelsQuery.isPending ? (
-        <div className="table-state"><LoaderCircle size={17} className="spin" /> Loading platform labels...</div>
+        <div className="table-state"><LoaderCircle size={17} className="spin" /> {translate(language, 'Loading platform labels…')}</div>
       ) : labelsQuery.isError ? (
         <div className="label-query-error" role="alert">
-          <b>Platform labels could not be loaded.</b>
-          <span>{labelsLoadErrorMessage(labelsQuery.error)}</span>
-          <button className="button secondary compact" onClick={() => labelsQuery.refetch()}>Retry</button>
+          <b>{translate(language, 'Platform labels could not be loaded.')}</b>
+          <span>{labelsLoadErrorMessage(labelsQuery.error, language)}</span>
+          <button className="button secondary compact" onClick={() => labelsQuery.refetch()}>{translate(language, 'Retry')}</button>
         </div>
       ) : !records.length ? (
         <div className="table-empty compact-empty">
           <FileText size={22} aria-hidden="true" />
-          <b>{labelsQuery.data?.total ? 'No labels match these filters.' : 'No product listings found.'}</b>
-          <span>{labelsQuery.data?.total ? 'Clear the search or choose another platform.' : 'Add a Product Listing first; its ERP SKU will be used for the generated label.'}</span>
+          <b>{translate(language, labelsQuery.data?.total ? 'No labels match these filters.' : 'No product listings found.')}</b>
+          <span>{translate(language, labelsQuery.data?.total ? 'Clear the search or choose another platform.' : 'Add a product listing first. Its product code is used for the label.')}</span>
         </div>
       ) : (
         <>
           <div className="table-wrap">
             <table className="label-table">
-              <thead><tr><th>ERP SKU / Product</th><th>Platform</th><th>Platform SKU</th><th>Official PDF</th><th>Actions</th></tr></thead>
+              <thead><tr><th>{translate(language, 'ERP SKU / Product')}</th><th>{translate(language, 'Platform')}</th><th>{translate(language, 'Platform SKU')}</th><th>{translate(language, 'Official PDF')}</th><th>{translate(language, 'Actions')}</th></tr></thead>
               <tbody>{records.map((record) => (
                 <tr key={record.listingId}>
                   <td data-label="ERP SKU / Product"><b>{record.sku}</b><small>{record.productName}</small></td>
                   <td data-label="Platform">{record.platform}</td>
                   <td data-label="Platform SKU">{record.platformSku || '-'}</td>
-                  <td data-label="Official PDF">{record.officialPdfFileId ? record.officialPdfFileName : 'Not uploaded'}</td>
+                  <td data-label={translate(language, 'Official PDF')}>{record.officialPdfFileId ? record.officialPdfFileName : translate(language, 'Not uploaded')}</td>
                   <td data-label="Actions">
                     <div className="label-actions">
                       <button className="button secondary compact" onClick={() => downloadGeneratedLabel(record)} disabled={isBusy}>
@@ -274,14 +276,14 @@ export default function ProductLabelsPanel({ accessToken, cacheScope, canUpload 
                         disabled={!record.officialPdfFileId || isBusy}
                         title={record.officialPdfFileId ? 'Download the uploaded official PDF' : 'No official PDF uploaded'}
                       >
-                        <FileText size={13} aria-hidden="true" /> {downloadingFileId === record.officialPdfFileId ? 'Downloading...' : 'Official PDF'}
+                        <FileText size={13} aria-hidden="true" /> {translate(language, downloadingFileId === record.officialPdfFileId ? 'Downloading…' : 'Official PDF')}
                       </button>
                       {canUpload && (
                         <label className="label-upload-control">
                           <Upload size={13} aria-hidden="true" />
                           <span>{uploadMutation.isPending && uploadMutation.variables?.record.listingId === record.listingId
-                            ? 'Uploading...'
-                            : record.officialPdfFileId ? 'Replace PDF' : 'Upload PDF'}</span>
+                            ? translate(language, 'Uploading…')
+                            : translate(language, record.officialPdfFileId ? 'Replace PDF' : 'Upload PDF')}</span>
                           <input
                             type="file"
                             accept="application/pdf,.pdf"
@@ -298,10 +300,10 @@ export default function ProductLabelsPanel({ accessToken, cacheScope, canUpload 
             </table>
           </div>
           <footer className="pagination">
-            <span>{labelsQuery.data?.total || 0} listing{labelsQuery.data?.total === 1 ? '' : 's'} | Page {page + 1} of {totalPages}</span>
+            <span>{labelsQuery.data?.total || 0} {translate(language, 'listings')} | {translate(language, 'Page')} {page + 1} {translate(language, 'of')} {totalPages}</span>
             <div>
-              <button className="button secondary compact" onClick={() => setPage((current) => Math.max(0, current - 1))} disabled={page === 0 || labelsQuery.isFetching}>Previous</button>
-              <button className="button secondary compact" onClick={() => setPage((current) => current + 1)} disabled={(page + 1) * PAGE_SIZE >= (labelsQuery.data?.total || 0) || labelsQuery.isFetching}>Next</button>
+              <button className="button secondary compact" onClick={() => setPage((current) => Math.max(0, current - 1))} disabled={page === 0 || labelsQuery.isFetching}>{translate(language, 'Previous')}</button>
+              <button className="button secondary compact" onClick={() => setPage((current) => current + 1)} disabled={(page + 1) * PAGE_SIZE >= (labelsQuery.data?.total || 0) || labelsQuery.isFetching}>{translate(language, 'Next')}</button>
             </div>
           </footer>
         </>
