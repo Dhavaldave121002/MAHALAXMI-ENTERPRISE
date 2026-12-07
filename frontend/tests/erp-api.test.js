@@ -94,6 +94,25 @@ test('forwards month and pagination for authorized accounting records', async ()
   assert.deepEqual(requestBody.args, ['2026-11', 0, 50]);
 });
 
+test('forwards inventory item option requests through the ERP proxy', async () => {
+  configureServer();
+  let requestBody;
+  globalThis.fetch = async (_url, init) => {
+    requestBody = JSON.parse(init.body);
+    return Response.json({ ok: true, data: [{ id: 'product-id', code: 'MLX-123', name: 'Sample shirt' }] });
+  };
+  const res = responseRecorder();
+  await handler({
+    method: 'POST',
+    headers: { authorization: 'Bearer inventory-session-token' },
+    body: { action: 'getInventoryItemOptions', args: ['PRODUCT'] },
+  }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(requestBody.action, 'getInventoryItemOptions');
+  assert.deepEqual(requestBody.args, ['PRODUCT']);
+});
+
 test('forwards the authenticated user-provisioning action to Apps Script', async () => {
   configureServer();
   let requestBody;

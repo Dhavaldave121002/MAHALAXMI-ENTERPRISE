@@ -525,6 +525,29 @@ function readLookupRows_(spreadsheet, sheetName, fields) {
   return lookup;
 }
 
+function getInventoryItemOptions(itemType) {
+  const type = String(itemType || '');
+  const sheetName = type === 'PRODUCT' ? 'Products'
+    : type === 'RAW_MATERIAL' ? 'Raw_Materials'
+      : '';
+  if (!sheetName) throw new Error('Choose a valid inventory item type.');
+
+  requireModuleAccess_('Inventory_Transactions', 'create');
+  const fields = type === 'PRODUCT' ? ['SKU', 'Product_Name'] : ['Material_Code', 'Material_Name'];
+  const rows = readLookupRows_(getSpreadsheet_(), sheetName, fields);
+  const codeField = type === 'PRODUCT' ? 'SKU' : 'Material_Code';
+  const nameField = type === 'PRODUCT' ? 'Product_Name' : 'Material_Name';
+  return Object.keys(rows).map(function (id) {
+    return {
+      id: id,
+      code: String(rows[id][codeField] || ''),
+      name: String(rows[id][nameField] || ''),
+    };
+  }).filter(function (item) {
+    return item.code || item.name;
+  });
+}
+
 function summarizeProductionRows_(kind, entries, batches, entryHeaders, batchHeaders, lookup) {
   const groups = {};
   const getEntryId = function (row) {

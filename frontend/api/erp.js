@@ -15,6 +15,7 @@ const ALLOWED_ACTIONS = new Set([
   'getAuthorizedFilePreview',
   'getProductLabelDownloads',
   'getAuthorizedLabelPdf',
+  'getInventoryItemOptions',
   'postInventoryMovement',
   'releaseQcStock',
 ]);

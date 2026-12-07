@@ -13,6 +13,7 @@ export type ApiAction =
   | 'getAuthorizedFilePreview'
   | 'getProductLabelDownloads'
   | 'getAuthorizedLabelPdf'
+  | 'getInventoryItemOptions'
   | 'postInventoryMovement'
   | 'releaseQcStock';
 

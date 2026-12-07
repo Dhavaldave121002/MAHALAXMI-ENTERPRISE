@@ -26,6 +26,8 @@ import type { Bootstrap, ErpRecord, FileMetadata, RecordPage } from './types';
 
 const PAGE_SIZE = 25;
 const MACHINE_OPERATION_OPTIONS = ['Stitching'];
+type InventoryItemType = 'PRODUCT' | 'RAW_MATERIAL';
+type InventoryItemOption = { id: string; code: string; name: string };
 const SERVER_FIELDS = new Set([
   'ID', 'Created_At', 'Updated_At', 'Employee_ID', 'File_ID', 'Folder_ID', 'File_Metadata_ID',
   'Drive_URL', 'Preview_URL', 'Size_Bytes', 'MIME_Type', 'Media_Type', 'Folder_Name',
@@ -345,8 +347,8 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
         onClose={() => { if (!createUserMutation.isPending) setShowUserProvisionEditor(false); }}
         onCreate={(user) => createUserMutation.mutate(user)}
       />}
-      {showMovement && <MovementEditor language={language} role={bootstrap.role} busy={movementMutation.isPending} onClose={() => { if (!movementMutation.isPending) setShowMovement(false); }} onSave={(payload) => movementMutation.mutate(payload)} />}
-      {showTransfer && <TransferEditor language={language} role={bootstrap.role} busy={transferMutation.isPending} onClose={() => { if (!transferMutation.isPending) setShowTransfer(false); }} onSave={(payload) => transferMutation.mutate(payload)} />}
+      {showMovement && <MovementEditor accessToken={accessToken} language={language} role={bootstrap.role} busy={movementMutation.isPending} onClose={() => { if (!movementMutation.isPending) setShowMovement(false); }} onSave={(payload) => movementMutation.mutate(payload)} />}
+      {showTransfer && <TransferEditor accessToken={accessToken} language={language} role={bootstrap.role} busy={transferMutation.isPending} onClose={() => { if (!transferMutation.isPending) setShowTransfer(false); }} onSave={(payload) => transferMutation.mutate(payload)} />}
       {viewing && <RecordView language={language} record={viewing} onClose={() => setViewing(null)} />}
       {filesFor && <FilesDialog language={language} moduleName={moduleName} record={filesFor} accessToken={accessToken} onClose={() => setFilesFor(null)} />}
     </section>
@@ -526,14 +528,15 @@ function RecordEditor({ moduleName, language, schema, required, record, allowUpl
   </Modal>;
 }
 
-function MovementEditor({ language, role, busy, onClose, onSave }: {
+function MovementEditor({ accessToken, language, role, busy, onClose, onSave }: {
+  accessToken: string;
   language: UiLanguage;
   role: string;
   busy: boolean;
   onClose: () => void;
   onSave: (payload: Record<string, string | number>) => void;
 }) {
-  const [itemType, setItemType] = useState('PRODUCT');
+  const [itemType, setItemType] = useState<InventoryItemType>('PRODUCT');
   const [values, setValues] = useState({
     itemId: '', location: 'RAW_PRODUCTION', transactionType: 'RECEIPT',
     quantity: '', sourceModule: '', sourceId: '', batchId: '',
@@ -554,8 +557,8 @@ function MovementEditor({ language, role, busy, onClose, onSave }: {
   return <Modal language={language} title={translate(language, 'Post inventory movement')} onClose={onClose}>
     <form onSubmit={submit}>
       <div className="form-grid">
-        <div className="field"><label htmlFor="move-type">{translate(language, 'Item type')}</label><select id="move-type" value={itemType} onChange={(event) => { setItemType(event.target.value); setValues((current) => ({ ...current, transactionType: event.target.value === 'RAW_MATERIAL' ? 'RECEIPT' : 'QC_PASS' })); }}><option value="PRODUCT">{translate(language, 'Product')}</option><option value="RAW_MATERIAL">{translate(language, 'Raw material')}</option></select></div>
-        <Field language={language} label="Item record ID" required value={values.itemId} onChange={(value) => setValues((current) => ({ ...current, itemId: value }))} />
+        <div className="field"><label htmlFor="move-type">{translate(language, 'Item type')}</label><select id="move-type" value={itemType} onChange={(event) => { const nextType = event.target.value as InventoryItemType; setItemType(nextType); setValues((current) => ({ ...current, itemId: '', transactionType: nextType === 'RAW_MATERIAL' ? 'RECEIPT' : 'QC_PASS' })); }}><option value="PRODUCT">{translate(language, 'Product')}</option><option value="RAW_MATERIAL">{translate(language, 'Raw material')}</option></select></div>
+        <InventoryItemPicker accessToken={accessToken} language={language} itemType={itemType} value={values.itemId} onChange={(value) => setValues((current) => ({ ...current, itemId: value }))} />
         {role === 'SUPERVISOR'
           ? <div className="field"><label>{translate(language, 'Stock location')}</label><input value="RAW_PRODUCTION" readOnly /></div>
           : <Field language={language} label="Stock location" required value={values.location} onChange={(value) => setValues((current) => ({ ...current, location: value }))} />}
@@ -571,7 +574,8 @@ function MovementEditor({ language, role, busy, onClose, onSave }: {
   </Modal>;
 }
 
-function TransferEditor({ language, role, busy, onClose, onSave }: {
+function TransferEditor({ accessToken, language, role, busy, onClose, onSave }: {
+  accessToken: string;
   language: UiLanguage;
   role: string;
   busy: boolean;
@@ -586,7 +590,7 @@ function TransferEditor({ language, role, busy, onClose, onSave }: {
   }) => void;
 }) {
   const [transferNumber, setTransferNumber] = useState('');
-  const [itemType, setItemType] = useState<'PRODUCT' | 'RAW_MATERIAL'>('PRODUCT');
+  const [itemType, setItemType] = useState<InventoryItemType>('PRODUCT');
   const [itemId, setItemId] = useState('');
   const [fromLocation, setFromLocation] = useState('RAW_PRODUCTION');
   const [toLocation, setToLocation] = useState('FINISHED_GOODS');
@@ -616,12 +620,12 @@ function TransferEditor({ language, role, busy, onClose, onSave }: {
         <Field language={language} label="Transfer number (optional)" value={transferNumber} onChange={setTransferNumber} placeholder="e.g. TRF-2026-001" />
         <div className="field">
           <label className="required" htmlFor="transfer-item-type">{translate(language, 'Item type')}</label>
-          <select id="transfer-item-type" value={itemType} onChange={(event) => setItemType(event.target.value as 'PRODUCT' | 'RAW_MATERIAL')}>
+          <select id="transfer-item-type" value={itemType} onChange={(event) => { setItemType(event.target.value as InventoryItemType); setItemId(''); }}>
             <option value="PRODUCT">{translate(language, 'Product')}</option>
             <option value="RAW_MATERIAL">{translate(language, 'Raw material')}</option>
           </select>
         </div>
-        <Field language={language} label="Item record ID" required value={itemId} onChange={setItemId} />
+        <InventoryItemPicker accessToken={accessToken} language={language} itemType={itemType} value={itemId} onChange={setItemId} />
         {role === 'SUPERVISOR'
           ? <>
             <div className="field"><label>{translate(language, 'From location')}</label><input value="RAW_PRODUCTION" readOnly /></div>
@@ -641,6 +645,36 @@ function TransferEditor({ language, role, busy, onClose, onSave }: {
       </footer>
     </form>
   </Modal>;
+}
+
+function InventoryItemPicker({ accessToken, language, itemType, value, onChange }: {
+  accessToken: string;
+  language: UiLanguage;
+  itemType: InventoryItemType;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const products = itemType === 'PRODUCT';
+  const query = useQuery({
+    queryKey: ['inventory-item-options', accessToken, itemType],
+    queryFn: ({ signal }) => callErp<InventoryItemOption[]>(accessToken, 'getInventoryItemOptions', [itemType], signal),
+  });
+  const label = products ? 'Select product by SKU and name' : 'Select raw material by code and name';
+  const placeholder = products ? 'Choose a product' : 'Choose a raw material';
+  const loading = products ? 'Loading products…' : 'Loading raw materials…';
+  const loadError = products ? 'Products could not be loaded.' : 'Raw materials could not be loaded.';
+  const empty = products ? 'No products found. Add the product first.' : 'No raw materials found. Add raw material first.';
+
+  return <div className="field">
+    <label className="required" htmlFor="inventory-item-picker">{translate(language, label)}</label>
+    <select id="inventory-item-picker" value={value} onChange={(event) => onChange(event.target.value)} required disabled={query.isPending || query.isError || !query.data?.length}>
+      <option value="">{translate(language, query.isPending ? loading : placeholder)}</option>
+      {query.data?.map((item) => <option key={item.id} value={item.id}>{item.code ? `${item.code} · ` : ''}{item.name || item.id}</option>)}
+    </select>
+    {query.isError && <small className="dialog-error">{query.error instanceof Error ? translate(language, query.error.message) : translate(language, loadError)}</small>}
+    {query.isSuccess && !query.data.length && <small>{translate(language, empty)}</small>}
+    {products && <small>{translate(language, 'Inventory will use the selected product automatically.')}</small>}
+  </div>;
 }
 
 function FilesDialog({ language, moduleName, record, accessToken, onClose }: {

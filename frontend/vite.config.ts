@@ -32,6 +32,7 @@ function localApiPlugin(env: Record<string, string>) {
     'getAuthorizedFilePreview',
     'getProductLabelDownloads',
     'getAuthorizedLabelPdf',
+    'getInventoryItemOptions',
     'postInventoryMovement',
     'releaseQcStock',
   ]);
