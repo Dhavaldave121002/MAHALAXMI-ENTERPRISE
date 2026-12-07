@@ -370,24 +370,24 @@ export default function App() {
               {page === 'module' && <><ArrowRight size={13} /><span>{translate(language, moduleName.replace(/_/g, ' '))}</span></>}
             </nav>
 
-            {page === 'overview' && (
-              snapshotQuery.isPending
-                ? <LoadingState message="Loading authorized dashboard data…" />
-                : snapshotQuery.isError && bootstrap.connection.spreadsheet?.status === 'CONNECTED'
-                  ? <ErrorState message={snapshotQuery.error instanceof Error ? snapshotQuery.error.message : 'Dashboard data could not be loaded.'} onRetry={() => snapshotQuery.refetch()} />
-                  : <>
-                      {snapshotQuery.isError && <div className="setup-notice"><CircleAlert size={18} /><span><b>{translate(language, 'Live metrics are unavailable.')}</b> {snapshotQuery.error instanceof Error ? snapshotQuery.error.message : translate(language, 'Finish the Apps Script and Sheets setup to load business data.')}</span></div>}
-                      <Overview
-                        bootstrap={bootstrap}
-                        snapshot={snapshot}
-                        accessToken={accessToken}
-                        language={language}
-                        departments={accessibleDepartments}
-                        onOpenDepartment={(name) => { setDepartment(name); setPage('department'); }}
-                        onOpenModule={showModule}
-                      />
-                    </>
-            )}
+            {page === 'overview' && <>
+              {snapshotQuery.isError && <div className="setup-notice" role="alert">
+                <CircleAlert size={18} />
+                <span><b>{translate(language, 'Live metrics are unavailable.')}</b> {snapshotQuery.error instanceof Error ? snapshotQuery.error.message : translate(language, 'Finish the Apps Script and Sheets setup to load business data.')}</span>
+                <button className="button secondary compact" onClick={() => snapshotQuery.refetch()}>{translate(language, 'Retry')}</button>
+              </div>}
+              <Overview
+                bootstrap={bootstrap}
+                snapshot={snapshot}
+                snapshotLoading={snapshotQuery.isPending}
+                snapshotError={snapshotQuery.isError}
+                accessToken={accessToken}
+                language={language}
+                departments={accessibleDepartments}
+                onOpenDepartment={(name) => { setDepartment(name); setPage('department'); }}
+                onOpenModule={showModule}
+              />
+            </>}
 
             {page === 'department' && (
               <DepartmentView
@@ -481,9 +481,11 @@ function SignInScreen({ onSignIn, configurationMissing, serviceError, language, 
   );
 }
 
-function Overview({ bootstrap, snapshot, accessToken, language, departments, onOpenDepartment, onOpenModule }: {
+function Overview({ bootstrap, snapshot, snapshotLoading, snapshotError, accessToken, language, departments, onOpenDepartment, onOpenModule }: {
   bootstrap: Bootstrap;
   snapshot?: DashboardSnapshot;
+  snapshotLoading: boolean;
+  snapshotError: boolean;
   accessToken: string;
   language: UiLanguage;
   departments: Array<(typeof DEPARTMENTS)[number] & { visibleModules: string[] }>;
@@ -506,7 +508,7 @@ function Overview({ bootstrap, snapshot, accessToken, language, departments, onO
       [accountingMonth, accountingPage * 50, 50],
       signal,
     ),
-    enabled: hasAccountingAccess && Boolean(accountingMonth),
+    enabled: hasAccountingAccess && Boolean(accountingMonth) && !snapshotLoading,
     retry: false,
   });
   const profitAndLossQuery = useQuery({
@@ -544,7 +546,7 @@ function Overview({ bootstrap, snapshot, accessToken, language, departments, onO
     { module: 'Dispatch', description: 'Process outgoing orders.' },
     { module: 'Returns', description: 'Process returned orders.' },
   ].filter((item) => bootstrap.modules.includes(item.module));
-  const productLabelsPanel = canViewProductLabels && (
+  const productLabelsPanel = !snapshotLoading && canViewProductLabels && (
     <Suspense fallback={<LoadingState message="Loading product label tools..." />}>
       <ProductLabelsPanel
         accessToken={accessToken}
@@ -572,7 +574,7 @@ function Overview({ bootstrap, snapshot, accessToken, language, departments, onO
       </section>
       <HelpGuide language={language} steps={guideSteps(language, 'overview')} />
 
-      <section className="stats-grid" aria-label="ERP overview statistics">
+      <section className="stats-grid" aria-label="ERP overview statistics" aria-busy={snapshotLoading}>
         {stats.map((item) => <StatCard key={item.title} title={translate(language, item.title)} value={item.value} note={translate(language, item.note)} icon={item.icon} color={item.color} />)}
       </section>
 
@@ -601,7 +603,11 @@ function Overview({ bootstrap, snapshot, accessToken, language, departments, onO
           <SectionHeading icon={ChartNoAxesCombined} title={`${translate(language, 'Monthly sales target')} · ${snapshot?.salesTargets?.month || getCurrentMonth()}`} description={translate(language, 'Order-count target compared with orders entered this month.')} />
           {canManageSalesTargets && <button className="button secondary" onClick={() => onOpenModule('Sales_Targets')}>{translate(language, 'Manage targets')}</button>}
         </div>
-        {!snapshot?.salesTargets?.configured ? (
+        {snapshotLoading ? (
+          <div className="table-state">{translate(language, 'Loading monthly sales targets…')}</div>
+        ) : snapshotError ? (
+          <div className="table-state">{translate(language, 'Monthly sales targets are unavailable.')}</div>
+        ) : !snapshot?.salesTargets?.configured ? (
           <div className="table-state">Sales target sheet is not set up yet. Run setupDatabaseSheets() in Apps Script.</div>
         ) : snapshot.salesTargets.rows.length ? (
           <div className="table-wrap">
@@ -676,17 +682,19 @@ function Overview({ bootstrap, snapshot, accessToken, language, departments, onO
           <SectionHeading icon={PackageCheck} title={translate(language, 'Product catalog')} description={translate(language, bootstrap.modules.includes('Products')
             ? 'Actual product records and uploaded Drive images.'
             : 'Read-only product images, names, SKUs, and selling prices.')} />
-          <section className="product-grid">
-            {snapshot?.products?.length
-              ? snapshot.products.map((product) => <ProductCard
-                key={product.id}
-                product={product}
-                canOpen={bootstrap.modules.includes('Products')}
-                showStock={bootstrap.modules.includes('Inventory')}
-                onOpen={() => onOpenModule('Products')}
-              />)
-              : <EmptyCard message={translate(language, 'Product catalog is empty.')} />}
-          </section>
+          {snapshotLoading || snapshotError
+            ? <div className="table-state">{translate(language, snapshotLoading ? 'Loading product catalog…' : 'Product catalog is unavailable.')}</div>
+            : <section className="product-grid">
+                {snapshot?.products?.length
+                  ? snapshot.products.map((product) => <ProductCard
+                    key={product.id}
+                    product={product}
+                    canOpen={bootstrap.modules.includes('Products')}
+                    showStock={bootstrap.modules.includes('Inventory')}
+                    onOpen={() => onOpenModule('Products')}
+                  />)
+                  : <EmptyCard message={translate(language, 'Product catalog is empty.')} />}
+              </section>}
         </>}
         {productLabelsPanel}
 

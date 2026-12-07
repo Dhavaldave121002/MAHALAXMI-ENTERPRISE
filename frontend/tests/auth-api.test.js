@@ -51,6 +51,36 @@ test('reports Sheets authentication setup without returning server secrets', asy
   assert.equal(JSON.stringify(res.body).includes(process.env.ERP_PROXY_TOKEN), false);
 });
 
+test('returns local auth configuration without a backend call when no session cookie exists', async () => {
+  configureServer();
+  globalThis.fetch = async () => {
+    assert.fail('Apps Script should not be called without a refresh cookie.');
+  };
+  const res = responseRecorder();
+  await handler({
+    method: 'POST',
+    headers: { host: 'erp.example.com' },
+    body: { action: 'session' },
+  }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.body, { configured: true, authenticated: false });
+});
+
+test('reports missing auth configuration during session bootstrap', async () => {
+  delete process.env.GAS_API_URL;
+  delete process.env.ERP_PROXY_TOKEN;
+  const res = responseRecorder();
+  await handler({
+    method: 'POST',
+    headers: { host: 'erp.example.com' },
+    body: { action: 'session' },
+  }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.body, { configured: false, authenticated: false });
+});
+
 test('signs in through Apps Script and stores only the refresh token in an HttpOnly cookie', async () => {
   configureServer();
   let requestBody;
@@ -135,6 +165,7 @@ test('rotates the saved Sheets session without returning its refresh token to th
   assert.equal(requestBody.action, 'refreshErpSession');
   assert.equal(requestBody.refreshToken, 'old-refresh-token');
   assert.deepEqual(res.body, {
+    configured: true,
     authenticated: true,
     accessToken: 'new-short-lived-access-token',
     email: 'staff@example.com',

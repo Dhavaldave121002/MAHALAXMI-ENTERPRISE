@@ -60,16 +60,22 @@ async function login(req, res) {
 }
 
 async function refreshSession(req, res) {
+  try {
+    if (!getServerConfig()) return res.status(200).json({ configured: false, authenticated: false });
+  } catch {
+    return res.status(502).json({ error: 'The saved ERP session could not be refreshed. Check the Apps Script connection or server configuration.' });
+  }
   const refreshToken = getCookie(req, REFRESH_COOKIE);
-  if (!refreshToken) return res.status(200).json({ authenticated: false });
+  if (!refreshToken) return res.status(200).json({ configured: true, authenticated: false });
   try {
     const session = await callAppsScript({ action: 'refreshErpSession', refreshToken });
     if (!session.authenticated || !session.accessToken || !session.refreshToken || !session.email) {
       clearRefreshCookie(res);
-      return res.status(200).json({ authenticated: false });
+      return res.status(200).json({ configured: true, authenticated: false });
     }
     setRefreshCookie(res, session.refreshToken);
     return res.status(200).json({
+      configured: true,
       authenticated: true,
       accessToken: session.accessToken,
       email: String(session.email).toLowerCase(),

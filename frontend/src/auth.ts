@@ -39,11 +39,9 @@ async function authRequest(payload: Record<string, string> = {}, method = 'POST'
 export function getAuthBootstrap(): Promise<AuthBootstrap> {
   if (!bootstrapRequest) {
     bootstrapRequest = (async () => {
-      const config = await authRequest({}, 'GET');
-      if (!config.configured) return { configured: false, session: null };
       const session = await authRequest({ action: 'session' });
       return {
-        configured: true,
+        configured: session.configured === true,
         session: session.authenticated && session.accessToken
           ? { accessToken: session.accessToken, email: session.email || '' }
           : null,

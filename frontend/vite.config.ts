@@ -142,20 +142,21 @@ async function handleAuth(req: any, res: any, config: { url: string; proxyToken:
     }
   }
   if (action === 'session') {
+    if (!config) return sendJson(res, 200, { configured: false, authenticated: false });
     const cookie = String(req.headers.cookie || '')
       .split(';')
       .map((value: string) => value.trim())
       .find((value: string) => value.startsWith(`${REFRESH_COOKIE}=`));
     const refreshToken = cookie ? decodeURIComponent(cookie.slice(REFRESH_COOKIE.length + 1)) : '';
-    if (!refreshToken) return sendJson(res, 200, { authenticated: false });
+    if (!refreshToken) return sendJson(res, 200, { configured: true, authenticated: false });
     try {
       const session = await callAppsScript(config, { action: 'refreshErpSession', refreshToken });
       if (!session.authenticated || !session.accessToken || !session.refreshToken || !session.email) {
         res.setHeader('Set-Cookie', `${REFRESH_COOKIE}=; HttpOnly; Secure; SameSite=Strict; Path=/api/auth; Max-Age=0`);
-        return sendJson(res, 200, { authenticated: false });
+        return sendJson(res, 200, { configured: true, authenticated: false });
       }
       res.setHeader('Set-Cookie', `${REFRESH_COOKIE}=${encodeURIComponent(session.refreshToken)}; HttpOnly; Secure; SameSite=Strict; Path=/api/auth; Max-Age=${60 * 60 * 24 * 30}; Priority=High`);
-      return sendJson(res, 200, { authenticated: true, accessToken: session.accessToken, email: String(session.email).toLowerCase() });
+      return sendJson(res, 200, { configured: true, authenticated: true, accessToken: session.accessToken, email: String(session.email).toLowerCase() });
     } catch {
       return sendJson(res, 502, { error: 'The saved ERP session could not be refreshed.' });
     }
