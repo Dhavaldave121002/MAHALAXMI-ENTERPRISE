@@ -74,7 +74,7 @@ h1, h2, h3, p { margin-top: 0; }
 .label-panel-toolbar { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 14px 11px; }
 .label-search { display: flex; min-width: 220px; flex: 1; align-items: center; gap: 7px; padding: 0 9px; border: 1px solid #dce4ee; border-radius: 8px; color: #72849a; }
 .label-search input { width: 100%; min-width: 0; padding: 8px 0; border: 0; outline: 0; color: #233b58; font-size: 10px; }
-.label-platform-filter { min-width: 150px; padding: 7px 9px; border: 1px solid #dce4ee; border-radius: 8px; background: #fff; color: #355371; font-size: 10px; }
+.label-platform-filter { min-width: 150px; }
 .label-table td small { display: block; max-width: 210px; overflow: hidden; color: #7b899a; text-overflow: ellipsis; }
 .label-actions { display: flex; min-width: 315px; flex-wrap: wrap; align-items: center; gap: 5px; }
 .label-actions .button { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
@@ -313,6 +313,11 @@ tbody tr:hover { background: #fbfdff; }
 .field label.required::after { content: ' *'; color: #ca4452; }
 .field input, .field select, .field textarea { width: 100%; min-height: 34px; padding: 8px 9px; border: 1px solid #dce4ee; border-radius: 8px; background: #fff; color: #263d58; font-size: 10px; outline: none; }
 .field input:focus, .field select:focus, .field textarea:focus { border-color: #74a1d1; box-shadow: 0 0 0 3px rgb(38 113 186 / 9%); }
+.field select, .label-platform-filter { min-height: 40px; padding: 9px 36px 9px 11px; border: 1px solid #d5deea; border-radius: 9px; appearance: none; background-color: #fff; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23516b85' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-position: right 11px center; background-repeat: no-repeat; background-size: 15px; color: #243c57; font-size: 11px; line-height: 1.35; cursor: pointer; }
+.field select:hover, .label-platform-filter:hover:not(:disabled) { border-color: #a9bfd8; background-color: #fbfdff; }
+.field select:focus-visible, .label-platform-filter:focus-visible { border-color: #74a1d1; box-shadow: 0 0 0 3px rgb(38 113 186 / 12%); }
+.field select:disabled, .label-platform-filter:disabled { background-color: #f2f5f8; color: #8794a4; cursor: not-allowed; }
+.field select option, .label-platform-filter option { background: #fff; color: #243c57; }
 .field textarea { min-height: 76px; resize: vertical; }
 .field small, .helper-text { color: #7d8b9b; font-size: 8px; }
 .upload-field { padding: 10px; border: 1px dashed #cfd9e5; border-radius: 9px; background: #f9fbfd; }
@@ -407,6 +412,7 @@ tbody tr:hover { background: #fbfdff; }
   tbody td.actions-cell::before { display: block; margin-bottom: 5px; }
   .row-actions { flex-wrap: wrap; }
   .pagination { align-items: flex-start; flex-direction: column; }
+  .field select, .label-platform-filter { min-height: 44px; font-size: 12px; }
   .pagination > div { width: 100%; justify-content: space-between; }
   .pagination .button { flex: 1; }
   .form-grid, .record-details { grid-template-columns: 1fr; }

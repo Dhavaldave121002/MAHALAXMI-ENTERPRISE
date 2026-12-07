@@ -495,7 +495,13 @@ function RecordEditor({ moduleName, schema, required, record, allowUploads, busy
           <label htmlFor="record-files">{moduleName === 'Products' ? 'Product image(s) for catalog cards' : 'Attach files'}</label>
           <input id="record-files" type="file" accept={moduleName === 'Products' ? 'image/*' : undefined} multiple onChange={(event) => setFiles(Array.from(event.target.files || []))} />
           <small>{moduleName === 'Products' ? 'The image uploads after the product is saved and appears on catalog cards (max 2.5 MB).' : 'Images, videos and supported documents; maximum 2.5 MB per file through Vercel.'}</small>
-          {moduleName === 'Products' && <select value={purpose} onChange={(event) => setPurpose(event.target.value)}><option value="product">Product image</option><option value="listing">Product listing image</option></select>}
+          {moduleName === 'Products' && <>
+            <label htmlFor="product-image-purpose">Image purpose</label>
+            <select id="product-image-purpose" value={purpose} onChange={(event) => setPurpose(event.target.value)}>
+              <option value="product">Product image</option>
+              <option value="listing">Product listing image</option>
+            </select>
+          </>}
         </div>}
         {isLedgerStockField(moduleName, 'Stock_Qty') && <div className="field full"><span className="helper-text">Stock is written only through the centralized inventory ledger.</span></div>}
         {moduleName === 'Design_Tasks' && <div className="field full"><span className="helper-text">Each design upload is versioned and linked to this task. Approval actions remain in the Approvals module.</span></div>}
