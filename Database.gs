@@ -152,6 +152,9 @@ function saveRecord(payload) {
   Object.keys(record).forEach(function (field) {
     cleanRecord[field] = normalizeCellValue_(record[field], field);
   });
+  if (sheetName === 'Products' && !record.ID && !String(cleanRecord.SKU || '').trim()) {
+    cleanRecord.SKU = generateProductSku_(id);
+  }
   REQUIRED_FIELDS[sheetName] && REQUIRED_FIELDS[sheetName].forEach(function (field) {
     const value = existingRow ? getCurrentRecordValue_(sheet, existingRow, headers[field]) : undefined;
     const nextValue = cleanRecord[field] !== undefined ? cleanRecord[field] : value;
@@ -233,6 +236,12 @@ function saveRecord(payload) {
   } finally {
     lock.releaseLock();
   }
+}
+
+function generateProductSku_(recordId) {
+  const compactId = String(recordId).replace(/[^a-z0-9]/gi, '').toUpperCase();
+  if (compactId.length < 16) throw new Error('Could not generate an ERP product SKU.');
+  return 'MLX-' + compactId.substring(0, 16);
 }
 
 function validateSalesTargetRecord_(record) {

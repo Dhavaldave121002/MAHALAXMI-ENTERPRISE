@@ -452,7 +452,9 @@ function RecordEditor({ moduleName, language, schema, required, record, allowUpl
   });
   const [files, setFiles] = useState<File[]>([]);
   const [purpose, setPurpose] = useState('product');
-  const fields = schema.filter((field) => !SERVER_FIELDS.has(field) && !isLedgerStockField(moduleName, field));
+  const fields = schema.filter((field) => !SERVER_FIELDS.has(field)
+    && !isLedgerStockField(moduleName, field)
+    && !(moduleName === 'Products' && field === 'SKU'));
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -473,6 +475,11 @@ function RecordEditor({ moduleName, language, schema, required, record, allowUpl
   return <Modal language={language} title={`${translate(language, record ? 'Edit record' : 'New record')} · ${translate(language, moduleName.replace(/_/g, ' '))}`} onClose={onClose} wide>
     <form onSubmit={submit}>
       <div className="form-grid">
+        {moduleName === 'Products' && <div className="field full"><span className="helper-text">
+          {record?.SKU
+            ? `${translate(language, 'ERP product code')}: ${record.SKU}. ${translate(language, 'Platform SKUs are managed separately in Product Listings.')}`
+            : translate(language, 'ERP product code is generated automatically when you save. Platform SKUs are managed separately in Product Listings.')}
+        </span></div>}
         {fields.map((field) => <div className={`field ${isLongField(field) ? 'full' : ''}`} key={field}>
           <label className={required.includes(field) ? 'required' : ''} htmlFor={`field-${field}`}>
             {moduleName === 'Machines' && field === 'Machine_Name'

@@ -119,6 +119,7 @@ The owner must choose an Apps Script web-app access setting reachable by the Ver
 - QC-pass releases, receipts, sales reservations/dispatch, returns, and transfers are validated server-side; stock movements require unique idempotency keys.
 - Generic record create and update permissions are checked separately; stock cannot be edited by bypassing the ledger.
 - Every record write uses server-generated IDs, timestamps, employee identity, validation, duplicate checks, and audit history.
+- New Products records receive an ERP-owned internal SKU automatically on save; platform-specific SKUs stay separate in `Product_Listings.Platform_SKU`. Inventory records link to the master product by `Product_ID`.
 - Design uploads receive versions and preserve supersession metadata.
 - Files are private by default. Users need both ERP module permission and actual Drive access to preview private files.
 - Product labels use existing `Product_Listings`: the dashboard generates one printable Code 128 PDF per listing with the ERP SKU, and users with listing-upload permission can attach an official PDF (up to 2.5 MB). Supervisors can view and download only these label records/PDFs; they do not receive general Product or Product Listings access. Generated labels are not marketplace shipping/FNSKU labels, and no marketplace API is called.
