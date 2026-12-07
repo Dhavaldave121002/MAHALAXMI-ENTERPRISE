@@ -851,9 +851,10 @@ function DepartmentView({ name, department, bootstrap, snapshot, language, onOpe
           <button className="module-card department-module-card" key={module} onClick={() => onOpenModule(module)}>
             <span className="department-module-top">
               <span className="module-icon"><ModuleIcon name={module} /></span>
-              <span className="module-count">{formatNumber(snapshot?.counts[module])}</span>
+              <span className="module-count"><b>{formatNumber(snapshot?.counts[module])}</b><small>{translate(language, 'records')}</small></span>
             </span>
             <span className="department-module-copy"><b>{translate(language, module.replace(/_/g, ' '))}</b><small>{translate(language, bootstrap.writableModules.includes(module) ? 'Read & update' : 'Read only')}</small></span>
+            <ArrowRight className="department-module-arrow" size={17} aria-hidden="true" />
           </button>
         ))}
       </div>
