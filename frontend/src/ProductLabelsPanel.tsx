@@ -36,6 +36,14 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'The label request failed. Please retry.';
 }
 
+function labelsLoadErrorMessage(error: unknown): string {
+  const message = errorMessage(error);
+  if (/unsupported ERP API action/i.test(message)) {
+    return 'The connected Apps Script version is outdated. An administrator must deploy the latest Apps Script version, then reload this page.';
+  }
+  return message;
+}
+
 function safeFilePart(value: string): string {
   return value.replace(/[<>:"/\\|?*\x00-\x1f]/g, '-').trim() || 'product';
 }
@@ -235,7 +243,7 @@ export default function ProductLabelsPanel({ accessToken, cacheScope, canUpload 
       ) : labelsQuery.isError ? (
         <div className="label-query-error" role="alert">
           <b>Platform labels could not be loaded.</b>
-          <span>{errorMessage(labelsQuery.error)}</span>
+          <span>{labelsLoadErrorMessage(labelsQuery.error)}</span>
           <button className="button secondary compact" onClick={() => labelsQuery.refetch()}>Retry</button>
         </div>
       ) : !records.length ? (

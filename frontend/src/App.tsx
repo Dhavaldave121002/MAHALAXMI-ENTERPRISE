@@ -515,6 +515,15 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
     { module: 'Dispatch', description: 'Process outgoing orders.' },
     { module: 'Returns', description: 'Process returned orders.' },
   ].filter((item) => bootstrap.modules.includes(item.module));
+  const productLabelsPanel = canViewProductLabels && (
+    <Suspense fallback={<LoadingState message="Loading product label tools..." />}>
+      <ProductLabelsPanel
+        accessToken={accessToken}
+        cacheScope={`${bootstrap.user}:${bootstrap.role}`}
+        canUpload={bootstrap.uploadableModules.includes('Product_Listings')}
+      />
+    </Suspense>
+  );
 
   return (
     <>
@@ -610,6 +619,7 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
             </button>;
           })}
         </section>
+        {productLabelsPanel}
       </> : <>
         {canViewProductCatalog && <>
           <SectionHeading icon={PackageCheck} title="Product catalog" description={bootstrap.modules.includes('Products')
@@ -627,6 +637,7 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
               : <EmptyCard message="No product records yet." />}
           </section>
         </>}
+        {productLabelsPanel}
 
         <SectionHeading icon={LayoutDashboard} title="Department dashboards" description="Select a square card to open its dashboard. You’ll only see modules your role can access." />
         <section className="department-grid">
@@ -639,14 +650,6 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
           ))}
         </section>
       </>}
-
-      {canViewProductLabels && <Suspense fallback={<LoadingState message="Loading product label tools..." />}>
-        <ProductLabelsPanel
-          accessToken={accessToken}
-          cacheScope={`${bootstrap.user}:${bootstrap.role}`}
-          canUpload={bootstrap.uploadableModules.includes('Product_Listings')}
-        />
-      </Suspense>}
 
       {bootstrap.modules.includes('Marketplace_Orders') && <>
         <SectionHeading icon={ShoppingBag} title="Marketplace channels" description="Marketplace order activity by platform." />

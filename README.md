@@ -104,12 +104,12 @@ Administrators manage targets in **Sales & CRM → Sales Targets**. Add one reco
 ### Deploy the Apps Script API
 
 1. Authorize required Google Drive/Sheets scopes as the owner.
-2. Deploy a Web App executing as its deploying owner. Its data and auth operations require the matching `ERP_PROXY_TOKEN`.
+2. In Apps Script, open **Deploy → Manage deployments**, edit the existing Web App deployment, select **New version**, and deploy it. The deployed version must include the latest `WebApp.gs` and `Operations.gs`; saving editor files alone does not update the live API.
 3. Copy the actual `/exec` URL to Vercel's `GAS_API_URL`.
 4. Configure `ERP_PROXY_TOKEN` in both Apps Script and Vercel. Configure `ERP_SESSION_SECRET` and `ERP_PASSWORD_PEPPER` only in Apps Script.
 5. Deploy the frontend and create the initial Admin account as described above.
 
-The owner must choose an Apps Script web-app access setting reachable by the Vercel server function. Keep proxy secrets server-only and rotate them if exposed. Apps Script validates signed access sessions and resolves the user's active ERP role on each request; a forwarded email alone never grants access.
+The owner must choose an Apps Script web-app access setting reachable by the Vercel server function. If a redeployment creates a new `/exec` URL, update `GAS_API_URL` in Vercel and redeploy the frontend. For local development, restart Vite after changing `frontend/.env.local`. Keep proxy secrets server-only and rotate them if exposed. Apps Script validates signed access sessions and resolves the user's active ERP role on each request; a forwarded email alone never grants access.
 
 ## Data, uploads, and permissions
 
