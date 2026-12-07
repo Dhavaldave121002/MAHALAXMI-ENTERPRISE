@@ -85,7 +85,7 @@ const REQUIRED_FIELDS = {
   Users: ['Email', 'Role_ID', 'Status'],
   Roles: ['Role_Name', 'Status'],
   Permissions: ['Role_ID', 'Module_Name'],
-  Products: ['SKU', 'Product_Name', 'Cost_Price'],
+  Products: ['SKU', 'Product_Name'],
   Product_Categories: ['Category_Name'],
   Product_Variants: ['Product_ID', 'Variant_SKU', 'Variant_Name'],
   Product_Listings: ['Product_ID', 'Platform', 'Platform_SKU', 'Idempotency_Key'],

@@ -84,6 +84,27 @@ test('new products get an ERP SKU automatically when no SKU is provided', () => 
   assert.equal(rows[0][4], result.record.SKU);
 });
 
+test('new catalog products can be saved without cost until a sales item is recorded', () => {
+  const { context, rows } = createProductSaveContext();
+  const result = context.saveRecord({
+    sheetName: 'Products',
+    record: { Product_Name: 'Insulated Roti Cover' },
+  });
+
+  assert.equal(result.record.Product_Name, 'Insulated Roti Cover');
+  assert.equal(result.record.SKU, 'MLX-12345678ABCDEFAB');
+  assert.equal(result.record.Cost_Price, '');
+  assert.equal(rows[0][8], '');
+});
+
+test('a provided product cost must still be greater than zero', () => {
+  const { context } = createProductSaveContext();
+  assert.throws(() => context.saveRecord({
+    sheetName: 'Products',
+    record: { Product_Name: 'Insulated Roti Cover', Cost_Price: 0 },
+  }), /Cost_Price must be greater than zero when provided/);
+});
+
 test('sales order item cost is copied from the product and cannot be supplied by the client', () => {
   const productHeaders = ['ID', 'SKU', 'Product_Name', 'Cost_Price'];
   const orderHeaders = ['ID', 'Order_Number', 'Order_Date', 'Status'];
@@ -155,6 +176,12 @@ test('sales order item cost is copied from the product and cannot be supplied by
   assert.equal(record.Unit_Cost_Price, 40);
   assert.equal(record.Discount_Amount, 0);
   assert.equal(record.Refund_Amount, 0);
+
+  rowsByName.Products.rows[0][3] = '';
+  assert.throws(() => context.prepareSalesOrderItemRecord_({
+    ...record,
+    Unit_Cost_Price: undefined,
+  }, 0, sheet, headerMap(rowsByName.Sales_Order_Items)), /Add a positive Cost_Price to the product/);
 
   const maliciousContext = {
     normalizeModuleName_: (name) => name,

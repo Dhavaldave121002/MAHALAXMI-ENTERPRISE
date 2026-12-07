@@ -353,7 +353,8 @@ const translations: Record<UiLanguage, Record<string, string>> = {
     'Line platform fee share': 'વસ્તુ દીઠ પ્લેટફોર્મ ફી',
     'Line courier fee share': 'વસ્તુ દીઠ કુરિયર ફી',
     'Line refund excluding GST': 'GST સિવાયનું રિફંડ',
-    'Enter the product cost; it is saved with each order item for profit reporting.': 'ઉત્પાદન ખર્ચ દાખલ કરો; નફાના હિસાબ માટે તે દરેક ઓર્ડર સાથે સાચવાશે.',
+    'Product cost is optional when adding a catalog item. Add it before recording a sales item for accurate profit reports; set each platform price in Product Listings.': 'કૅટલોગમાં ઉત્પાદન ઉમેરતી વખતે ખર્ચ વૈકલ્પિક છે. નફાના સાચા અહેવાલ માટે વેચાણ નોંધતાં પહેલાં ખર્ચ ઉમેરો; દરેક પ્લેટફોર્મની કિંમત Product Listingsમાં મૂકો.',
+    'The Apps Script backend still requires product cost. Deploy the updated Apps Script, then retry.': 'Apps Script બૅકએન્ડમાં હજી ઉત્પાદન ખર્ચ જરૂરી છે. અપડેટ કરેલી Apps Script ડિપ્લોય કરો અને ફરી પ્રયાસ કરો.',
     'Cost Price': 'ઉત્પાદન ખર્ચ',
   },
   hi: {
@@ -700,7 +701,8 @@ const translations: Record<UiLanguage, Record<string, string>> = {
     'Line platform fee share': 'वस्तु का प्लेटफ़ॉर्म शुल्क हिस्सा',
     'Line courier fee share': 'वस्तु का कूरियर शुल्क हिस्सा',
     'Line refund excluding GST': 'GST को छोड़कर वस्तु का रिफंड',
-    'Enter the product cost; it is saved with each order item for profit reporting.': 'लाभ रिपोर्ट के लिए उत्पाद लागत दर्ज करें; यह हर ऑर्डर के साथ सेव होगी।',
+    'Product cost is optional when adding a catalog item. Add it before recording a sales item for accurate profit reports; set each platform price in Product Listings.': 'कैटलॉग में उत्पाद जोड़ते समय लागत वैकल्पिक है। सही लाभ रिपोर्ट के लिए बिक्री दर्ज करने से पहले लागत जोड़ें; हर प्लेटफॉर्म की कीमत Product Listings में दर्ज करें।',
+    'The Apps Script backend still requires product cost. Deploy the updated Apps Script, then retry.': 'Apps Script बैकएंड में अभी भी उत्पाद लागत जरूरी है। अपडेट की गई Apps Script डिप्लॉय करें और फिर प्रयास करें।',
     'Cost Price': 'उत्पाद लागत',
   },
 };

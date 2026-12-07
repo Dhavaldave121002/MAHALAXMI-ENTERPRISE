@@ -69,7 +69,8 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
   const queryClient = useQueryClient();
 
   const schema = bootstrap.schemas[moduleName] || [];
-  const required = bootstrap.requiredFields[moduleName] || [];
+  const required = (bootstrap.requiredFields[moduleName] || [])
+    .filter((field) => !(moduleName === 'Products' && field === 'Cost_Price'));
   const canWrite = bootstrap.writableModules.includes(moduleName);
   const canCreate = bootstrap.creatableModules.includes(moduleName);
   const canUpdate = bootstrap.updatableModules.includes(moduleName);
@@ -149,7 +150,16 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
         await queryClient.invalidateQueries({ queryKey: ['monthly-accounting'] });
       }
     },
-    onError: (error) => setNotice({ type: 'error', text: error instanceof Error ? error.message : 'Record could not be saved.' }),
+    onError: (error) => {
+      const message = error instanceof Error ? error.message : 'Record could not be saved.';
+      const isOldProductCostValidation = moduleName === 'Products' && message === 'Cost_Price must be greater than zero.';
+      setNotice({
+        type: 'error',
+        text: isOldProductCostValidation
+          ? 'The Apps Script backend still requires product cost. Deploy the updated Apps Script, then retry.'
+          : message,
+      });
+    },
   });
 
   const createUserMutation = useMutation({
@@ -508,7 +518,7 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
           {record?.SKU
             ? `${translate(language, 'ERP product code')}: ${record.SKU}. ${translate(language, 'Platform SKUs are managed separately in Product Listings.')}`
             : translate(language, 'ERP product code is generated automatically when you save. Platform SKUs are managed separately in Product Listings.')}
-          {' '}{translate(language, 'Enter the product cost; it is saved with each order item for profit reporting.')}
+          {' '}{translate(language, 'Product cost is optional when adding a catalog item. Add it before recording a sales item for accurate profit reports; set each platform price in Product Listings.')}
         </span></div>}
         {moduleName === 'Sales_Order_Items' && <div className="field full">
           <span className="helper-text">{translate(language, 'Enter a tax-inclusive unit price. Enter GST, discount, refund and fee amounts as line totals; change the zero defaults when applicable. Refunds exclude GST. Add one row per product; split order-level fees across rows. Product cost is saved automatically.')}</span>

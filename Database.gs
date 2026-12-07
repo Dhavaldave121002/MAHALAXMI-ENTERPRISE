@@ -157,8 +157,12 @@ function saveRecord(payload) {
   }
   if (sheetName === 'Products') {
     const currentCost = existingRow ? getCurrentRecordValue_(sheet, existingRow, headers.Cost_Price) : undefined;
-    const costPrice = Number(cleanRecord.Cost_Price !== undefined ? cleanRecord.Cost_Price : currentCost);
-    if (!isFinite(costPrice) || costPrice <= 0) throw new Error('Cost_Price must be greater than zero.');
+    const costValue = cleanRecord.Cost_Price !== undefined ? cleanRecord.Cost_Price : currentCost;
+    const hasCost = costValue !== undefined && costValue !== null && String(costValue).trim() !== '';
+    const costPrice = hasCost ? Number(costValue) : null;
+    if (hasCost && (!isFinite(costPrice) || costPrice <= 0)) {
+      throw new Error('Cost_Price must be greater than zero when provided.');
+    }
   }
   if (sheetName === 'Expenses') {
     const currentAmount = existingRow ? getCurrentRecordValue_(sheet, existingRow, headers.Amount) : undefined;
