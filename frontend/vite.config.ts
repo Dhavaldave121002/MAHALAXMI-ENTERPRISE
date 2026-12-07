@@ -30,6 +30,8 @@ function localApiPlugin(env: Record<string, string>) {
     'uploadFile',
     'searchFiles',
     'getAuthorizedFilePreview',
+    'getProductLabelDownloads',
+    'getAuthorizedLabelPdf',
     'postInventoryMovement',
     'releaseQcStock',
   ]);
