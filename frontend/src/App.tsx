@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { callErp } from './api';
 import { getAuthBootstrap, refreshErpSession, signInWithEmail, signOutFromErp } from './auth';
+import { DELIVERY_PARTNERS } from './deliveryPartners';
 import type { Bootstrap, ConnectionItem, DashboardSnapshot, MonthlyAccountingPage, ProductionSummary, ProductCard as ProductRecord } from './types';
 
 const ModuleScreen = lazy(() => import('./ModuleScreen'));
@@ -659,6 +660,27 @@ function Overview({ bootstrap, snapshot, accessToken, departments, onOpenDepartm
               </span>
             </button>;
           })}
+        </section>
+      </>}
+
+      {bootstrap.modules.includes('Dispatch') && <>
+        <SectionHeading icon={Truck} title="Delivery partners" description="Choose a delivery partner to view its dispatch records." />
+        <section className="delivery-grid">
+          {DELIVERY_PARTNERS.map((partner) => (
+            <button
+              className="delivery-card"
+              key={partner.name}
+              aria-label={`${partner.name} dispatches`}
+              onClick={() => onOpenModule('Dispatch', partner.name)}
+            >
+              <span className={`delivery-mark${partner.logo ? '' : ' delivery-mark-fallback'}`}>
+                {partner.logo
+                  ? <img src={partner.logo} alt="" loading="lazy" />
+                  : partner.mark}
+              </span>
+              <span className="delivery-name">{partner.name}</span>
+            </button>
+          ))}
         </section>
       </>}
 

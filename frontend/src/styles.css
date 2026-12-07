@@ -168,6 +168,13 @@ h1, h2, h3, p { margin-top: 0; }
 .platform-mark { display: grid; width: 80px; height: 80px; flex: none; overflow: hidden; place-items: center; }
 .platform-mark img { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; object-position: center; }
 .platform-mark-fallback { display: grid; width: 64px; height: 64px; place-items: center; border: 1px solid #e6ebf2; border-radius: 50%; background: #fff; color: #b51f37; }
+.delivery-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 8px; }
+.delivery-card { display: grid; min-width: 0; min-height: 112px; justify-items: center; align-content: center; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 11px; background: #fff; }
+.delivery-card:hover { border-color: #a6c1df; background: #f9fcff; }
+.delivery-mark { display: grid; width: 66px; height: 58px; place-items: center; color: #20517f; font-size: 15px; font-weight: 800; }
+.delivery-mark img { display: block; width: 100%; height: 100%; object-fit: contain; object-position: center; }
+.delivery-mark-fallback { border: 1px solid #e6ebf2; border-radius: 10px; background: #f6f9fc; }
+.delivery-name { color: #2b425f; font-size: 11px; font-weight: 700; text-align: center; }
 .status-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
 .status-card { display: flex; min-width: 0; gap: 8px; padding: 9px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
 .status-dot { width: 8px; height: 8px; flex: none; margin-top: 3px; border-radius: 50%; background: #d6a53f; }
@@ -332,7 +339,7 @@ tbody tr:hover { background: #fbfdff; }
   .production-breakdown-grid { grid-template-columns: 1fr; }
   .department-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .department-module-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  .platform-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .platform-grid, .delivery-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .topbar { grid-template-columns: 1fr 1fr 1.25fr; }
 }
 @media (max-width: 920px) {
@@ -378,7 +385,7 @@ tbody tr:hover { background: #fbfdff; }
   .flow-icon { width: 29px; height: 29px; }
   .flow-copy b { font-size: 8px; }
   .flow-copy small { font-size: 7px; }
-  .platform-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .platform-grid, .delivery-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .product-grid { gap: 7px; }
   .product-image { height: 108px; }
   .status-grid { grid-template-columns: 1fr; }

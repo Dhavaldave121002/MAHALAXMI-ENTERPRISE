@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { callErp, fileToBase64, newIdempotencyKey } from './api';
+import { DELIVERY_PARTNERS } from './deliveryPartners';
 import type { Bootstrap, ErpRecord, FileMetadata, RecordPage } from './types';
 
 const PAGE_SIZE = 25;
@@ -486,8 +487,9 @@ function RecordEditor({ moduleName, schema, required, record, allowUploads, busy
           ) : isLongField(field) ? (
             <textarea id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)} maxLength={50000} />
           ) : (
-            <input id={`field-${field}`} type={inputType(field)} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)} min={field === 'Target_Order_Count' ? 1 : undefined} step={field === 'Target_Order_Count' ? 1 : isNumericField(field) ? 'any' : undefined} placeholder={moduleName === 'Machines' && field === 'Machine_Name' ? 'e.g. Stitching Machine' : moduleName === 'Sales_Targets' && field === 'Target_Email' ? 'sales.user@company.com' : undefined} />
+            <input id={`field-${field}`} type={inputType(field)} list={moduleName === 'Dispatch' && field === 'Carrier' ? 'delivery-partner-options' : undefined} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)} min={field === 'Target_Order_Count' ? 1 : undefined} step={field === 'Target_Order_Count' ? 1 : isNumericField(field) ? 'any' : undefined} placeholder={moduleName === 'Machines' && field === 'Machine_Name' ? 'e.g. Stitching Machine' : moduleName === 'Sales_Targets' && field === 'Target_Email' ? 'sales.user@company.com' : moduleName === 'Dispatch' && field === 'Carrier' ? 'Choose or type a courier' : undefined} />
           )}
+          {moduleName === 'Dispatch' && field === 'Carrier' && <datalist id="delivery-partner-options">{DELIVERY_PARTNERS.map((partner) => <option key={partner.name} value={partner.name} />)}</datalist>}
         </div>)}
         {allowUploads && (record?.ID || moduleName === 'Products') && <div className="field full upload-field">
           <label htmlFor="record-files">{moduleName === 'Products' ? 'Product image(s) for catalog cards' : 'Attach files'}</label>
