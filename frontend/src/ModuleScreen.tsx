@@ -10,6 +10,7 @@ import {
   FileImage,
   FilePlus2,
   FileText,
+  Filter,
   LoaderCircle,
   Paperclip,
   Pencil,
@@ -28,6 +29,9 @@ const PAGE_SIZE = 25;
 const MACHINE_OPERATION_OPTIONS = ['Stitching'];
 type InventoryItemType = 'PRODUCT' | 'RAW_MATERIAL';
 type InventoryItemOption = { id: string; code: string; name: string };
+type ProductCategoryOption = { id: string; name: string; status: string; imageUrl: string };
+type ProductOption = { id: string; name: string; sku: string; status: string };
+type FileMetadataPage = { records: FileMetadata[]; offset: number; limit: number; total: number };
 type SalesOrderItemOptions = {
   orderModules: string[];
   orders: Array<{ id: string; module: string; number: string; date: string; status: string }>;
@@ -58,6 +62,7 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
   const [page, setPage] = useState(0);
   const [searchText, setSearchText] = useState(initialSearch);
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
   const [editing, setEditing] = useState<ErpRecord | null>(null);
   const [showEditor, setShowEditor] = useState(false);
   const [showUserProvisionEditor, setShowUserProvisionEditor] = useState(false);
@@ -91,8 +96,12 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
   }, [moduleName, initialSearch]);
 
   useEffect(() => {
+    setCategoryFilter('');
+  }, [moduleName]);
+
+  useEffect(() => {
     setPage(0);
-  }, [moduleName, debouncedSearch]);
+  }, [moduleName, debouncedSearch, categoryFilter]);
 
   useEffect(() => {
     if (!notice) return;
@@ -100,16 +109,64 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  const recordsQuery = useQuery({
-    queryKey: ['records', moduleName, debouncedSearch, page],
-    queryFn: ({ signal }) => debouncedSearch
-      ? callErp<RecordPage>(accessToken, 'searchRecords', [moduleName, debouncedSearch, { offset, limit: PAGE_SIZE }], signal)
-      : callErp<RecordPage>(accessToken, 'listRecords', [moduleName, { offset, limit: PAGE_SIZE }], signal),
-    placeholderData: (previous) => previous,
+  const categoryOptionsQuery = useQuery({
+    queryKey: ['product-category-options', `${bootstrap.user}:${bootstrap.role}`],
+    queryFn: ({ signal }) => loadProductCategoryOptions(accessToken, signal),
+    enabled: moduleName === 'Products',
+    retry: false,
   });
-  const records = recordsQuery.data?.records || [];
-  const total = recordsQuery.data?.total || 0;
+  const categoryOptions = categoryOptionsQuery.data || [];
+  const categoryNamesById = useMemo(() => new Map(categoryOptions.map((category) => [category.id, category.name])), [categoryOptions]);
+  const productFilters = moduleName === 'Products' && categoryFilter ? { Category_ID: categoryFilter } : undefined;
+  const hasLocalCategorySearch = moduleName === 'Products' && Boolean(categoryFilter && debouncedSearch);
+  const categoryProductsQuery = useQuery({
+    queryKey: ['products-by-category', `${bootstrap.user}:${bootstrap.role}`, categoryFilter],
+    queryFn: ({ signal }) => loadProductRecordsForCategory(accessToken, categoryFilter, signal),
+    enabled: hasLocalCategorySearch,
+    staleTime: 30_000,
+    retry: false,
+  });
+  const filteredCategoryProducts = useMemo(() => {
+    const search = debouncedSearch.toLowerCase();
+    return (categoryProductsQuery.data || []).filter((product) =>
+      [product.Product_Name, product.SKU, product.Description]
+        .some((value) => String(value ?? '').toLowerCase().includes(search)),
+    );
+  }, [categoryProductsQuery.data, debouncedSearch]);
+  const recordsQuery = useQuery({
+    queryKey: ['records', moduleName, debouncedSearch, categoryFilter, page],
+    queryFn: ({ signal }) => {
+      const options = { offset, limit: PAGE_SIZE, ...(productFilters ? { filters: productFilters } : {}) };
+      return debouncedSearch
+        ? callErp<RecordPage>(accessToken, 'searchRecords', [moduleName, debouncedSearch, options], signal)
+        : callErp<RecordPage>(accessToken, 'listRecords', [moduleName, options], signal);
+    },
+    enabled: !hasLocalCategorySearch,
+    placeholderData: (previous) => moduleName === 'Products' ? undefined : previous,
+  });
+  const categoryImagesQuery = useQuery({
+    queryKey: ['product-category-images', `${bootstrap.user}:${bootstrap.role}`],
+    queryFn: ({ signal }) => loadCategoryImages(accessToken, signal),
+    enabled: moduleName === 'Product_Categories',
+    retry: false,
+  });
+  const categoryImagesById = useMemo(() => new Map<string, string>(
+    (categoryImagesQuery.data || [])
+      .filter((file) => String(file.Purpose || '').toLowerCase() === 'category' && file.Media_Type === 'IMAGE' && file.Preview_URL)
+      .map((file) => [file.Record_ID, file.Preview_URL] as const),
+  ), [categoryImagesQuery.data]);
+  const records = hasLocalCategorySearch
+    ? filteredCategoryProducts.slice(offset, offset + PAGE_SIZE)
+    : recordsQuery.data?.records || [];
+  const total = hasLocalCategorySearch ? filteredCategoryProducts.length : recordsQuery.data?.total || 0;
+  const recordsPending = hasLocalCategorySearch ? categoryProductsQuery.isPending : recordsQuery.isPending;
+  const recordsFetching = hasLocalCategorySearch ? categoryProductsQuery.isFetching : recordsQuery.isFetching;
+  const recordsError = hasLocalCategorySearch ? categoryProductsQuery.error : recordsQuery.error;
+  const recordsHasError = hasLocalCategorySearch ? categoryProductsQuery.isError : recordsQuery.isError;
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const visibleStart = total ? offset + 1 : 0;
+  const visibleEnd = Math.min(offset + records.length, total);
+  const hasProductFilters = moduleName === 'Products' && Boolean(searchText.trim() || categoryFilter);
 
   const saveMutation = useMutation({
     mutationFn: async (input: SaveInput) => {
@@ -143,6 +200,15 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
         ? { type: 'error', text: `${moduleName.replace(/_/g, ' ')} record saved, but an attachment failed to upload (${result.uploadFailure}). Edit the record to retry.` }
         : { type: 'success', text: `${moduleName.replace(/_/g, ' ')} record saved${result.uploaded ? `; ${result.uploaded} file(s) uploaded` : ''}.` });
       await invalidateModuleQueries(queryClient, moduleName);
+      if (moduleName === 'Products') {
+        await queryClient.invalidateQueries({ queryKey: ['products-by-category'] });
+      }
+      if (moduleName === 'Product_Categories') {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['product-category-images'] }),
+          queryClient.invalidateQueries({ queryKey: ['product-category-options'] }),
+        ]);
+      }
       if (['Sales_Order_Items', 'D2C_Orders', 'Marketplace_Orders', 'B2B_Orders', 'Expenses'].includes(moduleName)) {
         await queryClient.invalidateQueries({ queryKey: ['monthly-profit-and-loss'] });
       }
@@ -285,6 +351,12 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
   const showMovementAction = (isBalance || isLedger) && canMoveStock;
   const showTransferAction = moduleName === 'Stock_Transfers' && canCreate && canMoveStock;
   const pageTitle = translate(language, moduleName.replace(/_/g, ' '));
+  const searchPlaceholder = moduleName === 'Products'
+    ? translate(language, 'Search products by name, SKU or description')
+    : `${translate(language, 'Search')} ${pageTitle.toLowerCase()}…`;
+  const paginationSummary = moduleName === 'Products'
+    ? `${translate(language, 'Showing')} ${formatCount(visibleStart)}-${formatCount(visibleEnd)} ${translate(language, 'of')} ${formatCount(total)} ${translate(language, total === 1 ? 'product' : 'products')} · ${translate(language, 'Page')} ${Math.min(page + 1, pageCount)} ${translate(language, 'of')} ${pageCount}`
+    : `${translate(language, 'Page')} ${Math.min(page + 1, pageCount)} ${translate(language, 'of')} ${pageCount} · ${PAGE_SIZE} ${translate(language, 'per page')}`;
 
   return (
     <section className="module-screen">
@@ -314,23 +386,71 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
       )}
 
       <section className="table-panel">
-        <div className="table-toolbar">
-          <label className="search-box"><Search size={16} /><input value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder={`${translate(language, 'Search')} ${pageTitle.toLowerCase()}…`} aria-label={`${translate(language, 'Search')} ${pageTitle}`} /></label>
-          <span className="table-meta">{recordsQuery.isFetching ? translate(language, 'Refreshing…') : `${formatCount(total)} ${translate(language, total === 1 ? 'record' : 'records')}`}</span>
+        <div className={`table-toolbar${moduleName === 'Products' ? ' products-toolbar' : ''}`}>
+          <label className="search-box"><Search size={16} /><input value={searchText} onChange={(event) => {
+            setSearchText(event.target.value);
+            setPage(0);
+          }} placeholder={searchPlaceholder} aria-label={`${translate(language, 'Search')} ${pageTitle}`} /></label>
+          {moduleName === 'Products' && <label className="product-category-filter">
+            <Filter size={15} aria-hidden="true" />
+            <select
+              value={categoryFilter}
+              onChange={(event) => {
+                setCategoryFilter(event.target.value);
+                setPage(0);
+              }}
+              aria-label={translate(language, 'Filter by category')}
+              disabled={categoryOptionsQuery.isPending || categoryOptionsQuery.isError}
+            >
+              <option value="">{translate(language, categoryOptionsQuery.isPending ? 'Loading categories…' : categoryOptionsQuery.isError ? 'Categories unavailable' : 'All categories')}</option>
+              {categoryOptions.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+            </select>
+          </label>}
+          {hasProductFilters && <button className="button secondary compact clear-product-filters" onClick={() => {
+            setSearchText('');
+            setCategoryFilter('');
+            setPage(0);
+          }}>{translate(language, 'Clear filters')}</button>}
+          <span className="table-meta">{recordsFetching
+            ? translate(language, 'Refreshing…')
+            : `${formatCount(total)} ${translate(language, moduleName === 'Products' ? total === 1 ? 'product' : 'products' : total === 1 ? 'record' : 'records')}`}</span>
         </div>
-        {recordsQuery.isPending ? (
-          <div className="table-state"><LoaderCircle className="spin-icon" size={20} /> {translate(language, 'Loading authorized records…')}</div>
-        ) : recordsQuery.isError ? (
-          <div className="table-error"><b>{translate(language, 'Records could not be loaded.')}</b><span>{recordsQuery.error instanceof Error ? translate(language, recordsQuery.error.message) : translate(language, 'Try again.')}</span><button className="button secondary" onClick={() => recordsQuery.refetch()}>{translate(language, 'Retry')}</button></div>
+        {moduleName === 'Products' && categoryOptionsQuery.isError && <div className="table-error compact-error">
+          <span>{translate(language, 'Categories could not be loaded.')}</span>
+          <button className="button secondary compact" onClick={() => categoryOptionsQuery.refetch()}>{translate(language, 'Retry')}</button>
+        </div>}
+        {moduleName === 'Product_Categories' && categoryImagesQuery.isError && <div className="table-error compact-error">{translate(language, 'Category images could not be loaded.')}</div>}
+        {recordsPending ? (
+          moduleName === 'Products'
+            ? <ProductTableSkeleton columns={columns} language={language} />
+            : <div className="table-state"><LoaderCircle className="spin-icon" size={20} /> {translate(language, 'Loading authorized records…')}</div>
+        ) : recordsHasError ? (
+          <div className="table-error"><b>{translate(language, 'Records could not be loaded.')}</b><span>{recordsError instanceof Error ? translate(language, recordsError.message) : translate(language, 'Try again.')}</span><button className="button secondary" onClick={() => {
+            if (hasLocalCategorySearch) void categoryProductsQuery.refetch();
+            else void recordsQuery.refetch();
+          }}>{translate(language, 'Retry')}</button></div>
         ) : records.length === 0 ? (
-          <div className="table-empty"><FileText size={23} /><b>{translate(language, debouncedSearch ? 'No matching records.' : 'No records yet.')}</b><span>{translate(language, debouncedSearch ? 'Try a different search term.' : moduleName === 'Users' && showCreate ? 'Create the first login-enabled ERP user.' : showCreate ? 'Create the first record for this module.' : 'No records are available for this module.')}</span></div>
+          <div className="table-empty"><FileText size={23} /><b>{translate(language, debouncedSearch || (moduleName === 'Products' && categoryFilter) ? 'No matching records.' : 'No records yet.')}</b><span>{translate(language, debouncedSearch || (moduleName === 'Products' && categoryFilter)
+            ? categoryFilter && !debouncedSearch ? 'Try another category or clear filters.' : 'Try a different search term.'
+            : moduleName === 'Users' && showCreate ? 'Create the first login-enabled ERP user.' : showCreate ? 'Create the first record for this module.' : 'No records are available for this module.')}</span></div>
         ) : (
           <div className="table-wrap">
             <table>
-              <thead><tr>{columns.map((field) => <th key={field}>{translate(language, field.replace(/_/g, ' '))}</th>)}<th className="actions-heading">{translate(language, 'Actions')}</th></tr></thead>
+              <thead><tr>{columns.map((field) => <th key={field}>{translate(language, moduleName === 'Products' && field === 'Category_ID' ? 'Product category' : field.replace(/_/g, ' '))}</th>)}<th className="actions-heading">{translate(language, 'Actions')}</th></tr></thead>
               <tbody>
                 {records.map((record) => <tr key={String(record.ID)}>
-                  {columns.map((field) => <td key={field} data-label={translate(language, field.replace(/_/g, ' '))} className={field === 'ID' ? 'record-id' : ''}>{formatCell(record[field])}</td>)}
+                  {columns.map((field) => <td key={field} data-label={translate(language, moduleName === 'Products' && field === 'Category_ID' ? 'Product category' : field.replace(/_/g, ' '))} className={field === 'ID' ? 'record-id' : ''}>
+                    {moduleName === 'Product_Categories' && field === 'Category_Name' ? (
+                      <span className="category-name-cell">
+                        <span className="category-image-thumb">{categoryImagesById.has(String(record.ID))
+                          ? <img src={categoryImagesById.get(String(record.ID))} alt={`${String(record.Category_Name || 'Category')} category`} loading="lazy" referrerPolicy="no-referrer" />
+                          : <FileImage size={16} aria-hidden="true" />}</span>
+                        {formatCell(record[field])}
+                      </span>
+                    ) : moduleName === 'Products' && field === 'Category_ID'
+                      ? categoryNamesById.get(String(record[field] || '')) || formatCell(record[field])
+                      : formatCell(record[field])}
+                  </td>)}
                   <td data-label={translate(language, 'Actions')} className="actions-cell">
                     <div className="row-actions">
                       <button className="table-action" onClick={() => setViewing(record)} title={translate(language, 'View record')}><Eye size={13} /><span>{translate(language, 'View')}</span></button>
@@ -345,8 +465,8 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
           </div>
         )}
         <footer className="pagination">
-          <span>{translate(language, 'Page')} {Math.min(page + 1, pageCount)} {translate(language, 'of')} {pageCount} · {PAGE_SIZE} {translate(language, 'per page')}</span>
-          <div><button className="button secondary compact" onClick={() => setPage((value) => Math.max(0, value - 1))} disabled={page === 0 || recordsQuery.isFetching}><ChevronLeft size={14} /> {translate(language, 'Previous')}</button><button className="button secondary compact" onClick={() => setPage((value) => value + 1)} disabled={page + 1 >= pageCount || recordsQuery.isFetching}>{translate(language, 'Next')} <ChevronRight size={14} /></button></div>
+          <span>{paginationSummary}</span>
+          <div><button className="button secondary compact" onClick={() => setPage((value) => Math.max(0, value - 1))} disabled={page === 0 || recordsFetching}><ChevronLeft size={14} /> {translate(language, 'Previous')}</button><button className="button secondary compact" onClick={() => setPage((value) => value + 1)} disabled={page + 1 >= pageCount || recordsFetching}>{translate(language, 'Next')} <ChevronRight size={14} /></button></div>
         </footer>
       </section>
 
@@ -482,16 +602,39 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
     return result;
   });
   const [files, setFiles] = useState<File[]>([]);
-  const [purpose, setPurpose] = useState('product');
+  const [purpose, setPurpose] = useState(moduleName === 'Product_Categories' ? 'category' : 'product');
+  useEffect(() => {
+    setPurpose(moduleName === 'Product_Categories' ? 'category' : 'product');
+  }, [moduleName]);
   const salesOrderItemOptionsQuery = useQuery({
     queryKey: ['sales-order-item-options', cacheScope, moduleName],
     queryFn: ({ signal }) => callErp<SalesOrderItemOptions>(accessToken, 'getSalesOrderItemOptions', [], signal),
     enabled: moduleName === 'Sales_Order_Items',
     retry: false,
   });
+  const categoryOptionsQuery = useQuery({
+    queryKey: ['product-category-options', cacheScope],
+    queryFn: ({ signal }) => loadProductCategoryOptions(accessToken, signal),
+    enabled: moduleName === 'Products',
+    retry: false,
+  });
+  const productionProductOptionsQuery = useQuery({
+    queryKey: ['production-product-options', cacheScope],
+    queryFn: ({ signal }) => loadProductionProductOptions(accessToken, signal),
+    enabled: moduleName === 'Production_Entries',
+    retry: false,
+  });
+  const categoryOptions = (categoryOptionsQuery.data || []).filter(
+    (category) => category.status === 'ACTIVE' || category.id === String(record?.Category_ID || ''),
+  );
+  const productionProductOptions = (productionProductOptionsQuery.data || []).filter(
+    (product) => product.status === 'ACTIVE' || product.id === String(values.Product_ID || ''),
+  );
+  const selectedCategory = categoryOptions.find((category) => category.id === values.Category_ID);
   const fields = schema.filter((field) => !SERVER_FIELDS.has(field)
     && !isLedgerStockField(moduleName, field)
     && !(moduleName === 'Products' && field === 'SKU')
+    && !(moduleName === 'Production_Entries' && field === 'Idempotency_Key')
     && !(moduleName === 'Sales_Order_Items' && field === 'Idempotency_Key'));
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -507,6 +650,7 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
       } else clean[field] = value;
     });
     if (moduleName === 'Sales_Order_Items' && !record) clean.Idempotency_Key = values.Idempotency_Key || newIdempotencyKey();
+    if (moduleName === 'Production_Entries' && !record) clean.Idempotency_Key = values.Idempotency_Key || newIdempotencyKey();
     if (record?.ID) clean.ID = record.ID;
     onSave(clean, files, purpose);
   }
@@ -525,10 +669,25 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
           {salesOrderItemOptionsQuery.isError && <span className="dialog-error">{salesOrderItemOptionsQuery.error instanceof Error ? translate(language, salesOrderItemOptionsQuery.error.message) : translate(language, 'Order and product options could not be loaded.')}</span>}
           {salesOrderItemOptionsQuery.isSuccess && (!salesOrderItemOptionsQuery.data.orders.length || !salesOrderItemOptionsQuery.data.products.length) && <span className="helper-text">{translate(language, 'Add an order and a product with a positive cost price before recording order items.')}</span>}
         </div>}
+        {moduleName === 'Production_Entries' && <div className="field full">
+          <span className="helper-text">{translate(language, 'Select the exact product, then record the operator, time range, quantity, and work details.')}</span>
+          {productionProductOptionsQuery.isError && <span className="dialog-error">{productionProductOptionsQuery.error instanceof Error ? productionProductOptionsQuery.error.message : translate(language, 'Products could not be loaded.')}</span>}
+          {productionProductOptionsQuery.isSuccess && productionProductOptions.length === 0 && <span className="helper-text">{translate(language, 'No products found. Add the product first.')}</span>}
+        </div>}
         {fields.map((field) => <div className={`field ${isLongField(field) ? 'full' : ''}`} key={field}>
           <label className={required.includes(field) ? 'required' : ''} htmlFor={`field-${field}`}>
             {moduleName === 'Machines' && field === 'Machine_Name'
               ? translate(language, 'Machine Name (Work Performed)')
+              : moduleName === 'Production_Entries' && field === 'Product_ID'
+              ? translate(language, 'Product')
+              : moduleName === 'Production_Entries' && field === 'Operator_Name'
+              ? translate(language, 'Operator Name')
+              : moduleName === 'Production_Entries' && field === 'Start_Time'
+              ? translate(language, 'Start Time')
+              : moduleName === 'Production_Entries' && field === 'End_Time'
+              ? translate(language, 'End Time')
+              : moduleName === 'Production_Entries' && field === 'Work_Details'
+              ? translate(language, 'Work Details')
               : moduleName === 'Sales_Order_Items' && field === 'Order_Module'
               ? translate(language, 'Order source')
               : moduleName === 'Sales_Order_Items' && field === 'Order_ID'
@@ -547,6 +706,8 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
               ? translate(language, 'Line courier fee share')
               : moduleName === 'Sales_Order_Items' && field === 'Refund_Amount'
               ? translate(language, 'Line refund excluding GST')
+              : moduleName === 'Products' && field === 'Category_ID'
+              ? translate(language, 'Product category')
               : moduleName === 'Sales_Targets' && field === 'Target_Email'
               ? translate(language, 'Sales / E-commerce User Email')
                 : moduleName === 'Sales_Targets' && field === 'Target_Order_Count'
@@ -562,6 +723,24 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
               <option value="">{translate(language, 'Select machine work')}</option>
               {MACHINE_OPERATION_OPTIONS.map((operation) => <option key={operation} value={operation}>{operation}</option>)}
             </select>
+          ) : moduleName === 'Products' && field === 'Category_ID' ? (
+            <>
+              <select id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} disabled={categoryOptionsQuery.isPending || categoryOptionsQuery.isError}>
+                <option value="">{translate(language, categoryOptionsQuery.isPending ? 'Loading categories…' : 'Select a category')}</option>
+                {categoryOptions.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+              </select>
+              {selectedCategory && <div className="selected-category-preview">
+                <span className="category-image-thumb">{selectedCategory.imageUrl
+                  ? <img src={selectedCategory.imageUrl} alt={`${selectedCategory.name} category`} loading="lazy" referrerPolicy="no-referrer" />
+                  : <FileImage size={16} aria-hidden="true" />}</span>
+                <span>{selectedCategory.name}</span>
+              </div>}
+              {categoryOptionsQuery.isError
+                ? <small className="dialog-error">{categoryOptionsQuery.error instanceof Error ? translate(language, categoryOptionsQuery.error.message) : translate(language, 'Categories could not be loaded.')}</small>
+                : categoryOptionsQuery.isSuccess && categoryOptions.length === 0
+                  ? <small>{translate(language, 'No categories yet. Add one in Product Categories first.')}</small>
+                  : null}
+            </>
           ) : moduleName === 'Sales_Order_Items' && field === 'Order_Module' ? (
             <select id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, Order_Module: event.target.value, Order_ID: '' }))} required disabled={Boolean(record) || salesOrderItemOptionsQuery.isPending || salesOrderItemOptionsQuery.isError}>
               <option value="">{translate(language, 'Select order source')}</option>
@@ -577,17 +756,22 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
               <option value="">{translate(language, 'Select product')}</option>
               {salesOrderItemOptionsQuery.data?.products.map((product) => <option key={product.id} value={product.id}>{product.sku ? `${product.sku} · ` : ''}{product.name || product.id}</option>)}
             </select>
+          ) : moduleName === 'Production_Entries' && field === 'Product_ID' ? (
+            <select id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)} disabled={productionProductOptionsQuery.isPending || productionProductOptionsQuery.isError || productionProductOptions.length === 0}>
+              <option value="">{translate(language, productionProductOptionsQuery.isPending ? 'Loading products…' : 'Select product by SKU and name')}</option>
+              {productionProductOptions.map((product) => <option key={product.id} value={product.id}>{product.name}{product.sku ? ` · ${product.sku}` : ''}</option>)}
+            </select>
           ) : isLongField(field) ? (
-            <textarea id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)} maxLength={50000} />
+            <textarea id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)} maxLength={50000} placeholder={moduleName === 'Production_Entries' && field === 'Work_Details' ? translate(language, 'Describe what was done on this product') : undefined} />
           ) : (
-            <input id={`field-${field}`} type={inputType(field)} list={moduleName === 'Dispatch' && field === 'Carrier' ? 'delivery-partner-options' : undefined} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)} min={field === 'Target_Order_Count' ? 1 : undefined} step={field === 'Target_Order_Count' ? 1 : isNumericField(field) ? 'any' : undefined} placeholder={moduleName === 'Machines' && field === 'Machine_Name' ? translate(language, 'e.g. Stitching Machine') : moduleName === 'Sales_Targets' && field === 'Target_Email' ? 'sales.user@company.com' : moduleName === 'Dispatch' && field === 'Carrier' ? translate(language, 'Choose or type a courier') : undefined} />
+            <input id={`field-${field}`} type={inputType(field)} list={moduleName === 'Dispatch' && field === 'Carrier' ? 'delivery-partner-options' : undefined} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)} min={moduleName === 'Production_Entries' && field === 'Quantity' ? 1 : moduleName === 'Production_Entries' && field === 'End_Time' ? values.Start_Time || undefined : field === 'Target_Order_Count' ? 1 : undefined} step={field === 'Target_Order_Count' ? 1 : isNumericField(field) ? 'any' : undefined} placeholder={moduleName === 'Machines' && field === 'Machine_Name' ? translate(language, 'e.g. Stitching Machine') : moduleName === 'Production_Entries' && field === 'Operator_Name' ? translate(language, 'e.g. Kajal') : moduleName === 'Sales_Targets' && field === 'Target_Email' ? 'sales.user@company.com' : moduleName === 'Dispatch' && field === 'Carrier' ? translate(language, 'Choose or type a courier') : undefined} />
           )}
           {moduleName === 'Dispatch' && field === 'Carrier' && <datalist id="delivery-partner-options">{DELIVERY_PARTNERS.map((partner) => <option key={partner.name} value={partner.name} />)}</datalist>}
         </div>)}
-        {allowUploads && (record?.ID || moduleName === 'Products') && <div className="field full upload-field">
-          <label htmlFor="record-files">{translate(language, moduleName === 'Products' ? 'Product image(s) for catalog cards' : 'Attach files')}</label>
-          <input id="record-files" type="file" accept={moduleName === 'Products' ? 'image/*' : undefined} multiple onChange={(event) => setFiles(Array.from(event.target.files || []))} />
-          <small>{translate(language, moduleName === 'Products' ? 'The image uploads after the product is saved and appears on catalog cards (max 2.5 MB).' : 'Images, videos and supported documents; maximum 2.5 MB per file through Vercel.')}</small>
+        {allowUploads && (record?.ID || moduleName === 'Products' || moduleName === 'Product_Categories') && <div className="field full upload-field">
+          <label htmlFor="record-files">{translate(language, moduleName === 'Products' ? 'Product image(s) for catalog cards' : moduleName === 'Product_Categories' ? 'Category image' : 'Attach files')}</label>
+          <input id="record-files" type="file" accept={moduleName === 'Products' || moduleName === 'Product_Categories' ? 'image/*' : undefined} multiple={moduleName === 'Products'} onChange={(event) => setFiles(Array.from(event.target.files || []).slice(0, moduleName === 'Product_Categories' ? 1 : undefined))} />
+          <small>{translate(language, moduleName === 'Products' ? 'The image uploads after the product is saved and appears on catalog cards (max 2.5 MB).' : moduleName === 'Product_Categories' ? 'Upload one image for this category. It will show in the category list and product selector.' : 'Images, videos and supported documents; maximum 2.5 MB per file through Vercel.')}</small>
           {moduleName === 'Products' && <>
             <label htmlFor="product-image-purpose">{translate(language, 'Image purpose')}</label>
             <select id="product-image-purpose" value={purpose} onChange={(event) => setPurpose(event.target.value)}>
@@ -852,6 +1036,113 @@ function formatCell(value: unknown): string {
 
 function formatCount(value: number) {
   return Number(value || 0).toLocaleString('en-IN');
+}
+
+async function loadCategoryImages(accessToken: string, signal: AbortSignal) {
+  const firstPage = await callErp<FileMetadataPage>(
+    accessToken,
+    'searchFiles',
+    [{ recordModule: 'Product_Categories', limit: 100 }],
+    signal,
+  );
+  const pageCount = Math.ceil(firstPage.total / firstPage.limit);
+  const remainingPages = await Promise.all(Array.from({ length: Math.max(0, pageCount - 1) }, (_, index) =>
+    callErp<FileMetadataPage>(
+      accessToken,
+      'searchFiles',
+      [{ recordModule: 'Product_Categories', offset: (index + 1) * firstPage.limit, limit: firstPage.limit }],
+      signal,
+    ),
+  ));
+  return [...firstPage.records, ...remainingPages.flatMap((page) => page.records)] as FileMetadata[];
+}
+
+async function loadProductCategoryOptions(accessToken: string, signal: AbortSignal): Promise<ProductCategoryOption[]> {
+  const [firstCategoryPage, files] = await Promise.all([
+    callErp<RecordPage>(accessToken, 'listRecords', ['Product_Categories', { offset: 0, limit: 200 }], signal),
+    loadCategoryImages(accessToken, signal),
+  ]);
+  const categoryPageCount = Math.ceil(firstCategoryPage.total / firstCategoryPage.limit);
+  const remainingCategoryPages = await Promise.all(Array.from({ length: Math.max(0, categoryPageCount - 1) }, (_, index) =>
+    callErp<RecordPage>(
+      accessToken,
+      'listRecords',
+      ['Product_Categories', { offset: (index + 1) * firstCategoryPage.limit, limit: firstCategoryPage.limit }],
+      signal,
+    ),
+  ));
+  const categories = [...firstCategoryPage.records, ...remainingCategoryPages.flatMap((page) => page.records)];
+  const imageByCategory = new Map<string, string>();
+  files.forEach((file) => {
+    if (String(file.Purpose || '').toLowerCase() === 'category' && file.Media_Type === 'IMAGE' && file.Preview_URL) {
+      imageByCategory.set(file.Record_ID, file.Preview_URL);
+    }
+  });
+  return categories.map((category) => ({
+    id: String(category.ID || ''),
+    name: String(category.Category_Name || category.ID || 'Unnamed category'),
+    status: String(category.Status || 'ACTIVE').toUpperCase(),
+    imageUrl: imageByCategory.get(String(category.ID || '')) || '',
+  }));
+}
+
+async function loadProductionProductOptions(accessToken: string, signal: AbortSignal): Promise<ProductOption[]> {
+  const firstPage = await callErp<RecordPage>(accessToken, 'listRecords', [
+    'Products',
+    { offset: 0, limit: 200 },
+  ], signal);
+  const pageCount = Math.ceil(firstPage.total / firstPage.limit);
+  const remainingPages = await Promise.all(Array.from({ length: Math.max(0, pageCount - 1) }, (_, index) =>
+    callErp<RecordPage>(accessToken, 'listRecords', [
+      'Products',
+      { offset: (index + 1) * firstPage.limit, limit: firstPage.limit },
+    ], signal),
+  ));
+  return [...firstPage.records, ...remainingPages.flatMap((page) => page.records)]
+    .map((product) => ({
+      id: String(product.ID || ''),
+      name: String(product.Product_Name || ''),
+      sku: String(product.SKU || ''),
+      status: String(product.Status || 'ACTIVE').toUpperCase(),
+    }))
+    .filter((product) => product.id && product.name)
+    .sort((left, right) => left.name.localeCompare(right.name));
+}
+
+async function loadProductRecordsForCategory(accessToken: string, categoryId: string, signal: AbortSignal): Promise<ErpRecord[]> {
+  const firstPage = await callErp<RecordPage>(accessToken, 'listRecords', [
+    'Products',
+    { offset: 0, limit: 200, filters: { Category_ID: categoryId } },
+  ], signal);
+  const pageCount = Math.ceil(firstPage.total / firstPage.limit);
+  const remainingPages = await Promise.all(Array.from({ length: Math.max(0, pageCount - 1) }, (_, index) =>
+    callErp<RecordPage>(accessToken, 'listRecords', [
+      'Products',
+      { offset: (index + 1) * firstPage.limit, limit: firstPage.limit, filters: { Category_ID: categoryId } },
+    ], signal),
+  ));
+  return [...firstPage.records, ...remainingPages.flatMap((page) => page.records)];
+}
+
+function ProductTableSkeleton({ columns, language }: { columns: string[]; language: UiLanguage }) {
+  return <div
+    className="table-wrap product-table-skeleton"
+    role="status"
+    aria-busy="true"
+    aria-label={translate(language, 'Loading authorized records…')}
+  >
+    <table aria-hidden="true">
+      <thead><tr>{columns.map((field) => <th key={field}>{translate(language, field === 'Category_ID' ? 'Product category' : field.replace(/_/g, ' '))}</th>)}<th>{translate(language, 'Actions')}</th></tr></thead>
+      <tbody>{Array.from({ length: 6 }, (_, row) => <tr key={row} aria-hidden="true">
+        {columns.map((field, index) => <td key={field} data-label={translate(language, field === 'Category_ID' ? 'Product category' : field.replace(/_/g, ' '))}>
+          <span className={`product-skeleton-line skeleton-shimmer ${index === 2 || field === 'Description' ? 'product-skeleton-wide' : 'product-skeleton-short'}`} />
+        </td>)}
+        <td className="actions-cell" data-label={translate(language, 'Actions')}>
+          <span className="product-skeleton-actions"><i className="skeleton-shimmer" /><i className="skeleton-shimmer" /></span>
+        </td>
+      </tr>)}</tbody>
+    </table>
+  </div>;
 }
 
 function csvEscape(value: unknown) {

@@ -6,7 +6,7 @@ import vm from 'node:vm';
 const storageSource = await readFile(new URL('../../DriveStorage.gs', import.meta.url), 'utf8');
 const operationsSource = await readFile(new URL('../../Operations.gs', import.meta.url), 'utf8');
 
-function storageContext({ purpose = 'platform-label', authorize = () => {}, bytes = [37, 80, 68, 70, 45, 1] } = {}) {
+function storageContext({ purpose = 'platform-label', authorize = () => {}, bytes = [37, 80, 68, 70, 45, 1], mediaType = 'DOCUMENT' } = {}) {
   const metadata = ['Product_Listings', purpose, 'label-file-1'];
   const context = {
     STORAGE_CONFIG: { maxUploadBytes: 25 * 1024 * 1024 },
@@ -15,7 +15,7 @@ function storageContext({ purpose = 'platform-label', authorize = () => {}, byte
     requireModuleAccess_: () => ({ email: 'supervisor@example.com' }),
     requireRecordExists_: () => {},
     requireProductLabelReadAccess_: authorize,
-    getMediaType_: () => 'DOCUMENT',
+    getMediaType_: () => mediaType,
     sanitizeFileName_: (name) => name,
     getDataSheet_: () => ({
       getLastRow: () => 2,
@@ -40,6 +40,26 @@ function storageContext({ purpose = 'platform-label', authorize = () => {}, byte
   vm.runInContext(storageSource, context, { filename: 'DriveStorage.gs' });
   return context;
 }
+
+test('category image uploads use the shared attachment folder and image-only route', () => {
+  const context = storageContext({ mediaType: 'IMAGE' });
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(context.resolveUploadRoute_('Product_Categories', 'IMAGE', 'category'))),
+    { folderName: '17_OTHER_ATTACHMENTS', mediaSubfolder: 'Category_Images' },
+  );
+});
+
+test('category image purpose rejects non-image files on the server', () => {
+  const context = storageContext({ mediaType: 'DOCUMENT' });
+  assert.throws(() => context.uploadFile({
+    recordModule: 'Product_Categories',
+    recordId: 'category-1',
+    base64Data: 'AQID',
+    mimeType: 'application/pdf',
+    fileName: 'category.pdf',
+    purpose: 'category',
+  }), /must be image files/);
+});
 
 test('official label upload rejects non-PDF content on the server', () => {
   const context = storageContext();

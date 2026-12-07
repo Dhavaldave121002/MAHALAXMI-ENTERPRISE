@@ -78,6 +78,25 @@ function getSpreadsheet_() {
   return SpreadsheetApp.openById(spreadsheetId);
 }
 
+function validateProductionEntryRecord_(record) {
+  const startTime = String(record.Start_Time || '');
+  const endTime = String(record.End_Time || '');
+  if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(startTime)) {
+    throw new Error('Start_Time must be a valid time in HH:MM format.');
+  }
+  if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(endTime)) {
+    throw new Error('End_Time must be a valid time in HH:MM format.');
+  }
+  if (endTime <= startTime) {
+    throw new Error('End_Time must be later than Start_Time.');
+  }
+  const quantity = Number(record.Quantity);
+  if (!isFinite(quantity) || quantity <= 0) {
+    throw new Error('Quantity must be greater than zero for a production entry.');
+  }
+  validateCalendarDate_(record.Entry_Date, 'Entry_Date');
+}
+
 function getDataSheet_(sheetName) {
   if (!DATA_SCHEMAS[sheetName]) throw new Error('Unknown ERP database tab: ' + sheetName);
   const sheet = getSpreadsheet_().getSheetByName(sheetName);
@@ -176,10 +195,21 @@ function saveRecord(payload) {
   REQUIRED_FIELDS[sheetName] && REQUIRED_FIELDS[sheetName].forEach(function (field) {
     const value = existingRow ? getCurrentRecordValue_(sheet, existingRow, headers[field]) : undefined;
     const nextValue = cleanRecord[field] !== undefined ? cleanRecord[field] : value;
+    if (sheetName === 'Production_Entries' && existingRow
+      && ['Operator_Name', 'Start_Time', 'End_Time', 'Entry_Date'].indexOf(field) !== -1
+      && !String(nextValue || '').trim()) {
+      return;
+    }
     if (nextValue === undefined || nextValue === null || String(nextValue).trim() === '') {
       throw new Error(field + ' is required for ' + sheetName + '.');
     }
   });
+  if (sheetName === 'Production_Entries') {
+    const entry = Object.assign({}, existingRow ? getRowObject_(sheet, existingRow, headers) : {}, cleanRecord);
+    const isLegacyEntry = existingRow && ['Operator_Name', 'Start_Time', 'End_Time', 'Entry_Date']
+      .every(function (field) { return !String(entry[field] || '').trim(); });
+    if (!isLegacyEntry) validateProductionEntryRecord_(entry);
+  }
   if (sheetName === 'Sales_Order_Items') {
     prepareSalesOrderItemRecord_(cleanRecord, existingRow, sheet, headers);
   }

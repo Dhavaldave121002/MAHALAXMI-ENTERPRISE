@@ -73,6 +73,24 @@ test('generic Users record creation is rejected to prevent accounts without cred
   }), /secure user-provisioning workflow/);
 });
 
+test('production entries reject invalid time ranges, dates, and non-positive quantities', () => {
+  const context = {};
+  vm.createContext(context);
+  vm.runInContext(configSource, context, { filename: 'Config.gs' });
+  vm.runInContext(databaseSource, context, { filename: 'Database.gs' });
+
+  const validEntry = {
+    Entry_Date: '2026-12-07',
+    Start_Time: '09:30',
+    End_Time: '12:30',
+    Quantity: 80,
+  };
+  assert.doesNotThrow(() => context.validateProductionEntryRecord_(validEntry));
+  assert.throws(() => context.validateProductionEntryRecord_({ ...validEntry, End_Time: '09:00' }), /End_Time must be later/);
+  assert.throws(() => context.validateProductionEntryRecord_({ ...validEntry, Entry_Date: '2026-02-30' }), /Entry_Date must be a valid calendar date/);
+  assert.throws(() => context.validateProductionEntryRecord_({ ...validEntry, Quantity: 0 }), /Quantity must be greater than zero/);
+});
+
 test('new products get an ERP SKU automatically when no SKU is provided', () => {
   const { context, rows } = createProductSaveContext();
   const result = context.saveRecord({

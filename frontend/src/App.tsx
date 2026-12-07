@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowDownRight,
@@ -15,11 +15,13 @@ import {
   Factory,
   FileText,
   Headset,
+  Handshake,
   Image,
   LayoutDashboard,
   ListTodo,
   LockKeyhole,
   LogOut,
+  Palette,
   PackageCheck,
   PackageSearch,
   RefreshCw,
@@ -28,6 +30,7 @@ import {
   ShoppingBag,
   Truck,
   Users,
+  UsersRound,
   Wallet,
   Eye,
   EyeOff,
@@ -85,7 +88,7 @@ const DEPARTMENTS = [
   {
     name: 'Sales & CRM',
     description: 'Customers, leads and B2B orders',
-    icon: Users,
+    icon: Handshake,
     color: 'violet',
     modules: ['Customers', 'Leads', 'Quotations', 'Sales_Orders', 'B2B_Orders', 'Sales_Targets'],
     metrics: ['Leads', 'Customers'],
@@ -117,7 +120,7 @@ const DEPARTMENTS = [
   {
     name: 'HR & Team',
     description: 'Employees, attendance and task ownership',
-    icon: Users,
+    icon: UsersRound,
     color: 'teal',
     modules: ['Employees', 'Attendance', 'Tasks', 'Daily_Reports'],
     metrics: ['Employees', 'Attendance'],
@@ -125,7 +128,7 @@ const DEPARTMENTS = [
   {
     name: 'Design & Social',
     description: 'Creative tasks, versions and content plans',
-    icon: Image,
+    icon: Palette,
     color: 'violet',
     modules: ['Design_Tasks', 'Social_Media_Plans', 'Tasks', 'Daily_Reports'],
     metrics: ['Design_Tasks', 'Social_Media_Plans'],
@@ -681,10 +684,15 @@ function Overview({ bootstrap, snapshot, snapshotLoading, snapshotError, accessT
         {canViewProductCatalog && <>
           <SectionHeading icon={PackageCheck} title={translate(language, 'Product catalog')} description={translate(language, bootstrap.modules.includes('Products')
             ? 'Actual product records and uploaded Drive images.'
-            : 'Read-only product images, names, SKUs, and selling prices.')} />
-          {snapshotLoading || snapshotError
-            ? <div className="table-state">{translate(language, snapshotLoading ? 'Loading product catalog…' : 'Product catalog is unavailable.')}</div>
-            : <section className="product-grid">
+            : 'Read-only product images, names, SKUs, and selling prices.')}
+            action={bootstrap.modules.includes('Products') && <button className="button secondary compact" onClick={() => onOpenModule('Products')}>
+              <ArrowRight size={14} />{translate(language, 'View all products')}
+            </button>} />
+          {snapshotLoading
+            ? <ProductCatalogSkeleton language={language} />
+            : snapshotError
+              ? <div className="table-state">{translate(language, 'Product catalog is unavailable.')}</div>
+              : <section className="product-grid">
                 {snapshot?.products?.length
                   ? snapshot.products.map((product) => <ProductCard
                     key={product.id}
@@ -880,9 +888,10 @@ function StatCard({ title, value, note, icon: Icon, color }: {
   </article>;
 }
 
-function SectionHeading({ icon: Icon, title, description }: { icon: LucideIcon; title: string; description: string }) {
+function SectionHeading({ icon: Icon, title, description, action }: { icon: LucideIcon; title: string; description: string; action?: ReactNode }) {
   return <div className="section-heading">
     <div className="section-heading-title"><span className="section-icon"><Icon size={16} /></span><div><h2>{title}</h2><p>{description}</p></div></div>
+    {action && <div className="section-heading-action">{action}</div>}
   </div>;
 }
 
@@ -894,8 +903,8 @@ function DepartmentCard({ department, language, onOpen }: {
   const Icon = department.icon;
   return <button type="button" className={`department-card ${department.color}`} onClick={onOpen} aria-label={`${translate(language, 'Open')} ${translate(language, department.name)} ${translate(language, 'dashboard')}`}>
     <span className="department-card-top">
-      <span className="department-icon"><Icon size={19} /></span>
-      <ArrowRight className="department-card-arrow" size={16} aria-hidden="true" />
+      <span className="department-icon" aria-hidden="true"><Icon size={28} strokeWidth={2} /></span>
+      <span className="department-card-action" aria-hidden="true"><ArrowRight className="department-card-arrow" size={15} /></span>
     </span>
     <span className="department-card-copy"><b>{translate(language, department.name)}</b><small>{translate(language, department.description)}</small></span>
     <span className="department-card-count"><b>{department.visibleModules.length}</b><small>{translate(language, 'modules available')}</small></span>
@@ -922,6 +931,30 @@ function ProductCard({ product, canOpen, showStock, onOpen }: {
   return canOpen
     ? <button className="product-card" onClick={onOpen}>{card}</button>
     : <article className="product-card">{card}</article>;
+}
+
+function ProductCatalogSkeleton({ language }: { language: UiLanguage }) {
+  return <section
+    className="product-grid product-grid-skeleton"
+    role="status"
+    aria-busy="true"
+    aria-label={translate(language, 'Loading product catalog…')}
+  >
+    {Array.from({ length: 4 }, (_, index) => <div className="product-card-skeleton" aria-hidden="true" key={index}>
+      <span className="product-skeleton-image skeleton-shimmer" />
+      <div className="product-skeleton-details">
+        <span className="product-skeleton-line product-skeleton-title skeleton-shimmer" />
+        <div className="product-skeleton-meta">
+          <span className="product-skeleton-line product-skeleton-sku skeleton-shimmer" />
+          <span className="product-skeleton-line product-skeleton-price skeleton-shimmer" />
+        </div>
+        <div className="product-skeleton-meta">
+          <span className="product-skeleton-line product-skeleton-stock skeleton-shimmer" />
+          <span className="product-skeleton-line product-skeleton-status skeleton-shimmer" />
+        </div>
+      </div>
+    </div>)}
+  </section>;
 }
 
 function ConnectionGrid({ connection, warningsOnly = false }: {

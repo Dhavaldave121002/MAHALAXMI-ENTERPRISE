@@ -40,6 +40,9 @@ function uploadFile(payload) {
     throw new Error('Official platform labels must be uploaded as PDF files.');
   }
   const mediaType = getMediaType_(mimeType);
+  if (moduleName === 'Product_Categories' && purpose === 'category' && mediaType !== 'IMAGE') {
+    throw new Error('Product category images must be image files.');
+  }
   const fileName = sanitizeFileName_(payload.fileName);
   const bytes = Utilities.base64Decode(payload.base64Data);
   if (!bytes.length || bytes.length > STORAGE_CONFIG.maxUploadBytes) {
@@ -186,6 +189,11 @@ function resolveUploadRoute_(moduleName, mediaType, purpose) {
   const other = { folderName: '17_OTHER_ATTACHMENTS', mediaSubfolder: mediaSubfolder };
   if (moduleName === 'Product_Listings' && String(purpose || '').trim().toLowerCase() === 'platform-label') {
     return { folderName: '12_SHIPPING_LABELS', mediaSubfolder: 'Platform_PDFs' };
+  }
+  if (moduleName === 'Product_Categories'
+    && mediaType === 'IMAGE'
+    && String(purpose || '').trim().toLowerCase() === 'category') {
+    return { folderName: '17_OTHER_ATTACHMENTS', mediaSubfolder: 'Category_Images' };
   }
   const routes = {
     Products: {
