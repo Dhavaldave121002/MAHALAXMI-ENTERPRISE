@@ -27,6 +27,10 @@ import type { Bootstrap, ErpRecord, FileMetadata, RecordPage } from './types';
 
 const PAGE_SIZE = 25;
 const MACHINE_OPERATION_OPTIONS = ['Production Machine', 'Stitching'];
+const MARKETPLACE_PLATFORM_OPTIONS = [
+  'Amazon', 'Flipkart', 'Meesho', 'Myntra', 'JioMart',
+  'IndiaMART', 'Snapdeal', 'Shopsy', 'Walmart', 'Shopify',
+];
 type InventoryItemType = 'PRODUCT' | 'RAW_MATERIAL';
 type InventoryItemOption = { id: string; code: string; name: string };
 type ProductCategoryOption = { id: string; name: string; status: string; imageUrl: string };
@@ -639,6 +643,9 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
   const listingProductOptions = (listingProductOptionsQuery.data || []).filter(
     (product) => product.status === 'ACTIVE' || product.id === String(values.Product_ID || ''),
   );
+  const listingPlatformOptions = values.Platform && !MARKETPLACE_PLATFORM_OPTIONS.includes(values.Platform)
+    ? [values.Platform, ...MARKETPLACE_PLATFORM_OPTIONS]
+    : MARKETPLACE_PLATFORM_OPTIONS;
   const selectedCategory = categoryOptions.find((category) => category.id === values.Category_ID);
   const fields = schema.filter((field) => !SERVER_FIELDS.has(field)
     && !isLedgerStockField(moduleName, field)
@@ -783,6 +790,11 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
             <select id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)} disabled={listingProductOptionsQuery.isPending || listingProductOptionsQuery.isError || listingProductOptions.length === 0}>
               <option value="">{translate(language, listingProductOptionsQuery.isPending ? 'Loading products…' : 'Select product by SKU and name')}</option>
               {listingProductOptions.map((product) => <option key={product.id} value={product.id}>{product.name}{product.sku ? ` · ${product.sku}` : ''}</option>)}
+            </select>
+          ) : moduleName === 'Product_Listings' && field === 'Platform' ? (
+            <select id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)}>
+              <option value="">{translate(language, 'Select a platform')}</option>
+              {listingPlatformOptions.map((platform) => <option key={platform} value={platform}>{platform}</option>)}
             </select>
           ) : isLongField(field) ? (
             <textarea id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)} maxLength={50000} placeholder={moduleName === 'Production_Entries' && field === 'Work_Details' ? translate(language, 'Describe what was done on this product') : undefined} />
