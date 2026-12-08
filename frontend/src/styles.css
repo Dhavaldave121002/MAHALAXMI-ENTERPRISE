@@ -99,17 +99,22 @@ h1, h2, h3, p { margin-top: 0; }
 .label-query-error b { font-size: 12px; }
 .stats-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 9px; }
 .stats-grid.accounting-stats { grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 12px; }
-.stat-card { min-width: 0; min-height: 96px; padding: 11px; border: 1px solid #dfe7f0; border-radius: 13px; background: linear-gradient(145deg, #fff, #f8fbff); box-shadow: 0 3px 12px rgb(18 50 86 / 4%); }
-.stat-top { display: flex; align-items: center; gap: 7px; color: #63758c; font-size: 9px; font-weight: 650; }
+.stat-card { --stat-accent: #1762ad; --stat-tint: #eaf3ff; position: relative; min-width: 0; min-height: 106px; overflow: hidden; padding: 13px; border: 1px solid #e0e8f1; border-radius: 14px; background: linear-gradient(145deg, #fff 20%, var(--stat-tint) 220%); box-shadow: 0 5px 16px rgb(18 50 86 / 5%); }
+.stat-card::before { position: absolute; top: 14px; bottom: 14px; left: 0; width: 3px; border-radius: 0 4px 4px 0; background: var(--stat-accent); content: ''; opacity: .8; }
+.stat-top { display: flex; align-items: center; gap: 9px; color: #526982; font-size: 10px; font-weight: 700; line-height: 1.3; }
 .stat-icon, .section-icon, .module-icon { display: grid; flex: none; place-items: center; border-radius: 9px; background: #eaf3ff; color: #1762ad; }
-.stat-icon { width: 28px; height: 28px; }
-.stat-value { display: block; margin: 8px 0 0 35px; color: var(--navy); font-family: inherit; font-size: 19px; line-height: 1.1; }
-.stat-card > small { display: block; margin: 4px 0 0 35px; color: #8591a1; font-size: 8px; }
-.stat-card.teal .stat-icon, .flow-icon.teal { background: #e4f6f2; color: #16806e; }
-.stat-card.orange .stat-icon, .flow-icon.orange { background: #fff2e4; color: #cb7819; }
-.stat-card.violet .stat-icon, .flow-icon.violet { background: #f1edff; color: #6751b9; }
-.stat-card.green .stat-icon, .flow-icon.green { background: #e7f6ec; color: #17834d; }
-.stat-card.red .stat-icon { background: #fff0f1; color: #c23e4c; }
+.stat-icon { width: 32px; height: 32px; border: 1px solid rgb(23 98 173 / 10%); border-radius: 10px; background: var(--stat-tint); color: var(--stat-accent); }
+.stat-value { display: block; margin: 10px 0 0 41px; color: var(--navy); font-family: inherit; font-size: 23px; font-weight: 750; letter-spacing: -.45px; line-height: 1.1; }
+.stat-card > small { display: block; margin: 5px 0 0 41px; color: #78899d; font-size: 9px; line-height: 1.35; }
+.stat-card.teal { --stat-accent: #16806e; --stat-tint: #e4f6f2; }
+.stat-card.orange { --stat-accent: #cb7819; --stat-tint: #fff2e4; }
+.stat-card.violet { --stat-accent: #6751b9; --stat-tint: #f1edff; }
+.stat-card.green { --stat-accent: #17834d; --stat-tint: #e7f6ec; }
+.stat-card.red { --stat-accent: #c23e4c; --stat-tint: #fff0f1; }
+.flow-icon.teal { background: #e4f6f2; color: #16806e; }
+.flow-icon.orange { background: #fff2e4; color: #cb7819; }
+.flow-icon.violet { background: #f1edff; color: #6751b9; }
+.flow-icon.green { background: #e7f6ec; color: #17834d; }
 .production-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
 .production-kpi { min-width: 0; min-height: 82px; padding: 10px; border: 1px solid #e0e7ef; border-radius: 11px; background: #fff; box-shadow: 0 3px 10px rgb(18 50 86 / 4%); }
 .production-kpi small, .production-kpi b, .production-kpi span { display: block; }
@@ -434,11 +439,11 @@ tbody tr:hover { background: #fbfdff; }
   .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
   .stats-grid.accounting-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .production-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .stat-card { min-height: 83px; padding: 9px; }
-  .stat-top { gap: 5px; font-size: 8px; }
-  .stat-icon { width: 25px; height: 25px; }
-  .stat-value { margin-top: 6px; font-size: 17px; }
-  .stat-card > small { font-size: 7px; }
+  .stat-card { min-height: 96px; padding: 10px; }
+  .stat-top { gap: 7px; font-size: 9px; }
+  .stat-icon { width: 28px; height: 28px; }
+  .stat-value { margin: 8px 0 0 35px; font-size: 20px; }
+  .stat-card > small { margin: 4px 0 0 35px; font-size: 8px; }
   .department-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .module-grid { grid-template-columns: 1fr; }
   .module-grid.department-module-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
