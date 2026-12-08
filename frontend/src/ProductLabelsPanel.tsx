@@ -6,7 +6,7 @@ import JsBarcode from 'jsbarcode';
 import { callErp, fileToBase64, newIdempotencyKey } from './api';
 import { translate, type UiLanguage } from './i18n';
 
-const PAGE_SIZE = 25;
+const PAGE_SIZE = 10;
 const MAX_PDF_BYTES = 2.5 * 1024 * 1024;
 
 type ProductLabelRecord = {
@@ -197,7 +197,10 @@ export default function ProductLabelsPanel({ accessToken, cacheScope, canUpload,
   }
 
   const records = labelsQuery.data?.records || [];
-  const totalPages = Math.max(1, Math.ceil((labelsQuery.data?.total || 0) / PAGE_SIZE));
+  const totalRecords = labelsQuery.data?.total || 0;
+  const totalPages = Math.max(1, Math.ceil(totalRecords / PAGE_SIZE));
+  const visibleStart = records.length ? (labelsQuery.data?.offset || 0) + 1 : 0;
+  const visibleEnd = (labelsQuery.data?.offset || 0) + records.length;
   const isBusy = uploadMutation.isPending || Boolean(downloadingFileId);
 
   return (
@@ -300,7 +303,7 @@ export default function ProductLabelsPanel({ accessToken, cacheScope, canUpload,
             </table>
           </div>
           <footer className="pagination">
-            <span>{labelsQuery.data?.total || 0} {translate(language, 'listings')} | {translate(language, 'Page')} {page + 1} {translate(language, 'of')} {totalPages}</span>
+            <span>{translate(language, 'Showing')} {visibleStart}-{visibleEnd} {translate(language, 'of')} {totalRecords} {translate(language, 'listings')} · {translate(language, 'Page')} {page + 1} {translate(language, 'of')} {totalPages} · {PAGE_SIZE} {translate(language, 'per page')}</span>
             <div>
               <button className="button secondary compact" onClick={() => setPage((current) => Math.max(0, current - 1))} disabled={page === 0 || labelsQuery.isFetching}>{translate(language, 'Previous')}</button>
               <button className="button secondary compact" onClick={() => setPage((current) => current + 1)} disabled={(page + 1) * PAGE_SIZE >= (labelsQuery.data?.total || 0) || labelsQuery.isFetching}>{translate(language, 'Next')}</button>
