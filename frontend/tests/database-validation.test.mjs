@@ -123,6 +123,68 @@ test('a provided product cost must still be greater than zero', () => {
   }), /Cost_Price must be greater than zero when provided/);
 });
 
+test('product listing title adds its missing sheet column before saving', () => {
+  const headers = [
+    'ID', 'Created_At', 'Updated_At', 'Employee_ID', 'Product_ID', 'Platform',
+    'Platform_SKU', 'Listing_URL', 'Listing_Status', 'List_Price', 'Idempotency_Key',
+  ];
+  const rows = [
+    headers,
+    ['existing-listing', '', '', 'employee-id', 'product-old', 'Amazon', 'old-sku', '', '', '', 'old-key'],
+  ];
+  const sheet = {
+    getLastRow: () => rows.length,
+    getLastColumn: () => rows[0].length,
+    getRange: (row, column, rowCount, columnCount) => ({
+      getValues: () => Array.from({ length: rowCount }, (_, rowOffset) =>
+        Array.from({ length: columnCount }, (_, columnOffset) => rows[row - 1 + rowOffset]?.[column - 1 + columnOffset] ?? ''),
+      ),
+      setValues: (values) => values.forEach((valuesRow, rowOffset) => valuesRow.forEach((value, columnOffset) => {
+        rows[row - 1 + rowOffset][column - 1 + columnOffset] = value;
+      })),
+    }),
+    appendRow: (values) => rows.push(values),
+  };
+  const context = {};
+  vm.createContext(context);
+  vm.runInContext(configSource, context, { filename: 'Config.gs' });
+  vm.runInContext(databaseSource, context, { filename: 'Database.gs' });
+  Object.assign(context, {
+    normalizeModuleName_: (name) => name,
+    normalizeCellValue_: (value) => value,
+    requireModuleAccess_: () => ({ email: 'admin@example.com' }),
+    getDataSheet_: () => sheet,
+    getHeaderMap_: (target) => Object.fromEntries(rows[0].map((header, index) => [header, index + 1])),
+    findRowById_: () => 0,
+    validateUniqueFields_: () => {},
+    validateRelatedIds_: () => {},
+    getEmployeeId_: () => 'employee-id',
+    getRowObject_: () => ({}),
+    serializeRecord_: (record) => record,
+    bumpDataRevision_: () => {},
+    appendAuditLog_: () => {},
+    LockService: {
+      getScriptLock: () => ({ waitLock: () => {}, releaseLock: () => {} }),
+    },
+    Utilities: { getUuid: () => 'new-listing-id' },
+  });
+
+  const result = context.saveRecord({
+    sheetName: 'Product_Listings',
+    record: {
+      Product_ID: 'product-new',
+      Platform: 'Amazon',
+      Listing_Title: 'Wrapzy Insulated Roti Cover with Zip Pack of 2',
+      Platform_SKU: 'Wrapzy-Insulated-P2',
+      Idempotency_Key: 'new-key',
+    },
+  });
+
+  assert.ok(rows[0].includes('Listing_Title'));
+  assert.equal(rows[1][6], 'old-sku');
+  assert.equal(result.record.Listing_Title, 'Wrapzy Insulated Roti Cover with Zip Pack of 2');
+});
+
 test('sales order item cost is copied from the product and cannot be supplied by the client', () => {
   const productHeaders = ['ID', 'SKU', 'Product_Name', 'Cost_Price'];
   const orderHeaders = ['ID', 'Order_Number', 'Order_Date', 'Status'];

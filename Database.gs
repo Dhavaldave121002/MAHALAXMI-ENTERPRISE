@@ -152,7 +152,20 @@ function saveRecord(payload) {
   const identity = requireModuleAccess_(sheetName, operation);
 
   const sheet = getDataSheet_(sheetName);
-  const headers = getHeaderMap_(sheet);
+  let headers = getHeaderMap_(sheet);
+  if (sheetName === 'Product_Listings' && record.Listing_Title !== undefined && !headers.Listing_Title) {
+    const schemaLock = LockService.getScriptLock();
+    schemaLock.waitLock(30000);
+    try {
+      headers = getHeaderMap_(sheet);
+      if (!headers.Listing_Title) {
+        ensureHeaders_(sheet, getExpectedHeaders_(sheetName));
+        headers = getHeaderMap_(sheet);
+      }
+    } finally {
+      schemaLock.releaseLock();
+    }
+  }
   const id = record.ID ? String(record.ID) : Utilities.getUuid();
   const existingRow = findRowById_(sheet, id);
   if (record.ID && !existingRow) throw new Error('Record ID does not exist; omit ID to create a record.');
