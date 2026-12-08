@@ -38,7 +38,7 @@ const DATA_SCHEMAS = {
   Product_Images: ['Product_ID', 'File_Metadata_ID', 'File_ID', 'Folder_ID', 'File_Name', 'MIME_Type', 'Size_Bytes', 'Drive_URL', 'Purpose', 'Version_Number'],
   Product_Categories: ['Category_Name', 'Parent_Category_ID', 'Description', 'Status'],
   Product_Variants: ['Product_ID', 'Variant_SKU', 'Variant_Name', 'Attributes_JSON', 'Price_Adjustment', 'Stock_Qty', 'Status'],
-  Product_Listings: ['Product_ID', 'Platform', 'Platform_SKU', 'Listing_URL', 'Listing_Status', 'List_Price', 'Idempotency_Key'],
+  Product_Listings: ['Product_ID', 'Platform', 'Listing_Title', 'Platform_SKU', 'Listing_URL', 'Listing_Status', 'List_Price', 'Idempotency_Key'],
   Categories: ['Category_Name', 'Parent_Category_ID', 'Description', 'Status'],
   Raw_Materials: ['Material_Code', 'Material_Name', 'Unit', 'Reorder_Level', 'Stock_Qty', 'Supplier_ID', 'Status'],
   Suppliers: ['Supplier_Code', 'Supplier_Name', 'Contact_Name', 'Email', 'Phone', 'Address', 'Status'],

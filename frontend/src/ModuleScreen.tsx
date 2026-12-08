@@ -26,7 +26,7 @@ import { guideSteps, translate, type UiLanguage } from './i18n';
 import type { Bootstrap, ErpRecord, FileMetadata, RecordPage } from './types';
 
 const PAGE_SIZE = 25;
-const MACHINE_OPERATION_OPTIONS = ['Stitching'];
+const MACHINE_OPERATION_OPTIONS = ['Production Machine', 'Stitching'];
 type InventoryItemType = 'PRODUCT' | 'RAW_MATERIAL';
 type InventoryItemOption = { id: string; code: string; name: string };
 type ProductCategoryOption = { id: string; name: string; status: string; imageUrl: string };
@@ -624,10 +624,19 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
     enabled: moduleName === 'Production_Entries',
     retry: false,
   });
+  const listingProductOptionsQuery = useQuery({
+    queryKey: ['listing-product-options', cacheScope],
+    queryFn: ({ signal }) => loadProductionProductOptions(accessToken, signal),
+    enabled: moduleName === 'Product_Listings',
+    retry: false,
+  });
   const categoryOptions = (categoryOptionsQuery.data || []).filter(
     (category) => category.status === 'ACTIVE' || category.id === String(record?.Category_ID || ''),
   );
   const productionProductOptions = (productionProductOptionsQuery.data || []).filter(
+    (product) => product.status === 'ACTIVE' || product.id === String(values.Product_ID || ''),
+  );
+  const listingProductOptions = (listingProductOptionsQuery.data || []).filter(
     (product) => product.status === 'ACTIVE' || product.id === String(values.Product_ID || ''),
   );
   const selectedCategory = categoryOptions.find((category) => category.id === values.Category_ID);
@@ -674,12 +683,21 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
           {productionProductOptionsQuery.isError && <span className="dialog-error">{productionProductOptionsQuery.error instanceof Error ? productionProductOptionsQuery.error.message : translate(language, 'Products could not be loaded.')}</span>}
           {productionProductOptionsQuery.isSuccess && productionProductOptions.length === 0 && <span className="helper-text">{translate(language, 'No products found. Add the product first.')}</span>}
         </div>}
+        {moduleName === 'Product_Listings' && <div className="field full">
+          <span className="helper-text">{translate(language, 'Choose an existing ERP product to link this marketplace listing. This does not create a duplicate product or move stock.')}</span>
+          {listingProductOptionsQuery.isError && <span className="dialog-error">{listingProductOptionsQuery.error instanceof Error ? listingProductOptionsQuery.error.message : translate(language, 'Products could not be loaded.')}</span>}
+          {listingProductOptionsQuery.isSuccess && listingProductOptions.length === 0 && <span className="helper-text">{translate(language, 'No products found. Add the product first.')}</span>}
+        </div>}
         {fields.map((field) => <div className={`field ${isLongField(field) ? 'full' : ''}`} key={field}>
           <label className={required.includes(field) ? 'required' : ''} htmlFor={`field-${field}`}>
             {moduleName === 'Machines' && field === 'Machine_Name'
               ? translate(language, 'Machine Name (Work Performed)')
               : moduleName === 'Production_Entries' && field === 'Product_ID'
               ? translate(language, 'Product')
+              : moduleName === 'Product_Listings' && field === 'Product_ID'
+              ? translate(language, 'Product')
+              : moduleName === 'Product_Listings' && field === 'Listing_Title'
+              ? translate(language, 'Listing Title')
               : moduleName === 'Production_Entries' && field === 'Operator_Name'
               ? translate(language, 'Operator Name')
               : moduleName === 'Production_Entries' && field === 'Start_Time'
@@ -760,6 +778,11 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
             <select id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)} disabled={productionProductOptionsQuery.isPending || productionProductOptionsQuery.isError || productionProductOptions.length === 0}>
               <option value="">{translate(language, productionProductOptionsQuery.isPending ? 'Loading products…' : 'Select product by SKU and name')}</option>
               {productionProductOptions.map((product) => <option key={product.id} value={product.id}>{product.name}{product.sku ? ` · ${product.sku}` : ''}</option>)}
+            </select>
+          ) : moduleName === 'Product_Listings' && field === 'Product_ID' ? (
+            <select id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)} disabled={listingProductOptionsQuery.isPending || listingProductOptionsQuery.isError || listingProductOptions.length === 0}>
+              <option value="">{translate(language, listingProductOptionsQuery.isPending ? 'Loading products…' : 'Select product by SKU and name')}</option>
+              {listingProductOptions.map((product) => <option key={product.id} value={product.id}>{product.name}{product.sku ? ` · ${product.sku}` : ''}</option>)}
             </select>
           ) : isLongField(field) ? (
             <textarea id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)} maxLength={50000} placeholder={moduleName === 'Production_Entries' && field === 'Work_Details' ? translate(language, 'Describe what was done on this product') : undefined} />
