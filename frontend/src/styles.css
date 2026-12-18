@@ -203,6 +203,11 @@ h1, h2, h3, p { margin-top: 0; }
 .category-name-cell { display: inline-flex; min-width: 0; align-items: center; gap: 8px; }
 .category-image-thumb { display: grid; width: 34px; height: 34px; flex: none; overflow: hidden; place-items: center; border: 1px solid var(--line); border-radius: 7px; background: #f3f6f9; color: #8998aa; }
 .category-image-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.category-image-thumb.large { width: 96px; height: 96px; border-radius: 12px; }
+.category-image-thumb.large svg { width: 32px; height: 32px; }
+.record-category-image { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; color: #536b85; font-size: 12px; }
+.record-category-image > div { display: grid; gap: 5px; }
+.record-category-image small { color: #8998aa; font-size: 11px; }
 .selected-category-preview { display: flex; align-items: center; gap: 8px; margin-top: 7px; color: #536b85; font-size: 11px; }
 .platform-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 8px; }
 .platform-card { display: flex; min-width: 0; min-height: 112px; align-items: center; justify-content: center; padding: 12px; border: 1px solid var(--line); border-radius: 11px; background: #fff; }

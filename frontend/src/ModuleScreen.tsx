@@ -112,7 +112,7 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
   }, [moduleName, debouncedSearch, categoryFilter]);
 
   useEffect(() => {
-    if (!notice) return;
+    if (!notice || notice.type === 'error') return;
     const timer = window.setTimeout(() => setNotice(null), 4200);
     return () => window.clearTimeout(timer);
   }, [notice]);
@@ -612,16 +612,23 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
       />}
       {showMovement && <MovementEditor accessToken={accessToken} language={language} role={bootstrap.role} busy={movementMutation.isPending} onClose={() => { if (!movementMutation.isPending) setShowMovement(false); }} onSave={(payload) => movementMutation.mutate(payload)} />}
       {showTransfer && <TransferEditor accessToken={accessToken} language={language} role={bootstrap.role} busy={transferMutation.isPending} onClose={() => { if (!transferMutation.isPending) setShowTransfer(false); }} onSave={(payload) => transferMutation.mutate(payload)} />}
-      {viewing && <RecordView language={language} record={viewing} onClose={() => setViewing(null)} />}
+      {viewing && <RecordView
+        language={language}
+        record={viewing}
+        categoryImageUrl={moduleName === 'Product_Categories' && categoryImagesQuery.isSuccess
+          ? categoryImagesById.get(String(viewing.ID)) || ''
+          : undefined}
+        onClose={() => setViewing(null)}
+      />}
       {filesFor && <FilesDialog language={language} moduleName={moduleName} record={filesFor} accessToken={accessToken} onClose={() => setFilesFor(null)} />}
     </section>
   );
 }
 
-function CategoryImageThumbnail({ imageUrl, alt }: { imageUrl: string; alt: string }) {
+function CategoryImageThumbnail({ imageUrl, alt, large = false }: { imageUrl: string; alt: string; large?: boolean }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [imageUrl]);
-  return <span className="category-image-thumb">
+  return <span className={`category-image-thumb${large ? ' large' : ''}`}>
     {imageUrl && !failed
       ? <img src={imageUrl} alt={alt} loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
       : <FileImage size={16} aria-hidden="true" />}
@@ -1315,8 +1322,20 @@ function FileCard({ file, language }: { file: FileMetadata; language: UiLanguage
   </article>;
 }
 
-function RecordView({ language, record, onClose }: { language: UiLanguage; record: ErpRecord; onClose: () => void }) {
+function RecordView({ language, record, categoryImageUrl, onClose }: {
+  language: UiLanguage;
+  record: ErpRecord;
+  categoryImageUrl?: string;
+  onClose: () => void;
+}) {
   return <Modal language={language} title={translate(language, 'Record details')} onClose={onClose} wide>
+    {categoryImageUrl !== undefined && <div className="record-category-image">
+      <CategoryImageThumbnail imageUrl={categoryImageUrl} alt={`${String(record.Category_Name || 'Category')} category`} large />
+      <div>
+        <b>{translate(language, 'Category image')}</b>
+        {!categoryImageUrl && <small>{translate(language, 'No category image attached yet. Edit the category to add one.')}</small>}
+      </div>
+    </div>}
     <dl className="record-details">{Object.entries(record).map(([field, value]) => <div key={field}><dt>{translate(language, field.replace(/_/g, ' '))}</dt><dd>{formatCell(value)}</dd></div>)}</dl>
   </Modal>;
 }
