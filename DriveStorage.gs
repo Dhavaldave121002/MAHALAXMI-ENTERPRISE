@@ -351,14 +351,22 @@ function getAuthorizedFilePreview(fileId) {
   })[0];
   if (!row) throw new Error('The requested file is not registered in the ERP database.');
   requireModuleAccess_(String(row[headers.Record_Module - 1]), 'read');
+  if (String(row[headers.Media_Type - 1]).toUpperCase() !== 'IMAGE') {
+    throw new Error('Only registered ERP images can be previewed here.');
+  }
   const file = DriveApp.getFileById(String(fileId));
   if (file.isTrashed()) throw new Error('The requested ERP file has been moved to Drive trash.');
+  const mimeType = String(file.getMimeType() || '').toLowerCase();
+  if (mimeType.indexOf('image/') !== 0) throw new Error('The registered ERP image has an unsupported file type.');
+  const bytes = file.getBlob().getBytes();
+  if (!bytes.length) throw new Error('The registered ERP image is empty.');
+  if (bytes.length > 2.5 * 1024 * 1024) {
+    throw new Error('The image is too large to preview. Edit the category and upload it again.');
+  }
   return {
     fileId: file.getId(),
-    fileName: file.getName(),
-    mimeType: file.getMimeType(),
-    driveUrl: file.getUrl(),
-    previewUrl: String(row[headers.Preview_URL - 1] || ''),
+    mimeType: mimeType,
+    base64Data: Utilities.base64Encode(bytes),
   };
 }
 

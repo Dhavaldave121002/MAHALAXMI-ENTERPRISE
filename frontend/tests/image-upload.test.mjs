@@ -86,3 +86,19 @@ test('Drive image previews use a direct thumbnail URL', () => {
   );
   assert.equal(api.getDriveImagePreviewUrl('', 'existing-preview'), 'existing-preview');
 });
+
+test('authorized image previews decode into a browser-renderable image blob', async () => {
+  const previewBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+  const blob = api.decodeAuthorizedImagePreview({
+    fileId: 'private-image',
+    mimeType: 'image/png',
+    base64Data: Buffer.from(previewBytes).toString('base64'),
+  });
+  assert.equal(blob.type, 'image/png');
+  assert.deepEqual(new Uint8Array(await blob.arrayBuffer()), previewBytes);
+  assert.throws(() => api.decodeAuthorizedImagePreview({
+    fileId: 'private-document',
+    mimeType: 'application/pdf',
+    base64Data: 'AQID',
+  }), /not an image/);
+});

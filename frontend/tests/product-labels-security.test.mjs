@@ -57,6 +57,70 @@ test('stored image previews use a direct Drive thumbnail URL', () => {
   );
 });
 
+test('authorized image previews return private Drive bytes only to permitted readers', () => {
+  const metadata = ['private-image', 'Product_Categories', 'IMAGE', 'https://drive.google.com/thumbnail'];
+  let permissionChecks = 0;
+  let driveReads = 0;
+  const context = {
+    getDataSheet_: () => ({
+      getLastRow: () => 2,
+      getLastColumn: () => metadata.length,
+      getRange: () => ({ getValues: () => [metadata] }),
+    }),
+    getHeaderMap_: () => ({ File_ID: 1, Record_Module: 2, Media_Type: 3, Preview_URL: 4 }),
+    requireModuleAccess_: (moduleName, operation) => {
+      permissionChecks += 1;
+      assert.equal(moduleName, 'Product_Categories');
+      assert.equal(operation, 'read');
+    },
+    DriveApp: {
+      getFileById: (fileId) => {
+        driveReads += 1;
+        assert.equal(fileId, 'private-image');
+        return {
+          getId: () => fileId,
+          isTrashed: () => false,
+          getMimeType: () => 'image/png',
+          getBlob: () => ({ getBytes: () => [137, 80, 78, 71] }),
+        };
+      },
+    },
+    Utilities: { base64Encode: (bytes) => Buffer.from(bytes).toString('base64') },
+  };
+  vm.createContext(context);
+  vm.runInContext(storageSource, context, { filename: 'DriveStorage.gs' });
+
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(context.getAuthorizedFilePreview('private-image'))),
+    { fileId: 'private-image', mimeType: 'image/png', base64Data: 'iVBORw==' },
+  );
+  assert.equal(permissionChecks, 1);
+  assert.equal(driveReads, 1);
+});
+
+test('authorized image previews reject non-images and stop before Drive access when permission fails', () => {
+  const metadata = ['private-document', 'Product_Categories', 'DOCUMENT', ''];
+  let driveReads = 0;
+  const context = {
+    getDataSheet_: () => ({
+      getLastRow: () => 2,
+      getLastColumn: () => metadata.length,
+      getRange: () => ({ getValues: () => [metadata] }),
+    }),
+    getHeaderMap_: () => ({ File_ID: 1, Record_Module: 2, Media_Type: 3, Preview_URL: 4 }),
+    requireModuleAccess_: () => { throw new Error('Access denied.'); },
+    DriveApp: { getFileById: () => { driveReads += 1; } },
+  };
+  vm.createContext(context);
+  vm.runInContext(storageSource, context, { filename: 'DriveStorage.gs' });
+  assert.throws(() => context.getAuthorizedFilePreview('private-document'), /Access denied/);
+  assert.equal(driveReads, 0);
+
+  context.requireModuleAccess_ = () => {};
+  assert.throws(() => context.getAuthorizedFilePreview('private-document'), /Only registered ERP images/);
+  assert.equal(driveReads, 0);
+});
+
 test('category image purpose rejects non-image files on the server', () => {
   const context = storageContext({ mediaType: 'DOCUMENT' });
   assert.throws(() => context.uploadFile({

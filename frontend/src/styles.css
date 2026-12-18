@@ -203,9 +203,13 @@ h1, h2, h3, p { margin-top: 0; }
 .category-name-cell { display: inline-flex; min-width: 0; align-items: center; gap: 8px; }
 .category-image-thumb { display: grid; width: 34px; height: 34px; flex: none; overflow: hidden; place-items: center; border: 1px solid var(--line); border-radius: 7px; background: #f3f6f9; color: #8998aa; }
 .category-image-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.category-image-thumb.large { width: 96px; height: 96px; border-radius: 12px; }
+.category-image-thumb.large { width: 180px; height: 180px; border-radius: 12px; }
 .category-image-thumb.large svg { width: 32px; height: 32px; }
-.record-category-image { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; color: #536b85; font-size: 12px; }
+.category-image-thumb.large img { object-fit: contain; background: #fff; }
+.image-preview-fallback { display: grid; justify-items: center; gap: 8px; padding: 12px; color: #73869a; text-align: center; }
+.image-preview-fallback small { max-width: 150px; color: #718198; font-size: 10px; line-height: 1.4; }
+.image-preview-fallback .button { min-height: 28px; }
+.record-category-image { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 16px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; color: #536b85; font-size: 12px; }
 .record-category-image > div { display: grid; gap: 5px; }
 .record-category-image small { color: #8998aa; font-size: 11px; }
 .selected-category-preview { display: flex; align-items: center; gap: 8px; margin-top: 7px; color: #536b85; font-size: 11px; }
@@ -435,6 +439,8 @@ tbody tr:hover { background: #fbfdff; }
 .file-card { min-width: 0; overflow: hidden; border: 1px solid #e1e8f0; border-radius: 9px; background: #fff; }
 .file-preview { display: grid; height: 125px; place-items: center; overflow: hidden; background: #f2f5f8; color: #8c9bad; }
 .file-preview img, .file-preview iframe { width: 100%; height: 100%; border: 0; object-fit: cover; }
+.file-preview .category-image-thumb { width: 100%; height: 100%; border: 0; border-radius: 0; background: #f2f5f8; }
+.file-preview .category-image-thumb img { object-fit: contain; }
 .file-info { padding: 8px; }
 .file-info b { display: block; overflow: hidden; color: #2b435f; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
 .file-info small { display: block; overflow: hidden; margin: 4px 0 7px; color: #7d8998; font-size: 7px; text-overflow: ellipsis; white-space: nowrap; }

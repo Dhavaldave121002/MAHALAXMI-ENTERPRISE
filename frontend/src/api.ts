@@ -22,6 +22,12 @@ export type ApiAction =
   | 'postInventoryMovement'
   | 'releaseQcStock';
 
+export type AuthorizedFilePreview = {
+  fileId: string;
+  mimeType: string;
+  base64Data: string;
+};
+
 const MAX_UPLOAD_BYTES = 2.5 * 1024 * 1024;
 const MAX_IMAGE_DIMENSION = 1920;
 
@@ -155,4 +161,14 @@ export function getDriveImagePreviewUrl(fileId: string, fallbackUrl = '', mimeTy
   return mimeType.toLowerCase() === 'image/webp'
     ? `https://drive.google.com/uc?export=view&id=${encodedId}`
     : `https://drive.google.com/thumbnail?id=${encodedId}&sz=w480`;
+}
+
+export function decodeAuthorizedImagePreview(preview: AuthorizedFilePreview): Blob {
+  if (!preview.mimeType.toLowerCase().startsWith('image/')) {
+    throw new Error('The authorized preview is not an image.');
+  }
+  const binary = atob(preview.base64Data);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return new Blob([bytes], { type: preview.mimeType });
 }

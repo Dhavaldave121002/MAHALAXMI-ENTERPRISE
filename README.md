@@ -107,7 +107,7 @@ Administrators manage targets in **Sales & CRM → Sales Targets**. Add one reco
 ### Deploy the Apps Script API
 
 1. Authorize required Google Drive/Sheets scopes as the owner.
-2. In Apps Script, open **Deploy → Manage deployments**, edit the existing Web App deployment, select **New version**, and deploy it. The deployed version must include the latest `WebApp.gs` and `Operations.gs`; saving editor files alone does not update the live API.
+2. In Apps Script, open **Deploy → Manage deployments**, edit the existing Web App deployment, select **New version**, and deploy it. The deployed version must include the latest `WebApp.gs`, `Operations.gs`, and `DriveStorage.gs`; image previews are served through this authenticated API so Drive files can remain private. Saving editor files alone does not update the live API.
 3. Copy the actual `/exec` URL to Vercel's `GAS_API_URL`.
 4. Configure `ERP_PROXY_TOKEN` in both Apps Script and Vercel. Configure `ERP_SESSION_SECRET` and `ERP_PASSWORD_PEPPER` only in Apps Script.
 5. Deploy the frontend and create the initial Admin account as described above.

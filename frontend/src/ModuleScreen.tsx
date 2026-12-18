@@ -20,7 +20,7 @@ import {
   X,
   Trash2,
 } from 'lucide-react';
-import { callErp, fileToBase64, getDriveImagePreviewUrl, newIdempotencyKey, prepareFileForUpload } from './api';
+import { callErp, decodeAuthorizedImagePreview, fileToBase64, getDriveImagePreviewUrl, newIdempotencyKey, prepareFileForUpload, type AuthorizedFilePreview } from './api';
 import { DELIVERY_PARTNERS } from './deliveryPartners';
 import HelpGuide from './HelpGuide';
 import { guideSteps, translate, type UiLanguage } from './i18n';
@@ -34,7 +34,7 @@ const MARKETPLACE_PLATFORM_OPTIONS = [
 ];
 type InventoryItemType = 'PRODUCT' | 'RAW_MATERIAL';
 type InventoryItemOption = { id: string; code: string; name: string; imageUrl?: string };
-type ProductCategoryOption = { id: string; name: string; status: string; imageUrl: string };
+type ProductCategoryOption = { id: string; name: string; status: string; imageFileId: string };
 type ProductOption = { id: string; name: string; sku: string; status: string; imageUrl: string };
 type FileMetadataPage = { records: FileMetadata[]; offset: number; limit: number; total: number };
 type SalesOrderItemOptions = {
@@ -167,8 +167,8 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
   const categoryImagesById = useMemo(() => new Map<string, string>(
     (categoryImagesQuery.data || [])
       .filter((file) => String(file.Purpose || '').toLowerCase() === 'category' && file.Media_Type === 'IMAGE')
-      .map((file) => [file.Record_ID, getDriveImagePreviewUrl(file.File_ID, file.Preview_URL, file.MIME_Type)] as const)
-      .filter(([, imageUrl]) => Boolean(imageUrl)),
+      .map((file) => [file.Record_ID, file.File_ID] as const)
+      .filter(([, fileId]) => Boolean(fileId)),
   ), [categoryImagesQuery.data]);
   const records = hasLocalCategorySearch
     ? filteredCategoryProducts.slice(offset, offset + PAGE_SIZE)
@@ -552,7 +552,9 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
                     {moduleName === 'Product_Categories' && field === 'Category_Name' ? (
                       <span className="category-name-cell">
                         <CategoryImageThumbnail
-                          imageUrl={categoryImagesById.get(String(record.ID)) || ''}
+                          accessToken={accessToken}
+                          cacheScope={`${bootstrap.user}:${bootstrap.role}`}
+                          fileId={categoryImagesById.get(String(record.ID)) || ''}
                           alt={`${String(record.Category_Name || 'Category')} category`}
                         />
                         {formatCell(record[field])}
@@ -614,24 +616,63 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
       {showTransfer && <TransferEditor accessToken={accessToken} language={language} role={bootstrap.role} busy={transferMutation.isPending} onClose={() => { if (!transferMutation.isPending) setShowTransfer(false); }} onSave={(payload) => transferMutation.mutate(payload)} />}
       {viewing && <RecordView
         language={language}
+        accessToken={accessToken}
+        cacheScope={`${bootstrap.user}:${bootstrap.role}`}
         record={viewing}
-        categoryImageUrl={moduleName === 'Product_Categories' && categoryImagesQuery.isSuccess
+        categoryImageFileId={moduleName === 'Product_Categories' && categoryImagesQuery.isSuccess
           ? categoryImagesById.get(String(viewing.ID)) || ''
           : undefined}
         onClose={() => setViewing(null)}
       />}
-      {filesFor && <FilesDialog language={language} moduleName={moduleName} record={filesFor} accessToken={accessToken} onClose={() => setFilesFor(null)} />}
+      {filesFor && <FilesDialog language={language} moduleName={moduleName} record={filesFor} accessToken={accessToken} cacheScope={`${bootstrap.user}:${bootstrap.role}`} onClose={() => setFilesFor(null)} />}
     </section>
   );
 }
 
-function CategoryImageThumbnail({ imageUrl, alt, large = false }: { imageUrl: string; alt: string; large?: boolean }) {
+function CategoryImageThumbnail({ accessToken, cacheScope, fileId, alt, large = false, language = 'en' }: {
+  accessToken: string;
+  cacheScope: string;
+  fileId: string;
+  alt: string;
+  large?: boolean;
+  language?: UiLanguage;
+}) {
+  const imageQuery = useQuery({
+    queryKey: ['authorized-image-preview', cacheScope, fileId],
+    queryFn: async ({ signal }) => {
+      const preview = await callErp<AuthorizedFilePreview>(accessToken, 'getAuthorizedFilePreview', [fileId], signal);
+      decodeAuthorizedImagePreview(preview);
+      return preview;
+    },
+    enabled: Boolean(fileId),
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
+  const [previewUrl, setPreviewUrl] = useState('');
   const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [imageUrl]);
+  useEffect(() => {
+    setPreviewUrl('');
+    setFailed(false);
+    if (!imageQuery.data) return;
+    const objectUrl = URL.createObjectURL(decodeAuthorizedImagePreview(imageQuery.data));
+    setPreviewUrl(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [imageQuery.data]);
   return <span className={`category-image-thumb${large ? ' large' : ''}`}>
-    {imageUrl && !failed
-      ? <img src={imageUrl} alt={alt} loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
-      : <FileImage size={16} aria-hidden="true" />}
+    {previewUrl && !failed
+      ? <img src={previewUrl} alt={alt} loading="lazy" onError={() => setFailed(true)} />
+      : imageQuery.isPending && fileId
+        ? <LoaderCircle className="spin-icon" size={large ? 24 : 14} aria-label={translate(language, 'Loading image preview…')} />
+        : (imageQuery.isError || failed) && large
+          ? <span className="image-preview-fallback">
+            <FileImage size={28} aria-hidden="true" />
+            <small title={imageQuery.error instanceof Error ? imageQuery.error.message : undefined}>{translate(language, 'Image preview could not be loaded.')}</small>
+            <button type="button" className="button secondary compact" onClick={(event) => {
+              event.stopPropagation();
+              void imageQuery.refetch();
+            }}>{translate(language, 'Retry')}</button>
+          </span>
+          : <FileImage size={large ? 28 : 16} aria-hidden="true" />}
   </span>;
 }
 
@@ -1014,7 +1055,7 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
                 {categoryOptions.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
               </select>
               {selectedCategory && <div className="selected-category-preview">
-                <CategoryImageThumbnail imageUrl={selectedCategory.imageUrl} alt={`${selectedCategory.name} category`} />
+                <CategoryImageThumbnail accessToken={accessToken} cacheScope={cacheScope} fileId={selectedCategory.imageFileId} alt={`${selectedCategory.name} category`} language={language} />
                 <span>{selectedCategory.name}</span>
               </div>}
               {categoryOptionsQuery.isError
@@ -1287,11 +1328,12 @@ function InventoryItemPicker({ accessToken, language, itemType, value, onChange 
   </div>;
 }
 
-function FilesDialog({ language, moduleName, record, accessToken, onClose }: {
+function FilesDialog({ language, moduleName, record, accessToken, cacheScope, onClose }: {
   language: UiLanguage;
   moduleName: string;
   record: ErpRecord;
   accessToken: string;
+  cacheScope: string;
   onClose: () => void;
 }) {
   const query = useQuery({
@@ -1302,16 +1344,20 @@ function FilesDialog({ language, moduleName, record, accessToken, onClose }: {
     {query.isPending ? <div className="dialog-state"><LoaderCircle className="spin-icon" size={18} />{translate(language, 'Loading authorized file metadata…')}</div>
       : query.isError ? <div className="dialog-error">{query.error instanceof Error ? translate(language, query.error.message) : translate(language, 'File metadata could not be loaded.')}</div>
         : !query.data?.records.length ? <div className="table-empty compact-empty"><Paperclip size={22} /><b>{translate(language, 'No files attached')}</b><span>{translate(language, 'Files uploaded for this record will appear here.')}</span></div>
-          : <div className="file-grid">{query.data.records.map((file) => <FileCard key={file.ID} language={language} file={file} />)}</div>}
+          : <div className="file-grid">{query.data.records.map((file) => <FileCard key={file.ID} accessToken={accessToken} cacheScope={cacheScope} language={language} file={file} />)}</div>}
   </Modal>;
 }
 
-function FileCard({ file, language }: { file: FileMetadata; language: UiLanguage }) {
-  const imageUrl = getDriveImagePreviewUrl(file.File_ID, file.Preview_URL, file.MIME_Type);
+function FileCard({ file, language, accessToken, cacheScope }: {
+  file: FileMetadata;
+  language: UiLanguage;
+  accessToken: string;
+  cacheScope: string;
+}) {
   return <article className="file-card">
     <div className="file-preview">
-      {file.Media_Type === 'IMAGE' && imageUrl
-        ? <img src={imageUrl} alt={file.File_Name} loading="lazy" referrerPolicy="no-referrer" />
+      {file.Media_Type === 'IMAGE' && file.File_ID
+        ? <CategoryImageThumbnail accessToken={accessToken} cacheScope={cacheScope} fileId={file.File_ID} alt={file.File_Name} language={language} />
         : file.Media_Type === 'VIDEO' && file.Preview_URL
           ? <iframe src={file.Preview_URL} title={file.File_Name} loading="lazy" allow="autoplay" />
           : <span>{file.Media_Type === 'DOCUMENT' ? <FileText size={26} /> : <FileImage size={26} />}</span>}
@@ -1322,18 +1368,20 @@ function FileCard({ file, language }: { file: FileMetadata; language: UiLanguage
   </article>;
 }
 
-function RecordView({ language, record, categoryImageUrl, onClose }: {
+function RecordView({ language, accessToken, cacheScope, record, categoryImageFileId, onClose }: {
   language: UiLanguage;
+  accessToken: string;
+  cacheScope: string;
   record: ErpRecord;
-  categoryImageUrl?: string;
+  categoryImageFileId?: string;
   onClose: () => void;
 }) {
   return <Modal language={language} title={translate(language, 'Record details')} onClose={onClose} wide>
-    {categoryImageUrl !== undefined && <div className="record-category-image">
-      <CategoryImageThumbnail imageUrl={categoryImageUrl} alt={`${String(record.Category_Name || 'Category')} category`} large />
+    {categoryImageFileId !== undefined && <div className="record-category-image">
+      <CategoryImageThumbnail accessToken={accessToken} cacheScope={cacheScope} fileId={categoryImageFileId} alt={`${String(record.Category_Name || 'Category')} category`} large language={language} />
       <div>
         <b>{translate(language, 'Category image')}</b>
-        {!categoryImageUrl && <small>{translate(language, 'No category image attached yet. Edit the category to add one.')}</small>}
+        {!categoryImageFileId && <small>{translate(language, 'No category image attached yet. Edit the category to add one.')}</small>}
       </div>
     </div>}
     <dl className="record-details">{Object.entries(record).map(([field, value]) => <div key={field}><dt>{translate(language, field.replace(/_/g, ' '))}</dt><dd>{formatCell(value)}</dd></div>)}</dl>
@@ -1451,15 +1499,14 @@ async function loadProductCategoryOptions(accessToken: string, signal: AbortSign
   const imageByCategory = new Map<string, string>();
   files.forEach((file) => {
     if (String(file.Purpose || '').toLowerCase() === 'category' && file.Media_Type === 'IMAGE') {
-      const imageUrl = getDriveImagePreviewUrl(file.File_ID, file.Preview_URL, file.MIME_Type);
-      if (imageUrl) imageByCategory.set(file.Record_ID, imageUrl);
+      if (file.File_ID) imageByCategory.set(file.Record_ID, file.File_ID);
     }
   });
   return categories.map((category) => ({
     id: String(category.ID || ''),
     name: String(category.Category_Name || category.ID || 'Unnamed category'),
     status: String(category.Status || 'ACTIVE').toUpperCase(),
-    imageUrl: imageByCategory.get(String(category.ID || '')) || '',
+    imageFileId: imageByCategory.get(String(category.ID || '')) || '',
   }));
 }
 
