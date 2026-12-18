@@ -73,6 +73,36 @@ test('generic Users record creation is rejected to prevent accounts without cred
   }), /secure user-provisioning workflow/);
 });
 
+test('database setup adds one active Back Office role and keeps reruns idempotent', () => {
+  const headers = ['ID', 'Created_At', 'Updated_At', 'Employee_ID', 'Role_Name', 'Description', 'Status'];
+  const values = [headers];
+  const roleSheet = {
+    getLastRow: () => values.length,
+    getLastColumn: () => headers.length,
+    getRange: (row, column, rowCount, columnCount) => ({
+      getValues: () => values.slice(row - 1, row - 1 + rowCount)
+        .map((valueRow) => valueRow.slice(column - 1, column - 1 + columnCount)),
+    }),
+    appendRow: (row) => values.push(row),
+  };
+  const context = {
+    Utilities: { getUuid: () => 'back-office-role-id' },
+    getHeaderMap_: () => Object.fromEntries(headers.map((header, index) => [header, index + 1])),
+  };
+  vm.createContext(context);
+  vm.runInContext(databaseSource, context, { filename: 'Database.gs' });
+  const spreadsheet = { getSheetByName: (name) => name === 'Roles' ? roleSheet : null };
+
+  context.ensureBackOfficeRole_(spreadsheet);
+  context.ensureBackOfficeRole_(spreadsheet);
+
+  assert.equal(values.length, 2);
+  assert.equal(values[1][0], 'back-office-role-id');
+  assert.equal(values[1][4], 'Back Office');
+  assert.equal(values[1][5], 'Production & QC, Inventory & Warehouse, and Purchase & Suppliers');
+  assert.equal(values[1][6], 'ACTIVE');
+});
+
 test('production entries reject invalid time ranges, dates, and non-positive quantities', () => {
   const context = {};
   vm.createContext(context);

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -469,7 +469,7 @@ function SignInScreen({ onSignIn, configurationMissing, serviceError, language, 
         ) : (
           <form className="login-form" onSubmit={submit}>
             <label className="login-field"><span>{translate(language, 'Company email')}</span><input type="email" name="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@company.com" required maxLength={254} disabled={busy} /></label>
-            <label className="login-field"><span>{translate(language, 'Password')}</span><span className="password-input"><input type={showPassword ? 'text' : 'password'} name="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={12} maxLength={256} disabled={busy} /><button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={translate(language, showPassword ? 'Hide password' : 'Show password')}>{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button></span></label>
+            <label className="login-field"><span>{translate(language, 'Password')}</span><span className="password-input"><input type={showPassword ? 'text' : 'password'} name="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required maxLength={256} disabled={busy} /><button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={translate(language, showPassword ? 'Hide password' : 'Show password')}>{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button></span></label>
             {loginError && <p className="login-error" role="alert">{translate(language, loginError)}</p>}
             {statusMessage && <p className="login-success" role="status">{translate(language, statusMessage)}</p>}
             <button type="submit" className="button primary login-submit" disabled={busy || configurationMissing}>
@@ -552,14 +552,12 @@ function Overview({ bootstrap, snapshot, snapshotLoading, snapshotError, accessT
     { module: 'Returns', description: 'Process returned orders.' },
   ].filter((item) => bootstrap.modules.includes(item.module));
   const productLabelsPanel = !snapshotLoading && canViewProductLabels && (
-    <Suspense fallback={<LoadingState message="Loading product label tools..." />}>
-      <ProductLabelsPanel
-        accessToken={accessToken}
-        cacheScope={`${bootstrap.user}:${bootstrap.role}`}
-        language={language}
-        canUpload={bootstrap.uploadableModules.includes('Product_Listings')}
-      />
-    </Suspense>
+    <DeferredProductLabelsPanel
+      accessToken={accessToken}
+      cacheScope={`${bootstrap.user}:${bootstrap.role}`}
+      language={language}
+      canUpload={bootstrap.uploadableModules.includes('Product_Listings')}
+    />
   );
 
   return (
@@ -836,6 +834,49 @@ function ProductionPerformance({ production, today }: { production: ProductionSu
         ))}
       </section>
     </>
+  );
+}
+
+function DeferredProductLabelsPanel({ accessToken, cacheScope, language, canUpload }: {
+  accessToken: string;
+  cacheScope: string;
+  language: UiLanguage;
+  canUpload: boolean;
+}) {
+  const [shouldLoad, setShouldLoad] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (shouldLoad || !container) return;
+    if (!('IntersectionObserver' in window)) {
+      setShouldLoad(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        setShouldLoad(true);
+        observer.disconnect();
+      }
+    }, { rootMargin: '250px' });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [shouldLoad]);
+
+  return (
+    <div ref={containerRef}>
+      {shouldLoad && (
+        <Suspense fallback={<LoadingState message="Loading product label tools..." />}>
+          <ProductLabelsPanel
+            accessToken={accessToken}
+            cacheScope={cacheScope}
+            language={language}
+            canUpload={canUpload}
+          />
+        </Suspense>
+      )}
+    </div>
   );
 }
 

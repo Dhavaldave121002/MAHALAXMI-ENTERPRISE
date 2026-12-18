@@ -518,8 +518,9 @@ function getCuttingReport(startDate, endDate) {
     throw new Error('Period_Start must be on or before Period_End.');
   }
 
-  const entriesSheet = getDataSheet_('Cutting_Entries');
-  const productsSheet = getDataSheet_('Products');
+  const spreadsheet = getSpreadsheet_();
+  const entriesSheet = getDashboardSheet_(spreadsheet, 'Cutting_Entries');
+  const productsSheet = getDashboardSheet_(spreadsheet, 'Products');
   const entryHeaders = getHeaderMap_(entriesSheet);
   const productHeaders = getHeaderMap_(productsSheet);
   const productRows = productsSheet.getLastRow() > 1
@@ -538,6 +539,7 @@ function getCuttingReport(startDate, endDate) {
   const entryRows = entriesSheet.getLastRow() > 1
     ? entriesSheet.getRange(2, 1, entriesSheet.getLastRow() - 1, entriesSheet.getLastColumn()).getValues()
     : [];
+  const productImageUrls = getProductImageUrls_(spreadsheet);
   const grouped = {};
   const totalsByUnit = {};
   const productIds = {};
@@ -559,6 +561,7 @@ function getCuttingReport(startDate, endDate) {
         productId: productId,
         productSku: product.sku || '',
         productName: product.name || 'Product no longer in catalog',
+        imageUrl: productImageUrls[productId] || '',
         unit: unit,
         quantity: 0,
         entries: 0,
@@ -596,6 +599,33 @@ function cuttingReportDate_(value) {
   return date;
 }
 
+function getProductImageUrls_(spreadsheet) {
+  const imageSheet = getDashboardSheet_(spreadsheet, 'Product_Images');
+  const headers = getHeaderMap_(imageSheet);
+  if (!headers.Product_ID || !headers.File_ID) return {};
+  const rows = imageSheet.getLastRow() > 1
+    ? imageSheet.getRange(2, 1, imageSheet.getLastRow() - 1, imageSheet.getLastColumn()).getValues()
+    : [];
+  const images = {};
+  rows.forEach(function (row) {
+    const productId = String(row[headers.Product_ID - 1] || '');
+    const fileId = String(row[headers.File_ID - 1] || '');
+    if (!productId || !fileId) return;
+    if (headers.Purpose && String(row[headers.Purpose - 1] || '').toLowerCase() !== 'product') return;
+    const version = headers.Version_Number ? Number(row[headers.Version_Number - 1]) || 0 : 0;
+    if (!images[productId] || version >= images[productId].version) {
+      images[productId] = {
+        version: version,
+        imageUrl: 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(fileId) + '&sz=w480',
+      };
+    }
+  });
+  return Object.keys(images).reduce(function (result, productId) {
+    result[productId] = images[productId].imageUrl;
+    return result;
+  }, {});
+}
+
 function readLookupRows_(spreadsheet, sheetName, fields) {
   const sheet = spreadsheet.getSheetByName(sheetName);
   if (!sheet || sheet.getLastRow() < 2) return {};
@@ -628,25 +658,7 @@ function getProductionProductOptions() {
     ? productSheet.getRange(2, 1, productSheet.getLastRow() - 1, productSheet.getLastColumn()).getValues()
     : [];
 
-  const imageSheet = getDashboardSheet_(spreadsheet, 'Product_Images');
-  const imageHeaders = getHeaderMap_(imageSheet);
-  const imageRows = imageSheet.getLastRow() > 1
-    ? imageSheet.getRange(2, 1, imageSheet.getLastRow() - 1, imageSheet.getLastColumn()).getValues()
-    : [];
-  const imageByProduct = {};
-  const purposeIndex = imageHeaders.Purpose ? imageHeaders.Purpose - 1 : -1;
-  const previewIndex = imageHeaders.Preview_URL ? imageHeaders.Preview_URL - 1 : -1;
-  const versionIndex = imageHeaders.Version_Number ? imageHeaders.Version_Number - 1 : -1;
-  imageRows.forEach(function (row) {
-    const productId = String(row[imageHeaders.Product_ID - 1] || '');
-    const previewUrl = previewIndex >= 0 ? String(row[previewIndex] || '') : '';
-    if (!productId || !previewUrl) return;
-    if (purposeIndex >= 0 && String(row[purposeIndex] || '').toLowerCase() !== 'product') return;
-    const version = versionIndex >= 0 ? Number(row[versionIndex]) || 0 : 0;
-    if (!imageByProduct[productId] || version >= imageByProduct[productId].version) {
-      imageByProduct[productId] = { version: version, imageUrl: previewUrl };
-    }
-  });
+  const imageByProduct = getProductImageUrls_(spreadsheet);
 
   return productRows.map(function (row) {
     const id = String(row[productHeaders.ID - 1] || '');
@@ -656,7 +668,7 @@ function getProductionProductOptions() {
       name: String(row[productHeaders.Product_Name - 1] || ''),
       sku: String(row[productHeaders.SKU - 1] || ''),
       status: String(row[productHeaders.Status - 1] || 'ACTIVE').toUpperCase(),
-      imageUrl: imageByProduct[id] ? imageByProduct[id].imageUrl : '',
+      imageUrl: imageByProduct[id] || '',
     };
   }).filter(function (product) {
     return product && product.id && product.name;
@@ -693,6 +705,7 @@ function getSalesOrderItemOptions() {
   });
   requireAccountingHeaders_(spreadsheet.getSheetByName('Products'), 'Products', ['ID', 'SKU', 'Product_Name', 'Cost_Price']);
   const products = readLookupRows_(spreadsheet, 'Products', ['SKU', 'Product_Name', 'Cost_Price']);
+  const productImageUrls = getProductImageUrls_(spreadsheet);
   return {
     orderModules: orderModules,
     orders: orders,
@@ -704,6 +717,7 @@ function getSalesOrderItemOptions() {
         id: id,
         sku: String(products[id].SKU || ''),
         name: String(products[id].Product_Name || ''),
+        imageUrl: productImageUrls[id] || '',
       };
     }),
   };
@@ -871,7 +885,9 @@ function getInventoryItemOptions(itemType) {
 
   requireModuleAccess_('Inventory_Transactions', 'create');
   const fields = type === 'PRODUCT' ? ['SKU', 'Product_Name'] : ['Material_Code', 'Material_Name'];
-  const rows = readLookupRows_(getSpreadsheet_(), sheetName, fields);
+  const spreadsheet = getSpreadsheet_();
+  const rows = readLookupRows_(spreadsheet, sheetName, fields);
+  const productImageUrls = type === 'PRODUCT' ? getProductImageUrls_(spreadsheet) : {};
   const codeField = type === 'PRODUCT' ? 'SKU' : 'Material_Code';
   const nameField = type === 'PRODUCT' ? 'Product_Name' : 'Material_Name';
   return Object.keys(rows).map(function (id) {
@@ -879,6 +895,7 @@ function getInventoryItemOptions(itemType) {
       id: id,
       code: String(rows[id][codeField] || ''),
       name: String(rows[id][nameField] || ''),
+      imageUrl: productImageUrls[id] || '',
     };
   }).filter(function (item) {
     return item.code || item.name;

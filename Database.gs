@@ -43,9 +43,38 @@ function setupDatabaseSheets() {
     ensureHeaders_(sheet, getExpectedHeaders_(sheetName));
     sheet.setFrozenRows(1);
   });
+  ensureBackOfficeRole_(spreadsheet);
   setupPrivateAuthSheets_();
 
   return { spreadsheetId: spreadsheet.getId(), tabs: sheetNames };
+}
+
+function ensureBackOfficeRole_(spreadsheet) {
+  const sheet = spreadsheet.getSheetByName('Roles');
+  const headers = getHeaderMap_(sheet);
+  if (!headers.ID || !headers.Role_Name || !headers.Description || !headers.Status) {
+    throw new Error('Database tab Roles is missing required columns. Run setupDatabaseSheets().');
+  }
+  const rows = sheet.getLastRow() > 1
+    ? sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues()
+    : [];
+  const roleExists = rows.some(function (row) {
+    return String(row[headers.Role_Name - 1] || '').trim().toUpperCase().replace(/[\s-]+/g, '_') === 'BACK_OFFICE';
+  });
+  if (roleExists) return;
+
+  const now = new Date();
+  const role = {
+    ID: Utilities.getUuid(),
+    Created_At: now,
+    Updated_At: now,
+    Role_Name: 'Back Office',
+    Description: 'Production & QC, Inventory & Warehouse, and Purchase & Suppliers',
+    Status: 'ACTIVE',
+  };
+  sheet.appendRow(Object.keys(headers).map(function (header) {
+    return role[header] === undefined ? '' : role[header];
+  }));
 }
 
 function getExpectedHeaders_(sheetName) {

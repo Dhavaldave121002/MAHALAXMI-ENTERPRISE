@@ -33,14 +33,14 @@ const MARKETPLACE_PLATFORM_OPTIONS = [
   'IndiaMART', 'Snapdeal', 'Shopsy', 'Walmart', 'Shopify',
 ];
 type InventoryItemType = 'PRODUCT' | 'RAW_MATERIAL';
-type InventoryItemOption = { id: string; code: string; name: string };
+type InventoryItemOption = { id: string; code: string; name: string; imageUrl?: string };
 type ProductCategoryOption = { id: string; name: string; status: string; imageUrl: string };
 type ProductOption = { id: string; name: string; sku: string; status: string; imageUrl: string };
 type FileMetadataPage = { records: FileMetadata[]; offset: number; limit: number; total: number };
 type SalesOrderItemOptions = {
   orderModules: string[];
   orders: Array<{ id: string; module: string; number: string; date: string; status: string }>;
-  products: Array<{ id: string; sku: string; name: string }>;
+  products: Array<{ id: string; sku: string; name: string; imageUrl?: string }>;
 };
 const SERVER_FIELDS = new Set([
   'ID', 'Created_At', 'Updated_At', 'Employee_ID', 'File_ID', 'Folder_ID', 'File_Metadata_ID',
@@ -457,7 +457,14 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
                     <tbody>
                       {cuttingReportQuery.data.products.map((item) => (
                         <tr key={`${item.productId}-${item.unit}`}>
-                          <td data-label={translate(language, 'Product')}><b>{item.productName}</b></td>
+                          <td data-label={translate(language, 'Product')} className="cutting-product-cell">
+                            <span className="cutting-product-thumb">
+                              {item.imageUrl
+                                ? <img src={item.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" />
+                                : <b>{item.productName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || 'P'}</b>}
+                            </span>
+                            <b>{item.productName}</b>
+                          </td>
                           <td data-label={translate(language, 'ERP SKU')}>{item.productSku || '—'}</td>
                           <td data-label={translate(language, 'Cut quantity')}><b>{formatCount(item.quantity)} {item.unit}</b></td>
                           <td data-label={translate(language, 'Entries')}>{formatCount(item.entries)}</td>
@@ -627,6 +634,8 @@ function UserProvisionEditor({ accessToken, language, busy, onClose, onCreate }:
   const activeRoles = (rolesQuery.data?.records || []).filter(
     (role) => String(role.Status || '').toUpperCase() === 'ACTIVE',
   );
+  const selectedRole = activeRoles.find((role) => String(role.ID) === roleId);
+  const isBackOfficeRole = String(selectedRole?.Role_Name || '').trim().toUpperCase().replace(/[\s-]+/g, '_') === 'BACK_OFFICE';
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -654,16 +663,17 @@ function UserProvisionEditor({ accessToken, language, busy, onClose, onCreate }:
       <div className="form-grid">
         <div className="field full">
           <label className="required" htmlFor="new-user-email">{translate(language, 'Company email')}</label>
-          <input id="new-user-email" type="email" autoComplete="email" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} required />
+          <input id="new-user-email" type="email" autoComplete="email" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@company.com" required />
         </div>
-        <Field language={language} label="Employee record ID (optional)" value={employeeRecordId} onChange={setEmployeeRecordId} placeholder="Leave blank if not linked yet" />
         <div className="field">
           <label className="required" htmlFor="new-user-role">{translate(language, 'Active role')}</label>
           <select id="new-user-role" value={roleId} onChange={(event) => setRoleId(event.target.value)} required>
             <option value="">{translate(language, 'Select a role')}</option>
             {activeRoles.map((role) => <option key={String(role.ID)} value={String(role.ID)}>{String(role.Role_Name || 'Unnamed role')}</option>)}
           </select>
+          {isBackOfficeRole && <small>{translate(language, 'Back Office shows only Production & QC, Inventory & Warehouse, and Purchase & Suppliers.')}</small>}
         </div>
+        <Field language={language} label="Employee record ID (optional)" value={employeeRecordId} onChange={setEmployeeRecordId} placeholder="Leave blank if not linked yet" />
         <div className="field">
           <label className="required" htmlFor="new-user-password">{translate(language, 'Temporary password')}</label>
           <input id="new-user-password" type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={12} maxLength={256} required />
@@ -675,7 +685,7 @@ function UserProvisionEditor({ accessToken, language, busy, onClose, onCreate }:
         </div>
         {validationError && <p className="dialog-error full">{validationError}</p>}
       </div>
-      <p className="form-help">{translate(language, 'The account and its login credentials are created together. Share the temporary password with the user through a private channel.')}</p>
+      <p className="form-help">{translate(language, 'The company email is the login ID. Admin sets the temporary password; share it privately.')}</p>
       <footer className="modal-actions"><button type="button" className="button secondary" onClick={onClose} disabled={busy}>{translate(language, 'Cancel')}</button><button type="submit" className="button primary" disabled={busy || !roleId}><Check size={14} />{translate(language, busy ? 'Creating…' : 'Create user')}</button></footer>
     </form>}
   </Modal>;
@@ -714,6 +724,8 @@ function ProductPicker({ id, value, options, required, disabled, language, onCha
         disabled={disabled}
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-required={required}
+        aria-invalid={required && !value}
       >
         {selected ? (
           <>
@@ -804,6 +816,7 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
     return result;
   });
   const [files, setFiles] = useState<File[]>([]);
+  const [validationError, setValidationError] = useState('');
   const [purpose, setPurpose] = useState(moduleName === 'Product_Categories' ? 'category' : 'product');
   useEffect(() => {
     setPurpose(moduleName === 'Product_Categories' ? 'category' : 'product');
@@ -823,13 +836,7 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
   const productionProductOptionsQuery = useQuery({
     queryKey: ['production-product-options', cacheScope],
     queryFn: ({ signal }) => loadProductionProductOptions(accessToken, signal),
-    enabled: ['Production_Entries', 'Cutting_Entries', 'Product_Listings', 'Sales_Order_Items'].includes(moduleName),
-    retry: false,
-  });
-  const listingProductOptionsQuery = useQuery({
-    queryKey: ['listing-product-options', cacheScope],
-    queryFn: ({ signal }) => loadProductionProductOptions(accessToken, signal),
-    enabled: moduleName === 'Product_Listings',
+    enabled: ['Production_Entries', 'Cutting_Entries', 'Product_Listings'].includes(moduleName),
     retry: false,
   });
   const categoryOptions = (categoryOptionsQuery.data || []).filter(
@@ -838,9 +845,11 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
   const productionProductOptions = (productionProductOptionsQuery.data || []).filter(
     (product) => product.status === 'ACTIVE' || product.id === String(values.Product_ID || ''),
   );
-  const listingProductOptions = (listingProductOptionsQuery.data || []).filter(
-    (product) => product.status === 'ACTIVE' || product.id === String(values.Product_ID || ''),
-  );
+  const salesOrderProductOptions = (salesOrderItemOptionsQuery.data?.products || []).map((product) => ({
+    ...product,
+    status: 'ACTIVE',
+    imageUrl: product.imageUrl || '',
+  }));
   const listingPlatformOptions = values.Platform && !MARKETPLACE_PLATFORM_OPTIONS.includes(values.Platform)
     ? [values.Platform, ...MARKETPLACE_PLATFORM_OPTIONS]
     : MARKETPLACE_PLATFORM_OPTIONS;
@@ -854,6 +863,18 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const missingField = required.find((field) => !String(values[field] || '').trim());
+    if (missingField) {
+      const fieldLabel = missingField === 'Product_ID'
+        ? 'Product'
+        : moduleName === 'Cutting_Entries' && missingField === 'Quantity'
+          ? 'Cut Quantity'
+          : missingField.replace(/_/g, ' ');
+      setValidationError(`${translate(language, fieldLabel)} ${translate(language, 'is required.')}`);
+      document.getElementById(`field-${missingField}`)?.focus();
+      return;
+    }
+    setValidationError('');
     const clean: ErpRecord = {};
     fields.forEach((field) => {
       const value = values[field] ?? '';
@@ -897,8 +918,8 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
         </div>}
         {moduleName === 'Product_Listings' && <div className="field full">
           <span className="helper-text">{translate(language, 'Choose an existing ERP product to link this marketplace listing. This does not create a duplicate product or move stock.')}</span>
-          {listingProductOptionsQuery.isError && <span className="dialog-error">{listingProductOptionsQuery.error instanceof Error ? listingProductOptionsQuery.error.message : translate(language, 'Products could not be loaded.')}</span>}
-          {listingProductOptionsQuery.isSuccess && listingProductOptions.length === 0 && <span className="helper-text">{translate(language, 'No products found. Add the product first.')}</span>}
+          {productionProductOptionsQuery.isError && <span className="dialog-error">{productionProductOptionsQuery.error instanceof Error ? productionProductOptionsQuery.error.message : translate(language, 'Products could not be loaded.')}</span>}
+          {productionProductOptionsQuery.isSuccess && productionProductOptions.length === 0 && <span className="helper-text">{translate(language, 'No products found. Add the product first.')}</span>}
         </div>}
         {fields.map((field) => <div className={`field ${isLongField(field) ? 'full' : ''}`} key={field}>
           <label className={required.includes(field) ? 'required' : ''} htmlFor={`field-${field}`}>
@@ -997,9 +1018,9 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
             <ProductPicker
               id={`field-${field}`}
               value={values[field] || ''}
-              options={productionProductOptions}
+              options={salesOrderProductOptions}
               required={true}
-              disabled={Boolean(record) || productionProductOptionsQuery.isPending || productionProductOptionsQuery.isError || productionProductOptions.length === 0}
+              disabled={Boolean(record) || salesOrderItemOptionsQuery.isPending || salesOrderItemOptionsQuery.isError || salesOrderProductOptions.length === 0}
               language={language}
               placeholder="Select product"
               onChange={(value) => setValues((current) => ({ ...current, [field]: value }))}
@@ -1028,9 +1049,9 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
             </select>
           ) : moduleName === 'Product_Listings' && field === 'Product_ID' ? (
             <ProductPicker
-              id={`field-${field}`} value={values[field] || ''} options={listingProductOptions}
-              required={required.includes(field)} disabled={listingProductOptionsQuery.isPending || listingProductOptionsQuery.isError || listingProductOptions.length === 0}
-              language={language} placeholder={listingProductOptionsQuery.isPending ? 'Loading products…' : 'Select product by SKU and name'}
+              id={`field-${field}`} value={values[field] || ''} options={productionProductOptions}
+              required={required.includes(field)} disabled={productionProductOptionsQuery.isPending || productionProductOptionsQuery.isError || productionProductOptions.length === 0}
+              language={language} placeholder={productionProductOptionsQuery.isPending ? 'Loading products…' : 'Select product by SKU and name'}
               onChange={(value) => setValues((current) => ({ ...current, [field]: value }))}
             />
           ) : moduleName === 'Product_Listings' && field === 'Platform' ? (
@@ -1045,6 +1066,7 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
           )}
           {moduleName === 'Dispatch' && field === 'Carrier' && <datalist id="delivery-partner-options">{DELIVERY_PARTNERS.map((partner) => <option key={partner.name} value={partner.name} />)}</datalist>}
         </div>)}
+        {validationError && <p className="dialog-error full" role="alert">{validationError}</p>}
         {allowUploads && (record?.ID || moduleName === 'Products' || moduleName === 'Product_Categories') && <div className="field full upload-field">
           <label htmlFor="record-files">{translate(language, moduleName === 'Products' ? 'Product image(s) for catalog cards' : moduleName === 'Product_Categories' ? 'Category image' : 'Attach files')}</label>
           <input id="record-files" type="file" accept={moduleName === 'Products' || moduleName === 'Product_Categories' ? 'image/*' : undefined} multiple={moduleName === 'Products'} onChange={(event) => setFiles(Array.from(event.target.files || []).slice(0, moduleName === 'Product_Categories' ? 1 : undefined))} />
@@ -1078,8 +1100,15 @@ function MovementEditor({ accessToken, language, role, busy, onClose, onSave }: 
     itemId: '', location: 'RAW_PRODUCTION', transactionType: 'RECEIPT',
     quantity: '', sourceModule: '', sourceId: '', batchId: '',
   });
+  const [validationError, setValidationError] = useState('');
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!values.itemId.trim()) {
+      setValidationError(translate(language, 'Select a product or raw material before saving.'));
+      document.getElementById('inventory-item-picker')?.focus();
+      return;
+    }
+    setValidationError('');
     onSave({
       ...values,
       location: role === 'SUPERVISOR' ? 'RAW_PRODUCTION' : values.location,
@@ -1094,8 +1123,8 @@ function MovementEditor({ accessToken, language, role, busy, onClose, onSave }: 
   return <Modal language={language} title={translate(language, 'Post inventory movement')} onClose={onClose}>
     <form onSubmit={submit}>
       <div className="form-grid">
-        <div className="field"><label htmlFor="move-type">{translate(language, 'Item type')}</label><select id="move-type" value={itemType} onChange={(event) => { const nextType = event.target.value as InventoryItemType; setItemType(nextType); setValues((current) => ({ ...current, itemId: '', transactionType: nextType === 'RAW_MATERIAL' ? 'RECEIPT' : 'QC_PASS' })); }}><option value="PRODUCT">{translate(language, 'Product')}</option><option value="RAW_MATERIAL">{translate(language, 'Raw material')}</option></select></div>
-        <InventoryItemPicker accessToken={accessToken} language={language} itemType={itemType} value={values.itemId} onChange={(value) => setValues((current) => ({ ...current, itemId: value }))} />
+        <div className="field"><label htmlFor="move-type">{translate(language, 'Item type')}</label><select id="move-type" value={itemType} onChange={(event) => { const nextType = event.target.value as InventoryItemType; setValidationError(''); setItemType(nextType); setValues((current) => ({ ...current, itemId: '', transactionType: nextType === 'RAW_MATERIAL' ? 'RECEIPT' : 'QC_PASS' })); }}><option value="PRODUCT">{translate(language, 'Product')}</option><option value="RAW_MATERIAL">{translate(language, 'Raw material')}</option></select></div>
+        <InventoryItemPicker accessToken={accessToken} language={language} itemType={itemType} value={values.itemId} onChange={(value) => { setValidationError(''); setValues((current) => ({ ...current, itemId: value })); }} />
         {role === 'SUPERVISOR'
           ? <div className="field"><label>{translate(language, 'Stock location')}</label><input value="RAW_PRODUCTION" readOnly /></div>
           : <Field language={language} label="Stock location" required value={values.location} onChange={(value) => setValues((current) => ({ ...current, location: value }))} />}
@@ -1104,6 +1133,7 @@ function MovementEditor({ accessToken, language, role, busy, onClose, onSave }: 
         <Field language={language} label="Source module" value={values.sourceModule} onChange={(value) => setValues((current) => ({ ...current, sourceModule: value }))} placeholder="e.g. GRN, QC_Inspections" />
         <Field language={language} label="Source record ID" value={values.sourceId} onChange={(value) => setValues((current) => ({ ...current, sourceId: value }))} />
         <Field language={language} label="Production batch ID (if applicable)" value={values.batchId} onChange={(value) => setValues((current) => ({ ...current, batchId: value }))} />
+        {validationError && <p className="dialog-error full" role="alert">{validationError}</p>}
       </div>
       <p className="form-help">{translate(language, 'The backend checks available stock, linked records, QC status and duplicate idempotency keys before posting.')}</p>
       <footer className="modal-actions"><button type="button" className="button secondary" onClick={onClose} disabled={busy}>{translate(language, 'Cancel')}</button><button type="submit" className="button primary" disabled={busy}><Check size={14} />{translate(language, busy ? 'Posting…' : 'Post movement')}</button></footer>
@@ -1136,6 +1166,11 @@ function TransferEditor({ accessToken, language, role, busy, onClose, onSave }: 
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!itemId.trim()) {
+      setValidationError(translate(language, 'Select a product or raw material before saving.'));
+      document.getElementById('inventory-item-picker')?.focus();
+      return;
+    }
     if (fromLocation.trim() === toLocation.trim()) {
       setValidationError('Source and destination locations must be different.');
       return;
@@ -1162,7 +1197,7 @@ function TransferEditor({ accessToken, language, role, busy, onClose, onSave }: 
             <option value="RAW_MATERIAL">{translate(language, 'Raw material')}</option>
           </select>
         </div>
-        <InventoryItemPicker accessToken={accessToken} language={language} itemType={itemType} value={itemId} onChange={setItemId} />
+        <InventoryItemPicker accessToken={accessToken} language={language} itemType={itemType} value={itemId} onChange={(value) => { setValidationError(''); setItemId(value); }} />
         {role === 'SUPERVISOR'
           ? <>
             <div className="field"><label>{translate(language, 'From location')}</label><input value="RAW_PRODUCTION" readOnly /></div>
@@ -1202,12 +1237,31 @@ function InventoryItemPicker({ accessToken, language, itemType, value, onChange 
   const loadError = products ? 'Products could not be loaded.' : 'Raw materials could not be loaded.';
   const empty = products ? 'No products found. Add the product first.' : 'No raw materials found. Add raw material first.';
 
+  const productOptions = (query.data || []).map((item) => ({
+    id: item.id,
+    name: item.name,
+    sku: item.code,
+    status: 'ACTIVE',
+    imageUrl: item.imageUrl || '',
+  }));
+
   return <div className="field">
     <label className="required" htmlFor="inventory-item-picker">{translate(language, label)}</label>
-    <select id="inventory-item-picker" value={value} onChange={(event) => onChange(event.target.value)} required disabled={query.isPending || query.isError || !query.data?.length}>
-      <option value="">{translate(language, query.isPending ? loading : placeholder)}</option>
-      {query.data?.map((item) => <option key={item.id} value={item.id}>{item.code ? `${item.code} · ` : ''}{item.name || item.id}</option>)}
-    </select>
+    {products
+      ? <ProductPicker
+        id="inventory-item-picker"
+        value={value}
+        options={productOptions}
+        required
+        disabled={query.isPending || query.isError || !productOptions.length}
+        language={language}
+        placeholder={query.isPending ? loading : placeholder}
+        onChange={onChange}
+      />
+      : <select id="inventory-item-picker" value={value} onChange={(event) => onChange(event.target.value)} required disabled={query.isPending || query.isError || !query.data?.length}>
+        <option value="">{translate(language, query.isPending ? loading : placeholder)}</option>
+        {query.data?.map((item) => <option key={item.id} value={item.id}>{item.code ? `${item.code} · ` : ''}{item.name || item.id}</option>)}
+      </select>}
     {query.isError && <small className="dialog-error">{query.error instanceof Error ? translate(language, query.error.message) : translate(language, loadError)}</small>}
     {query.isSuccess && !query.data.length && <small>{translate(language, empty)}</small>}
     {products && <small>{translate(language, 'Inventory will use the selected product automatically.')}</small>}

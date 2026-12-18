@@ -113,6 +113,28 @@ test('forwards inventory item option requests through the ERP proxy', async () =
   assert.deepEqual(requestBody.args, ['PRODUCT']);
 });
 
+test('forwards image-enabled production product picker requests through the ERP proxy', async () => {
+  configureServer();
+  let requestBody;
+  globalThis.fetch = async (_url, init) => {
+    requestBody = JSON.parse(init.body);
+    return Response.json({
+      ok: true,
+      data: [{ id: 'product-id', sku: 'MLX-123', name: 'Sample shirt', imageUrl: 'https://drive.google.com/thumbnail?id=image' }],
+    });
+  };
+  const res = responseRecorder();
+  await handler({
+    method: 'POST',
+    headers: { authorization: 'Bearer production-session-token' },
+    body: { action: 'getProductionProductOptions', args: [] },
+  }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(requestBody.action, 'getProductionProductOptions');
+  assert.deepEqual(requestBody.args, []);
+});
+
 test('forwards P&L and sales order item option actions through the ERP proxy', async () => {
   configureServer();
   const forwarded = [];

@@ -1,8 +1,6 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Barcode, Download, FileText, LoaderCircle, Search, Upload } from 'lucide-react';
-import { jsPDF } from 'jspdf';
-import JsBarcode from 'jsbarcode';
 import { callErp, fileToBase64, newIdempotencyKey } from './api';
 import { translate, type UiLanguage } from './i18n';
 
@@ -61,8 +59,12 @@ function downloadBase64Pdf(file: AuthorizedLabelPdf) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function createSkuLabel(record: ProductLabelRecord) {
+async function createSkuLabel(record: ProductLabelRecord) {
   if (!record.sku.trim()) throw new Error('This listing has no ERP SKU to encode.');
+  const [{ jsPDF }, { default: JsBarcode }] = await Promise.all([
+    import('jspdf'),
+    import('jsbarcode'),
+  ]);
   const barcodeCanvas = document.createElement('canvas');
   JsBarcode(barcodeCanvas, record.sku, {
     format: 'CODE128',
@@ -110,6 +112,7 @@ export default function ProductLabelsPanel({ accessToken, cacheScope, canUpload,
   const [actionError, setActionError] = useState('');
   const [actionMessage, setActionMessage] = useState('');
   const [downloadingFileId, setDownloadingFileId] = useState('');
+  const [generatingLabelId, setGeneratingLabelId] = useState('');
 
   useEffect(() => {
     const timer = window.setTimeout(() => setSearch(searchInput.trim()), 250);
@@ -166,13 +169,16 @@ export default function ProductLabelsPanel({ accessToken, cacheScope, canUpload,
     }
   }
 
-  function downloadGeneratedLabel(record: ProductLabelRecord) {
+  async function downloadGeneratedLabel(record: ProductLabelRecord) {
     setActionError('');
     setActionMessage('');
+    setGeneratingLabelId(record.listingId);
     try {
-      createSkuLabel(record);
+      await createSkuLabel(record);
     } catch (error) {
       setActionError(errorMessage(error));
+    } finally {
+      setGeneratingLabelId('');
     }
   }
 
@@ -201,7 +207,7 @@ export default function ProductLabelsPanel({ accessToken, cacheScope, canUpload,
   const totalPages = Math.max(1, Math.ceil(totalRecords / PAGE_SIZE));
   const visibleStart = records.length ? (labelsQuery.data?.offset || 0) + 1 : 0;
   const visibleEnd = (labelsQuery.data?.offset || 0) + records.length;
-  const isBusy = uploadMutation.isPending || Boolean(downloadingFileId);
+  const isBusy = uploadMutation.isPending || Boolean(downloadingFileId) || Boolean(generatingLabelId);
 
   return (
     <section className="product-label-panel" aria-labelledby="product-label-heading">
@@ -271,7 +277,7 @@ export default function ProductLabelsPanel({ accessToken, cacheScope, canUpload,
                   <td data-label="Actions">
                     <div className="label-actions">
                       <button className="button secondary compact" onClick={() => downloadGeneratedLabel(record)} disabled={isBusy}>
-                        <Download size={13} aria-hidden="true" /> ERP SKU PDF
+                        <Download size={13} aria-hidden="true" /> {translate(language, generatingLabelId === record.listingId ? 'Generating PDF…' : 'ERP SKU PDF')}
                       </button>
                       <button
                         className="button secondary compact"

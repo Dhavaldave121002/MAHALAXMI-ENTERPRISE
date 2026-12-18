@@ -70,6 +70,10 @@ function sampleSheets({ includeItem = true, unitCost = 400 } = {}) {
         ['product-2', 'MLX-2', 'Missing cost', 0],
       ],
     ),
+    Product_Images: makeSheet(
+      ['ID', 'Product_ID', 'Purpose', 'File_ID', 'Version_Number'],
+      [['image-1', 'product-1', 'product', 'drive-file-1', 1]],
+    ),
   };
   return sheets;
 }
@@ -135,5 +139,10 @@ test('order item options include only orders the role can read and safe product 
 
   assert.deepEqual(options.orderModules, ['D2C_Orders', 'Marketplace_Orders']);
   assert.deepEqual(options.orders.map((order) => order.id), ['order-1', 'order-2']);
-  assert.deepEqual(options.products, [{ id: 'product-1', sku: 'MLX-1', name: 'Sample shirt' }]);
+  assert.deepEqual(options.products, [{
+    id: 'product-1',
+    sku: 'MLX-1',
+    name: 'Sample shirt',
+    imageUrl: 'https://drive.google.com/thumbnail?id=drive-file-1&sz=w480',
+  }]);
 });

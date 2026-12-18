@@ -8,7 +8,9 @@ const securitySource = await readFile(new URL('../../Security.gs', import.meta.u
 function snapshotFor(rolePolicy, role = 'SUPERVISOR') {
   const context = {
     DATA_SCHEMAS: {
-      Products: [], Product_Listings: [], Production_Batches: [], Production_Entries: [], Inventory: [], Audit_Logs: [], File_Metadata: [],
+      Products: [], Product_Listings: [], Production_Plans: [], Production_Batches: [], Production_Entries: [], Cutting_Entries: [],
+      Machines: [], QC_Inspections: [], QC_Rejections: [], Inventory: [], Inventory_Transactions: [], Stock_Transfers: [],
+      Raw_Materials: [], Suppliers: [], Purchase_Orders: [], GRN: [], Audit_Logs: [], File_Metadata: [],
       D2C_Orders: [], Marketplace_Orders: [], B2B_Orders: [], Sales_Order_Items: [], Sales_Targets: [],
     },
     PropertiesService: {
@@ -37,6 +39,47 @@ test('legacy write grants remain compatible and give both CRUD operations', () =
   assert.deepEqual(Array.from(permissions.create), ['Production_Entries']);
   assert.deepEqual(Array.from(permissions.update), ['Production_Entries']);
   assert.deepEqual(Array.from(permissions.write), ['Production_Entries']);
+});
+
+test('Back Office defaults expose only production, inventory, and purchase workflow modules', () => {
+  const permissions = snapshotFor({}, 'BACK_OFFICE');
+  const expectedModules = [
+    'Production_Plans', 'Production_Batches', 'Production_Entries', 'Cutting_Entries',
+    'Machines', 'QC_Inspections', 'QC_Rejections', 'Inventory', 'Inventory_Transactions',
+    'Stock_Transfers', 'Raw_Materials', 'Suppliers', 'Purchase_Orders', 'GRN',
+  ];
+  assert.deepEqual(Array.from(permissions.read).sort(), expectedModules.slice().sort());
+  assert.equal(permissions.write.includes('Inventory'), false);
+  assert.equal(permissions.create.includes('Inventory_Transactions'), true);
+  assert.equal(permissions.update.includes('Inventory_Transactions'), false);
+  assert.deepEqual(Array.from(permissions.approve), []);
+  assert.deepEqual(Array.from(permissions.upload), []);
+});
+
+test('Back Office permissions cannot be expanded beyond its three departments', () => {
+  const permissions = snapshotFor({
+    BACK_OFFICE: {
+      read: ['*'],
+      write: ['*'],
+      approve: ['*'],
+      upload: ['*'],
+    },
+  }, 'BACK_OFFICE');
+  const allowedModules = [
+    'Production_Plans', 'Production_Batches', 'Production_Entries', 'Cutting_Entries',
+    'Machines', 'QC_Inspections', 'QC_Rejections', 'Inventory', 'Inventory_Transactions',
+    'Stock_Transfers', 'Raw_Materials', 'Suppliers', 'Purchase_Orders', 'GRN',
+  ];
+  const writableModules = allowedModules.filter((moduleName) => moduleName !== 'Machines' && moduleName !== 'Inventory');
+  const updatableModules = writableModules.filter((moduleName) => moduleName !== 'Inventory_Transactions');
+  assert.deepEqual(Array.from(permissions.read).sort(), allowedModules.slice().sort());
+  for (const operation of ['create', 'write']) {
+    assert.deepEqual(Array.from(permissions[operation]).sort(), writableModules.slice().sort());
+  }
+  assert.deepEqual(Array.from(permissions.update).sort(), updatableModules.slice().sort());
+  for (const operation of ['approve', 'upload']) {
+    assert.deepEqual(Array.from(permissions[operation]).sort(), allowedModules.slice().sort());
+  }
 });
 
 test('admin roles use dedicated inventory operations instead of generic inventory writes', () => {

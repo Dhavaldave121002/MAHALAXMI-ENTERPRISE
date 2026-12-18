@@ -54,8 +54,15 @@ export async function callErp<T>(
   }
   const payload = (await response.json()) as { data?: T; error?: string; code?: string };
   if (!response.ok) {
-    const error = new Error(payload.error || `ERP request failed (${response.status}).`);
-    Object.assign(error, { code: payload.code, status: response.status });
+    const deploymentMismatch = payload.error === 'Unsupported ERP API action.';
+    const message = deploymentMismatch
+      ? 'ERP API versions are out of sync. Publish the latest Apps Script Web App and deploy the latest Vercel API, then refresh.'
+      : payload.error || `ERP request failed (${response.status}).`;
+    const error = new Error(message);
+    Object.assign(error, {
+      code: payload.code || (deploymentMismatch ? 'ERP_API_OUTDATED' : undefined),
+      status: response.status,
+    });
     throw error;
   }
   if (!('data' in payload)) throw new Error('ERP API returned an empty response.');

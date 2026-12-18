@@ -148,6 +148,7 @@ export type CuttingReport = {
     productId: string;
     productSku: string;
     productName: string;
+    imageUrl: string;
     unit: string;
     quantity: number;
     entries: number;

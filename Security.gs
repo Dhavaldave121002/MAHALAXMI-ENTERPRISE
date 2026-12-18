@@ -179,6 +179,15 @@ function applySupervisorModuleRestrictions_(profile, permissions) {
 function applyRoleModuleRestrictions_(profile, permissions) {
   applySupervisorModuleRestrictions_(profile, permissions);
   Object.keys(permissions).forEach(function (operation) {
+    if (profile.role === 'BACK_OFFICE') {
+      const allowedModules = getBackOfficeModules_();
+      permissions[operation] = permissions[operation].filter(function (moduleName) {
+        if (allowedModules.indexOf(moduleName) === -1) return false;
+        if (['create', 'update', 'write'].indexOf(operation) === -1) return true;
+        if (moduleName === 'Inventory' || moduleName === 'Machines') return false;
+        return operation !== 'update' || moduleName !== 'Inventory_Transactions';
+      });
+    }
     if (profile.role !== 'ADMIN') {
       permissions[operation] = permissions[operation].filter(function (moduleName) {
         return moduleName !== 'Sales_Targets';
@@ -191,6 +200,14 @@ function applyRoleModuleRestrictions_(profile, permissions) {
     }
   });
   return permissions;
+}
+
+function getBackOfficeModules_() {
+  return [
+    'Production_Plans', 'Production_Batches', 'Production_Entries', 'Cutting_Entries',
+    'Machines', 'QC_Inspections', 'QC_Rejections', 'Inventory', 'Inventory_Transactions',
+    'Stock_Transfers', 'Raw_Materials', 'Suppliers', 'Purchase_Orders', 'GRN'
+  ];
 }
 
 function isSalesTargetRole_(role) {
@@ -220,6 +237,25 @@ function isEcommerceExecutiveRole_(role) {
 }
 
 function getDefaultRolePolicy_(role) {
+  if (role === 'BACK_OFFICE') {
+    const operationalModules = getBackOfficeModules_();
+    const writableModules = [
+      'Production_Plans', 'Production_Batches', 'Production_Entries', 'Cutting_Entries',
+      'QC_Inspections', 'QC_Rejections', 'Inventory_Transactions', 'Stock_Transfers',
+      'Raw_Materials', 'Suppliers', 'Purchase_Orders', 'GRN'
+    ];
+    const updatableModules = writableModules.filter(function (moduleName) {
+      return moduleName !== 'Inventory_Transactions';
+    });
+    return {
+      read: operationalModules,
+      create: writableModules,
+      update: updatableModules,
+      write: writableModules,
+      approve: [],
+      upload: []
+    };
+  }
   if (role === 'SUPERVISOR') {
     const operationalModules = [
       'Production_Plans', 'Production_Batches', 'Production_Entries', 'Machines',

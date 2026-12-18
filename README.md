@@ -40,6 +40,8 @@ Use the supplied Mahalaxmi Enterprise logo at `frontend/public/mahalaxmi-logo.jp
 5. In the Admin dashboard, open **Users → Create user**, choose an active role, and set a temporary password. This creates the `Users` record and authentication credentials together. The equivalent Apps Script function is `createErpUser(email, roleId, employeeRecordId, temporaryPassword)`; pass an empty string for `employeeRecordId` if that employee link is not available yet.
 6. Give employees the ERP URL and temporary password through a private channel. Passwords cannot be retrieved from the database.
 
+`setupDatabaseSheets()` adds an active **Back Office** role if it is missing. In the Admin dashboard, open **Users → Create user** and assign the employee to that role with an admin-set login email and temporary password. The account sees only Production & QC, Inventory & Warehouse, and Purchase & Suppliers; stock balances remain read-only and inventory transactions use the stock ledger. Back Office permissions are restricted to these modules even if broader permissions are added.
+
 For a password reset, an administrator runs `setErpUserPassword(email, newPassword)`. This invalidates the user's existing sessions. The sign-in page tells staff to contact their ERP administrator; there is no public account registration or password-reset email workflow.
 
 The `Auth_Users` and `Auth_Sessions` tabs are created hidden and are not part of generic record CRUD. Password verification uses a per-user random salt and a server-only `ERP_PASSWORD_PEPPER`; refresh tokens are stored as hashes. Login attempts are temporarily locked after repeated failures. Spreadsheet owners/admins remain able to inspect hidden tabs, so direct spreadsheet access must be limited to trusted administrators.
@@ -58,7 +60,7 @@ npm run build
 For local API-function testing use the Vercel CLI (`vercel dev`) with the server environment variables above. `vite dev` or `vite preview` serves the React page but does not execute Vercel serverless API functions.
 
 - The first page is a static Vite build; ERP records and product images are not bundled into it.
-- Product images can be selected during product creation; the product saves first, then its image is attached and appears on catalog cards.
+- Product images can be selected during product creation; the product saves first, then its image is attached and appears on catalog cards, searchable product pickers, stock movements, and cutting reports when available.
 - Sales and E-commerce roles receive read-only catalog cards with product images; this does not grant product-record edit access or expose inventory counts.
 - The role bootstrap and dashboard summary load in parallel after login.
 - Lists are paginated (25 records per page), server reads are bounded, and search is debounced.
@@ -130,6 +132,6 @@ The owner must choose an Apps Script web-app access setting reachable by the Ver
 
 `frontend/api/auth.js` proxies sign-in, session refresh, logout, and setup checks to Apps Script. `frontend/api/erp.js` accepts an allowlist of ERP operations and forwards the short-lived access token; Apps Script verifies its HMAC signature, active session, and current role before doing any work. User provisioning is available only through this authenticated API, and Apps Script requires the caller to have the Admin role.
 
-The ERP proxy supports status/bootstrap, dashboard summaries, paginated list/search/read, record create/update, Admin-only user provisioning, file upload/search/preview, label-only product listing and PDF download, stock movements, and QC stock release. Deploy the latest Apps Script and frontend versions to enable the label workflow; it uses existing tabs and needs no additional sheet setup. Spreadsheet, Drive, and other administrative setup functions remain editor-only and are not exposed through the public Vercel API.
+The ERP proxy supports status/bootstrap, dashboard summaries, cutting reports, image-enabled product selectors, paginated list/search/read, record create/update, Admin-only user provisioning, file upload/search/preview, label-only product listing and PDF download, stock movements, and QC stock release. Deploy matching latest versions of the Apps Script Web App and Vercel frontend/API; an `Unsupported ERP API action` response means one of those deployments is out of date. Run `setupDatabaseSheets()` after deployment to add any new ERP tabs. Spreadsheet, Drive, and other administrative setup functions remain editor-only and are not exposed through the public Vercel API.
 # Mahalaxmi_Enterprise_ERP
 # MAHALAXMI-ENTERPRISE
