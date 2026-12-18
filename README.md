@@ -67,8 +67,8 @@ For local API-function testing use the Vercel CLI (`vercel dev`) with the server
 - Fresh queries are reused for 20 seconds; detailed module operations load in a separate JavaScript chunk.
 - Layouts stack on mobile without horizontal carousels.
 - Requests show errors/timeouts instead of an indefinite loading state.
-- Vercel uploads are limited to 2.5 MB per file by the proxy's request-body limit. Oversized images are resized and compressed in the browser before upload; other files over the limit must be reduced manually.
-- Product category image previews use direct Drive thumbnails so uploaded category images render in both the category list and product-category selector.
+- Images of any source size are resized/compressed in the browser to fit the 2.5 MB Vercel transfer limit before being saved to Drive; other files over that transfer limit must be reduced manually.
+- Product category image previews use the authenticated ERP API so private Drive images render in the category list and product-category selector.
 
 ## Apps Script backend setup
 

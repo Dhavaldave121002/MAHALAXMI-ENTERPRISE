@@ -75,6 +75,55 @@ test('small images and non-image documents are kept unchanged', async () => {
   assert.equal(await api.prepareFileForUpload(document), document);
 });
 
+test('very large PNG sources are optimized to a Drive-compatible upload size', async () => {
+  const originalBitmap = globalThis.createImageBitmap;
+  const originalDocument = globalThis.document;
+  let pngAttempts = 0;
+  let jpegAttempts = 0;
+  let closed = false;
+  globalThis.createImageBitmap = async (file) => {
+    assert.equal(file.size, 500 * 1024 * 1024);
+    return { width: 12000, height: 9000, close: () => { closed = true; } };
+  };
+  globalThis.document = {
+    createElement: () => ({
+      width: 0,
+      height: 0,
+      getContext: () => ({ fillRect: () => {}, drawImage: () => {} }),
+      toBlob: (callback, mimeType) => {
+        if (mimeType === 'image/png') {
+          pngAttempts += 1;
+          callback(new Blob([new Uint8Array(3 * 1024 * 1024)], { type: mimeType }));
+        } else {
+          jpegAttempts += 1;
+          callback(new Blob(['optimized'], { type: mimeType }));
+        }
+      },
+    }),
+  };
+
+  try {
+    const source = {
+      name: 'very-large.png',
+      type: 'image/png',
+      size: 500 * 1024 * 1024,
+      lastModified: 456,
+    };
+    const result = await api.prepareFileForUpload(source);
+    assert.equal(result.type, 'image/jpeg');
+    assert.equal(result.name, 'very-large.jpg');
+    assert.ok(result.size <= 2.5 * 1024 * 1024);
+    assert.equal(pngAttempts, 4);
+    assert.equal(jpegAttempts, 1);
+    assert.equal(closed, true);
+  } finally {
+    if (originalBitmap === undefined) delete globalThis.createImageBitmap;
+    else globalThis.createImageBitmap = originalBitmap;
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+  }
+});
+
 test('Drive image previews use a direct thumbnail URL', () => {
   assert.equal(
     api.getDriveImagePreviewUrl('drive file/id'),

@@ -97,10 +97,11 @@ export async function fileToBase64(file: File): Promise<string> {
 }
 
 export async function prepareFileForUpload(file: File): Promise<File> {
-  const isWebp = file.type.toLowerCase() === 'image/webp';
-  if (!file.type.startsWith('image/') || (file.size <= MAX_UPLOAD_BYTES && !isWebp)) return file;
+  const sourceMimeType = file.type.toLowerCase();
+  const isWebp = sourceMimeType === 'image/webp';
+  if (!sourceMimeType.startsWith('image/') || (file.size <= MAX_UPLOAD_BYTES && !isWebp)) return file;
   if (typeof createImageBitmap !== 'function') {
-    throw new Error(`${file.name}: this browser cannot resize large images. Choose an image smaller than 2.5 MB.`);
+    throw new Error(`${file.name}: this browser cannot optimize this image. Try a browser with image-resize support.`);
   }
 
   let bitmap: ImageBitmap;
@@ -115,11 +116,12 @@ export async function prepareFileForUpload(file: File): Promise<File> {
     const context = canvas.getContext('2d');
     if (!context) throw new Error(`${file.name}: image resizing is unavailable in this browser.`);
 
-    const outputMimeType = file.type.toLowerCase() === 'image/png' || file.type.toLowerCase() === 'image/apng'
+    let outputMimeType = sourceMimeType === 'image/png' || sourceMimeType === 'image/apng'
       ? 'image/png'
       : 'image/jpeg';
     let scale = Math.min(1, MAX_IMAGE_DIMENSION / Math.max(bitmap.width, bitmap.height));
-    for (let attempt = 0; attempt < 12; attempt += 1) {
+    let pngAttempts = 0;
+    for (let attempt = 0; attempt < 24; attempt += 1) {
       canvas.width = Math.max(1, Math.round(bitmap.width * scale));
       canvas.height = Math.max(1, Math.round(bitmap.height * scale));
       if (outputMimeType === 'image/jpeg') {
@@ -127,7 +129,7 @@ export async function prepareFileForUpload(file: File): Promise<File> {
         context.fillRect(0, 0, canvas.width, canvas.height);
       }
       context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      const quality = Math.max(0.42, 0.84 - attempt * 0.06);
+      const quality = Math.max(0.3, 0.86 - attempt * 0.035);
       const compressed = await new Promise<Blob>((resolve, reject) => {
         canvas.toBlob(
           (blob) => blob ? resolve(blob) : reject(new Error(`${file.name}: the resized image could not be created.`)),
@@ -146,9 +148,15 @@ export async function prepareFileForUpload(file: File): Promise<File> {
         });
       }
 
-      scale *= 0.8;
+      if (outputMimeType === 'image/png') {
+        pngAttempts += 1;
+        if (pngAttempts >= 4) outputMimeType = 'image/jpeg';
+        else scale *= 0.8;
+      } else {
+        scale *= 0.8;
+      }
     }
-    throw new Error(`${file.name}: the image is still larger than 2.5 MB after resizing. Choose a smaller image.`);
+    throw new Error(`${file.name}: this image could not be optimized for upload. Try exporting it as JPG or PNG.`);
   } finally {
     bitmap.close();
   }
