@@ -20,7 +20,7 @@ import {
   X,
   Trash2,
 } from 'lucide-react';
-import { callErp, fileToBase64, newIdempotencyKey } from './api';
+import { callErp, fileToBase64, getDriveImagePreviewUrl, newIdempotencyKey, prepareFileForUpload } from './api';
 import { DELIVERY_PARTNERS } from './deliveryPartners';
 import HelpGuide from './HelpGuide';
 import { guideSteps, translate, type UiLanguage } from './i18n';
@@ -166,8 +166,9 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
   });
   const categoryImagesById = useMemo(() => new Map<string, string>(
     (categoryImagesQuery.data || [])
-      .filter((file) => String(file.Purpose || '').toLowerCase() === 'category' && file.Media_Type === 'IMAGE' && file.Preview_URL)
-      .map((file) => [file.Record_ID, file.Preview_URL] as const),
+      .filter((file) => String(file.Purpose || '').toLowerCase() === 'category' && file.Media_Type === 'IMAGE')
+      .map((file) => [file.Record_ID, getDriveImagePreviewUrl(file.File_ID, file.Preview_URL)] as const)
+      .filter(([, imageUrl]) => Boolean(imageUrl)),
   ), [categoryImagesQuery.data]);
   const records = hasLocalCategorySearch
     ? filteredCategoryProducts.slice(offset, offset + PAGE_SIZE)
@@ -184,10 +185,12 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
 
   const saveMutation = useMutation({
     mutationFn: async (input: SaveInput) => {
+      const files: File[] = [];
+      for (const file of input.files) files.push(await prepareFileForUpload(file));
       const saved = await callErp<{ id: string; record: ErpRecord }>(accessToken, 'saveRecord', [{ sheetName: moduleName, record: input.record }]);
       let uploaded = 0;
       let uploadFailure: string | undefined;
-      for (const file of input.files) {
+      for (const file of files) {
         try {
           const base64Data = await fileToBase64(file);
           await callErp(accessToken, 'uploadFile', [{
@@ -548,9 +551,10 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
                   {columns.map((field) => <td key={field} data-label={translate(language, moduleName === 'Products' && field === 'Category_ID' ? 'Product category' : field.replace(/_/g, ' '))} className={field === 'ID' ? 'record-id' : ''}>
                     {moduleName === 'Product_Categories' && field === 'Category_Name' ? (
                       <span className="category-name-cell">
-                        <span className="category-image-thumb">{categoryImagesById.has(String(record.ID))
-                          ? <img src={categoryImagesById.get(String(record.ID))} alt={`${String(record.Category_Name || 'Category')} category`} loading="lazy" referrerPolicy="no-referrer" />
-                          : <FileImage size={16} aria-hidden="true" />}</span>
+                        <CategoryImageThumbnail
+                          imageUrl={categoryImagesById.get(String(record.ID)) || ''}
+                          alt={`${String(record.Category_Name || 'Category')} category`}
+                        />
                         {formatCell(record[field])}
                       </span>
                     ) : moduleName === 'Products' && field === 'Category_ID'
@@ -612,6 +616,16 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
       {filesFor && <FilesDialog language={language} moduleName={moduleName} record={filesFor} accessToken={accessToken} onClose={() => setFilesFor(null)} />}
     </section>
   );
+}
+
+function CategoryImageThumbnail({ imageUrl, alt }: { imageUrl: string; alt: string }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [imageUrl]);
+  return <span className="category-image-thumb">
+    {imageUrl && !failed
+      ? <img src={imageUrl} alt={alt} loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
+      : <FileImage size={16} aria-hidden="true" />}
+  </span>;
 }
 
 function UserProvisionEditor({ accessToken, language, busy, onClose, onCreate }: {
@@ -993,9 +1007,7 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
                 {categoryOptions.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
               </select>
               {selectedCategory && <div className="selected-category-preview">
-                <span className="category-image-thumb">{selectedCategory.imageUrl
-                  ? <img src={selectedCategory.imageUrl} alt={`${selectedCategory.name} category`} loading="lazy" referrerPolicy="no-referrer" />
-                  : <FileImage size={16} aria-hidden="true" />}</span>
+                <CategoryImageThumbnail imageUrl={selectedCategory.imageUrl} alt={`${selectedCategory.name} category`} />
                 <span>{selectedCategory.name}</span>
               </div>}
               {categoryOptionsQuery.isError
@@ -1070,7 +1082,7 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
         {allowUploads && (record?.ID || moduleName === 'Products' || moduleName === 'Product_Categories') && <div className="field full upload-field">
           <label htmlFor="record-files">{translate(language, moduleName === 'Products' ? 'Product image(s) for catalog cards' : moduleName === 'Product_Categories' ? 'Category image' : 'Attach files')}</label>
           <input id="record-files" type="file" accept={moduleName === 'Products' || moduleName === 'Product_Categories' ? 'image/*' : undefined} multiple={moduleName === 'Products'} onChange={(event) => setFiles(Array.from(event.target.files || []).slice(0, moduleName === 'Product_Categories' ? 1 : undefined))} />
-          <small>{translate(language, moduleName === 'Products' ? 'The image uploads after the product is saved and appears on catalog cards (max 2.5 MB).' : moduleName === 'Product_Categories' ? 'Upload one image for this category. It will show in the category list and product selector.' : 'Images, videos and supported documents; maximum 2.5 MB per file through Vercel.')}</small>
+          <small>{translate(language, moduleName === 'Products' ? 'The image uploads after the product is saved and appears on catalog cards (max 2.5 MB).' : moduleName === 'Product_Categories' ? 'Upload one image for this category. It will show in the category list and product selector. Large images are resized automatically.' : 'Images, videos and supported documents; maximum 2.5 MB per file through Vercel.')}</small>
           {moduleName === 'Products' && <>
             <label htmlFor="product-image-purpose">{translate(language, 'Image purpose')}</label>
             <select id="product-image-purpose" value={purpose} onChange={(event) => setPurpose(event.target.value)}>
@@ -1288,10 +1300,11 @@ function FilesDialog({ language, moduleName, record, accessToken, onClose }: {
 }
 
 function FileCard({ file, language }: { file: FileMetadata; language: UiLanguage }) {
+  const imageUrl = getDriveImagePreviewUrl(file.File_ID, file.Preview_URL);
   return <article className="file-card">
     <div className="file-preview">
-      {file.Media_Type === 'IMAGE' && file.Preview_URL
-        ? <img src={file.Preview_URL} alt={file.File_Name} loading="lazy" referrerPolicy="no-referrer" />
+      {file.Media_Type === 'IMAGE' && imageUrl
+        ? <img src={imageUrl} alt={file.File_Name} loading="lazy" referrerPolicy="no-referrer" />
         : file.Media_Type === 'VIDEO' && file.Preview_URL
           ? <iframe src={file.Preview_URL} title={file.File_Name} loading="lazy" allow="autoplay" />
           : <span>{file.Media_Type === 'DOCUMENT' ? <FileText size={26} /> : <FileImage size={26} />}</span>}
@@ -1418,8 +1431,9 @@ async function loadProductCategoryOptions(accessToken: string, signal: AbortSign
   const categories = [...firstCategoryPage.records, ...remainingCategoryPages.flatMap((page) => page.records)];
   const imageByCategory = new Map<string, string>();
   files.forEach((file) => {
-    if (String(file.Purpose || '').toLowerCase() === 'category' && file.Media_Type === 'IMAGE' && file.Preview_URL) {
-      imageByCategory.set(file.Record_ID, file.Preview_URL);
+    if (String(file.Purpose || '').toLowerCase() === 'category' && file.Media_Type === 'IMAGE') {
+      const imageUrl = getDriveImagePreviewUrl(file.File_ID, file.Preview_URL);
+      if (imageUrl) imageByCategory.set(file.Record_ID, imageUrl);
     }
   });
   return categories.map((category) => ({

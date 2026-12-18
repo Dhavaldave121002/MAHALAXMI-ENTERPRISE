@@ -97,9 +97,11 @@ function uploadFile(payload) {
       Media_Type: mediaType,
       Size_Bytes: bytes.length,
       Drive_URL: driveFile.getUrl(),
-      Preview_URL: mediaType === 'IMAGE' || mediaType === 'VIDEO'
-        ? 'https://drive.google.com/file/d/' + driveFile.getId() + '/preview'
-        : '',
+      Preview_URL: mediaType === 'IMAGE'
+        ? getDriveImagePreviewUrl_(driveFile.getId())
+        : mediaType === 'VIDEO'
+          ? 'https://drive.google.com/file/d/' + driveFile.getId() + '/preview'
+          : '',
       Purpose: String(payload.purpose || ''),
       Version_Number: designVersion.version,
       Supersedes_Metadata_ID: designVersion.supersedesId,
@@ -141,6 +143,10 @@ function uploadFile(payload) {
   } finally {
     lock.releaseLock();
   }
+}
+
+function getDriveImagePreviewUrl_(fileId) {
+  return 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(String(fileId)) + '&sz=w480';
 }
 
 function appendObjectRow_(sheet, record) {

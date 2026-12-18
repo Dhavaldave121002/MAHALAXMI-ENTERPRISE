@@ -49,6 +49,14 @@ test('category image uploads use the shared attachment folder and image-only rou
   );
 });
 
+test('stored image previews use a direct Drive thumbnail URL', () => {
+  const context = storageContext({ mediaType: 'IMAGE' });
+  assert.equal(
+    context.getDriveImagePreviewUrl_('drive file/id'),
+    'https://drive.google.com/thumbnail?id=drive%20file%2Fid&sz=w480',
+  );
+});
+
 test('category image purpose rejects non-image files on the server', () => {
   const context = storageContext({ mediaType: 'DOCUMENT' });
   assert.throws(() => context.uploadFile({
