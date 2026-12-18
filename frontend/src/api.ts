@@ -91,7 +91,8 @@ export async function fileToBase64(file: File): Promise<string> {
 }
 
 export async function prepareFileForUpload(file: File): Promise<File> {
-  if (!file.type.startsWith('image/') || file.size <= MAX_UPLOAD_BYTES) return file;
+  const isWebp = file.type.toLowerCase() === 'image/webp';
+  if (!file.type.startsWith('image/') || (file.size <= MAX_UPLOAD_BYTES && !isWebp)) return file;
   if (typeof createImageBitmap !== 'function') {
     throw new Error(`${file.name}: this browser cannot resize large images. Choose an image smaller than 2.5 MB.`);
   }
@@ -108,27 +109,33 @@ export async function prepareFileForUpload(file: File): Promise<File> {
     const context = canvas.getContext('2d');
     if (!context) throw new Error(`${file.name}: image resizing is unavailable in this browser.`);
 
+    const outputMimeType = file.type.toLowerCase() === 'image/png' || file.type.toLowerCase() === 'image/apng'
+      ? 'image/png'
+      : 'image/jpeg';
     let scale = Math.min(1, MAX_IMAGE_DIMENSION / Math.max(bitmap.width, bitmap.height));
     for (let attempt = 0; attempt < 12; attempt += 1) {
       canvas.width = Math.max(1, Math.round(bitmap.width * scale));
       canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      if (outputMimeType === 'image/jpeg') {
+        context.fillStyle = '#fff';
+        context.fillRect(0, 0, canvas.width, canvas.height);
+      }
       context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       const quality = Math.max(0.42, 0.84 - attempt * 0.06);
       const compressed = await new Promise<Blob>((resolve, reject) => {
         canvas.toBlob(
           (blob) => blob ? resolve(blob) : reject(new Error(`${file.name}: the resized image could not be created.`)),
-          'image/webp',
+          outputMimeType,
           quality,
         );
       });
 
       if (compressed.size <= MAX_UPLOAD_BYTES) {
-        const extension = compressed.type === 'image/webp' ? '.webp'
-          : compressed.type === 'image/jpeg' ? '.jpg'
-            : compressed.type === 'image/png' ? '.png' : '';
+        const extension = compressed.type === 'image/jpeg' ? '.jpg'
+          : compressed.type === 'image/png' ? '.png' : '';
         const baseName = file.name.replace(/\.[^.]+$/, '');
         return new File([compressed], `${baseName}${extension}`, {
-          type: compressed.type || 'image/webp',
+          type: compressed.type || outputMimeType,
           lastModified: file.lastModified,
         });
       }
@@ -141,9 +148,11 @@ export async function prepareFileForUpload(file: File): Promise<File> {
   }
 }
 
-export function getDriveImagePreviewUrl(fileId: string, fallbackUrl = ''): string {
+export function getDriveImagePreviewUrl(fileId: string, fallbackUrl = '', mimeType = ''): string {
   const id = fileId.trim();
-  return id
-    ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(id)}&sz=w480`
-    : fallbackUrl;
+  if (!id) return fallbackUrl;
+  const encodedId = encodeURIComponent(id);
+  return mimeType.toLowerCase() === 'image/webp'
+    ? `https://drive.google.com/uc?export=view&id=${encodedId}`
+    : `https://drive.google.com/thumbnail?id=${encodedId}&sz=w480`;
 }

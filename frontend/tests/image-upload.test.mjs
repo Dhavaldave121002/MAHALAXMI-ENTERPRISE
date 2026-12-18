@@ -26,11 +26,14 @@ test('large images are resized below the Vercel limit and get a matching filenam
       const canvas = {
         width: 0,
         height: 0,
-        getContext: () => ({ drawImage: () => canvasSizes.push([canvas.width, canvas.height]) }),
-        toBlob: (callback, _mimeType, quality) => {
+        getContext: () => ({
+          fillRect: () => {},
+          drawImage: () => canvasSizes.push([canvas.width, canvas.height]),
+        }),
+        toBlob: (callback, mimeType, quality) => {
           const ratio = (canvas.width * canvas.height) / (4000 * 3000);
           const size = Math.round(30 * 1024 * 1024 * ratio * (1.3 - quality));
-          callback(new Blob([new Uint8Array(size)], { type: 'image/webp' }));
+          callback(new Blob([new Uint8Array(size)], { type: mimeType }));
         },
       };
       return canvas;
@@ -38,17 +41,25 @@ test('large images are resized below the Vercel limit and get a matching filenam
   };
 
   try {
-    const source = new File([new Uint8Array(4 * 1024 * 1024)], 'category.png', {
-      type: 'image/png',
+    const source = new File([new Uint8Array(4 * 1024 * 1024)], 'category.webp', {
+      type: 'image/webp',
       lastModified: 123,
     });
     const result = await api.prepareFileForUpload(source);
     assert.ok(result.size <= 2.5 * 1024 * 1024);
-    assert.equal(result.type, 'image/webp');
-    assert.equal(result.name, 'category.webp');
+    assert.equal(result.type, 'image/jpeg');
+    assert.equal(result.name, 'category.jpg');
     assert.equal(result.lastModified, 123);
     assert.ok(canvasSizes.length > 1);
     assert.equal(closed, true);
+
+    const pngSource = new File([new Uint8Array(4 * 1024 * 1024)], 'transparent-category.png', {
+      type: 'image/png',
+    });
+    const pngResult = await api.prepareFileForUpload(pngSource);
+    assert.ok(pngResult.size <= 2.5 * 1024 * 1024);
+    assert.equal(pngResult.type, 'image/png');
+    assert.equal(pngResult.name, 'transparent-category.png');
   } finally {
     if (originalBitmap === undefined) delete globalThis.createImageBitmap;
     else globalThis.createImageBitmap = originalBitmap;
@@ -68,6 +79,10 @@ test('Drive image previews use a direct thumbnail URL', () => {
   assert.equal(
     api.getDriveImagePreviewUrl('drive file/id'),
     'https://drive.google.com/thumbnail?id=drive%20file%2Fid&sz=w480',
+  );
+  assert.equal(
+    api.getDriveImagePreviewUrl('webp id', '', 'image/webp'),
+    'https://drive.google.com/uc?export=view&id=webp%20id',
   );
   assert.equal(api.getDriveImagePreviewUrl('', 'existing-preview'), 'existing-preview');
 });

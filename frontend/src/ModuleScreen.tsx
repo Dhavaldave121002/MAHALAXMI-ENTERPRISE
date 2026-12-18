@@ -167,7 +167,7 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
   const categoryImagesById = useMemo(() => new Map<string, string>(
     (categoryImagesQuery.data || [])
       .filter((file) => String(file.Purpose || '').toLowerCase() === 'category' && file.Media_Type === 'IMAGE')
-      .map((file) => [file.Record_ID, getDriveImagePreviewUrl(file.File_ID, file.Preview_URL)] as const)
+      .map((file) => [file.Record_ID, getDriveImagePreviewUrl(file.File_ID, file.Preview_URL, file.MIME_Type)] as const)
       .filter(([, imageUrl]) => Boolean(imageUrl)),
   ), [categoryImagesQuery.data]);
   const records = hasLocalCategorySearch
@@ -1307,7 +1307,7 @@ function FilesDialog({ language, moduleName, record, accessToken, onClose }: {
 }
 
 function FileCard({ file, language }: { file: FileMetadata; language: UiLanguage }) {
-  const imageUrl = getDriveImagePreviewUrl(file.File_ID, file.Preview_URL);
+  const imageUrl = getDriveImagePreviewUrl(file.File_ID, file.Preview_URL, file.MIME_Type);
   return <article className="file-card">
     <div className="file-preview">
       {file.Media_Type === 'IMAGE' && imageUrl
@@ -1451,7 +1451,7 @@ async function loadProductCategoryOptions(accessToken: string, signal: AbortSign
   const imageByCategory = new Map<string, string>();
   files.forEach((file) => {
     if (String(file.Purpose || '').toLowerCase() === 'category' && file.Media_Type === 'IMAGE') {
-      const imageUrl = getDriveImagePreviewUrl(file.File_ID, file.Preview_URL);
+      const imageUrl = getDriveImagePreviewUrl(file.File_ID, file.Preview_URL, file.MIME_Type);
       if (imageUrl) imageByCategory.set(file.Record_ID, imageUrl);
     }
   });
