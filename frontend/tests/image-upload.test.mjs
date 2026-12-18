@@ -75,31 +75,33 @@ test('small images and non-image documents are kept unchanged', async () => {
   assert.equal(await api.prepareFileForUpload(document), document);
 });
 
-test('very large PNG sources are optimized to a Drive-compatible upload size', async () => {
+test('very large PNG sources are optimized while preserving PNG format', async () => {
   const originalBitmap = globalThis.createImageBitmap;
   const originalDocument = globalThis.document;
   let pngAttempts = 0;
-  let jpegAttempts = 0;
   let closed = false;
   globalThis.createImageBitmap = async (file) => {
     assert.equal(file.size, 500 * 1024 * 1024);
     return { width: 12000, height: 9000, close: () => { closed = true; } };
   };
   globalThis.document = {
-    createElement: () => ({
-      width: 0,
-      height: 0,
-      getContext: () => ({ fillRect: () => {}, drawImage: () => {} }),
-      toBlob: (callback, mimeType) => {
-        if (mimeType === 'image/png') {
-          pngAttempts += 1;
-          callback(new Blob([new Uint8Array(3 * 1024 * 1024)], { type: mimeType }));
-        } else {
-          jpegAttempts += 1;
-          callback(new Blob(['optimized'], { type: mimeType }));
-        }
-      },
-    }),
+    createElement: () => {
+      const canvas = {
+        width: 0,
+        height: 0,
+        getContext: () => ({ fillRect: () => {}, drawImage: () => {} }),
+        toBlob: (callback, mimeType) => {
+          if (mimeType === 'image/png') {
+            pngAttempts += 1;
+            const ratio = (canvas.width * canvas.height) / (1920 * 1440);
+            callback(new Blob([new Uint8Array(Math.ceil(4 * 1024 * 1024 * ratio))], { type: mimeType }));
+          } else {
+            callback(new Blob(['optimized'], { type: mimeType }));
+          }
+        },
+      };
+      return canvas;
+    },
   };
 
   try {
@@ -110,11 +112,10 @@ test('very large PNG sources are optimized to a Drive-compatible upload size', a
       lastModified: 456,
     };
     const result = await api.prepareFileForUpload(source);
-    assert.equal(result.type, 'image/jpeg');
-    assert.equal(result.name, 'very-large.jpg');
+    assert.equal(result.type, 'image/png');
+    assert.equal(result.name, 'very-large.png');
     assert.ok(result.size <= 2.5 * 1024 * 1024);
-    assert.equal(pngAttempts, 4);
-    assert.equal(jpegAttempts, 1);
+    assert.equal(pngAttempts, 3);
     assert.equal(closed, true);
   } finally {
     if (originalBitmap === undefined) delete globalThis.createImageBitmap;

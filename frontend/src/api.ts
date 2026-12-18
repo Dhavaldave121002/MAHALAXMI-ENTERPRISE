@@ -120,7 +120,6 @@ export async function prepareFileForUpload(file: File): Promise<File> {
       ? 'image/png'
       : 'image/jpeg';
     let scale = Math.min(1, MAX_IMAGE_DIMENSION / Math.max(bitmap.width, bitmap.height));
-    let pngAttempts = 0;
     for (let attempt = 0; attempt < 24; attempt += 1) {
       canvas.width = Math.max(1, Math.round(bitmap.width * scale));
       canvas.height = Math.max(1, Math.round(bitmap.height * scale));
@@ -148,13 +147,7 @@ export async function prepareFileForUpload(file: File): Promise<File> {
         });
       }
 
-      if (outputMimeType === 'image/png') {
-        pngAttempts += 1;
-        if (pngAttempts >= 4) outputMimeType = 'image/jpeg';
-        else scale *= 0.8;
-      } else {
-        scale *= 0.8;
-      }
+      scale *= 0.8;
     }
     throw new Error(`${file.name}: this image could not be optimized for upload. Try exporting it as JPG or PNG.`);
   } finally {
