@@ -5,6 +5,7 @@ export type ApiAction =
   | 'getMonthlyAccountingRecords'
   | 'getMonthlyProfitAndLoss'
   | 'getSalesOrderItemOptions'
+  | 'getProductionProductOptions'
   | 'getSystemStatus'
   | 'listRecords'
   | 'searchRecords'

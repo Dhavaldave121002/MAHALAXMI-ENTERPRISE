@@ -613,6 +613,58 @@ function readLookupRows_(spreadsheet, sheetName, fields) {
   return lookup;
 }
 
+function getProductionProductOptions() {
+  const identity = getIdentity_();
+  const profile = getRoleProfile_(identity);
+  const permissions = getPermissionSnapshot_(profile);
+  const allowed = ['Products', 'Production_Entries', 'Cutting_Entries', 'Product_Listings', 'Sales_Order_Items']
+    .some(function (moduleName) { return permissions.read.indexOf(moduleName) !== -1; });
+  if (!allowed) throw new Error('Your role is not permitted to select ERP products.');
+
+  const spreadsheet = getSpreadsheet_();
+  const productSheet = getDashboardSheet_(spreadsheet, 'Products');
+  const productHeaders = getHeaderMap_(productSheet);
+  const productRows = productSheet.getLastRow() > 1
+    ? productSheet.getRange(2, 1, productSheet.getLastRow() - 1, productSheet.getLastColumn()).getValues()
+    : [];
+
+  const imageSheet = getDashboardSheet_(spreadsheet, 'Product_Images');
+  const imageHeaders = getHeaderMap_(imageSheet);
+  const imageRows = imageSheet.getLastRow() > 1
+    ? imageSheet.getRange(2, 1, imageSheet.getLastRow() - 1, imageSheet.getLastColumn()).getValues()
+    : [];
+  const imageByProduct = {};
+  const purposeIndex = imageHeaders.Purpose ? imageHeaders.Purpose - 1 : -1;
+  const previewIndex = imageHeaders.Preview_URL ? imageHeaders.Preview_URL - 1 : -1;
+  const versionIndex = imageHeaders.Version_Number ? imageHeaders.Version_Number - 1 : -1;
+  imageRows.forEach(function (row) {
+    const productId = String(row[imageHeaders.Product_ID - 1] || '');
+    const previewUrl = previewIndex >= 0 ? String(row[previewIndex] || '') : '';
+    if (!productId || !previewUrl) return;
+    if (purposeIndex >= 0 && String(row[purposeIndex] || '').toLowerCase() !== 'product') return;
+    const version = versionIndex >= 0 ? Number(row[versionIndex]) || 0 : 0;
+    if (!imageByProduct[productId] || version >= imageByProduct[productId].version) {
+      imageByProduct[productId] = { version: version, imageUrl: previewUrl };
+    }
+  });
+
+  return productRows.map(function (row) {
+    const id = String(row[productHeaders.ID - 1] || '');
+    if (!id) return null;
+    return {
+      id: id,
+      name: String(row[productHeaders.Product_Name - 1] || ''),
+      sku: String(row[productHeaders.SKU - 1] || ''),
+      status: String(row[productHeaders.Status - 1] || 'ACTIVE').toUpperCase(),
+      imageUrl: imageByProduct[id] ? imageByProduct[id].imageUrl : '',
+    };
+  }).filter(function (product) {
+    return product && product.id && product.name;
+  }).sort(function (left, right) {
+    return left.name.localeCompare(right.name);
+  });
+}
+
 function getSalesOrderItemOptions() {
   const identity = requireModuleAccess_('Sales_Order_Items', 'create');
   const profile = getRoleProfile_(identity.email);

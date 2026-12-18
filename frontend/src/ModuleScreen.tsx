@@ -35,7 +35,7 @@ const MARKETPLACE_PLATFORM_OPTIONS = [
 type InventoryItemType = 'PRODUCT' | 'RAW_MATERIAL';
 type InventoryItemOption = { id: string; code: string; name: string };
 type ProductCategoryOption = { id: string; name: string; status: string; imageUrl: string };
-type ProductOption = { id: string; name: string; sku: string; status: string };
+type ProductOption = { id: string; name: string; sku: string; status: string; imageUrl: string };
 type FileMetadataPage = { records: FileMetadata[]; offset: number; limit: number; total: number };
 type SalesOrderItemOptions = {
   orderModules: string[];
@@ -681,6 +681,95 @@ function UserProvisionEditor({ accessToken, language, busy, onClose, onCreate }:
   </Modal>;
 }
 
+function ProductPicker({ id, value, options, required, disabled, language, onChange, placeholder }: {
+  id: string;
+  value: string;
+  options: ProductOption[];
+  required: boolean;
+  disabled: boolean;
+  language: UiLanguage;
+  onChange: (value: string) => void;
+  placeholder: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const selected = options.find((option) => option.id === value);
+  const filtered = options.filter((option) =>
+    `${option.name} ${option.sku}`.toLowerCase().includes(search.trim().toLowerCase()),
+  );
+  const initials = String(selected?.name || '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join('')
+    .toUpperCase();
+  return (
+    <div className="product-picker">
+      <button
+        id={id}
+        type="button"
+        className={`product-picker-trigger${open ? ' open' : ''}`}
+        onClick={() => setOpen((current) => !current)}
+        disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+      >
+        {selected ? (
+          <>
+            <span className="product-picker-thumb">
+              {selected.imageUrl
+                ? <img src={selected.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" />
+                : <b>{initials || 'P'}</b>}
+            </span>
+            <span className="product-picker-copy"><b>{selected.name}</b><small>{selected.sku || translate(language, 'ERP product')}</small></span>
+          </>
+        ) : <span className="product-picker-placeholder">{translate(language, placeholder)}</span>}
+        <span className="product-picker-chevron" aria-hidden="true">⌄</span>
+      </button>
+      {open && (
+        <div className="product-picker-menu" role="listbox">
+          <div className="product-picker-search">
+            <Search size={15} />
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder={translate(language, 'Search product name or SKU')}
+              autoFocus
+            />
+          </div>
+          <div className="product-picker-options">
+            {filtered.map((option) => (
+              <button
+                type="button"
+                role="option"
+                aria-selected={option.id === value}
+                className={`product-picker-option${option.id === value ? ' selected' : ''}`}
+                key={option.id}
+                onClick={() => {
+                  onChange(option.id);
+                  setOpen(false);
+                  setSearch('');
+                }}
+              >
+                <span className="product-picker-thumb">
+                  {option.imageUrl
+                    ? <img src={option.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" />
+                    : <b>{option.name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || 'P'}</b>}
+                </span>
+                <span className="product-picker-copy"><b>{option.name}</b><small>{option.sku || translate(language, 'ERP product')}</small></span>
+                {option.id === value && <Check size={15} className="product-picker-check" />}
+              </button>
+            ))}
+            {!filtered.length && <div className="product-picker-empty">{translate(language, 'No matching products.')}</div>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, required, record, allowUploads, busy, onClose, onSave }: {
   accessToken: string;
   cacheScope: string;
@@ -734,7 +823,7 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
   const productionProductOptionsQuery = useQuery({
     queryKey: ['production-product-options', cacheScope],
     queryFn: ({ signal }) => loadProductionProductOptions(accessToken, signal),
-    enabled: moduleName === 'Production_Entries' || moduleName === 'Cutting_Entries',
+    enabled: ['Production_Entries', 'Cutting_Entries', 'Product_Listings', 'Sales_Order_Items'].includes(moduleName),
     retry: false,
   });
   const listingProductOptionsQuery = useQuery({
@@ -905,20 +994,30 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
               {salesOrderItemOptionsQuery.data?.orders.filter((order) => order.module === values.Order_Module).map((order) => <option key={order.id} value={order.id}>{order.number}{order.date ? ` · ${order.date}` : ''}{order.status ? ` · ${order.status}` : ''}</option>)}
             </select>
           ) : moduleName === 'Sales_Order_Items' && field === 'Product_ID' ? (
-            <select id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required disabled={Boolean(record) || salesOrderItemOptionsQuery.isPending || salesOrderItemOptionsQuery.isError}>
-              <option value="">{translate(language, 'Select product')}</option>
-              {salesOrderItemOptionsQuery.data?.products.map((product) => <option key={product.id} value={product.id}>{product.sku ? `${product.sku} · ` : ''}{product.name || product.id}</option>)}
-            </select>
+            <ProductPicker
+              id={`field-${field}`}
+              value={values[field] || ''}
+              options={productionProductOptions}
+              required={true}
+              disabled={Boolean(record) || productionProductOptionsQuery.isPending || productionProductOptionsQuery.isError || productionProductOptions.length === 0}
+              language={language}
+              placeholder="Select product"
+              onChange={(value) => setValues((current) => ({ ...current, [field]: value }))}
+            />
           ) : moduleName === 'Production_Entries' && field === 'Product_ID' ? (
-            <select id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)} disabled={productionProductOptionsQuery.isPending || productionProductOptionsQuery.isError || productionProductOptions.length === 0}>
-              <option value="">{translate(language, productionProductOptionsQuery.isPending ? 'Loading products…' : 'Select product by SKU and name')}</option>
-              {productionProductOptions.map((product) => <option key={product.id} value={product.id}>{product.name}{product.sku ? ` · ${product.sku}` : ''}</option>)}
-            </select>
+            <ProductPicker
+              id={`field-${field}`} value={values[field] || ''} options={productionProductOptions}
+              required={required.includes(field)} disabled={productionProductOptionsQuery.isPending || productionProductOptionsQuery.isError || productionProductOptions.length === 0}
+              language={language} placeholder={productionProductOptionsQuery.isPending ? 'Loading products…' : 'Select product by SKU and name'}
+              onChange={(value) => setValues((current) => ({ ...current, [field]: value }))}
+            />
           ) : moduleName === 'Cutting_Entries' && field === 'Product_ID' ? (
-            <select id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)} disabled={productionProductOptionsQuery.isPending || productionProductOptionsQuery.isError || productionProductOptions.length === 0}>
-              <option value="">{translate(language, productionProductOptionsQuery.isPending ? 'Loading products…' : 'Select product by SKU and name')}</option>
-              {productionProductOptions.map((product) => <option key={product.id} value={product.id}>{product.name}{product.sku ? ` · ${product.sku}` : ''}</option>)}
-            </select>
+            <ProductPicker
+              id={`field-${field}`} value={values[field] || ''} options={productionProductOptions}
+              required={required.includes(field)} disabled={productionProductOptionsQuery.isPending || productionProductOptionsQuery.isError || productionProductOptions.length === 0}
+              language={language} placeholder={productionProductOptionsQuery.isPending ? 'Loading products…' : 'Select product by SKU and name'}
+              onChange={(value) => setValues((current) => ({ ...current, [field]: value }))}
+            />
           ) : moduleName === 'Cutting_Entries' && field === 'Unit' ? (
             <select id={`field-${field}`} value={values[field] || 'pcs'} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)}>
               <option value="pcs">pcs</option>
@@ -928,10 +1027,12 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
               <option value="kg">kg</option>
             </select>
           ) : moduleName === 'Product_Listings' && field === 'Product_ID' ? (
-            <select id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)} disabled={listingProductOptionsQuery.isPending || listingProductOptionsQuery.isError || listingProductOptions.length === 0}>
-              <option value="">{translate(language, listingProductOptionsQuery.isPending ? 'Loading products…' : 'Select product by SKU and name')}</option>
-              {listingProductOptions.map((product) => <option key={product.id} value={product.id}>{product.name}{product.sku ? ` · ${product.sku}` : ''}</option>)}
-            </select>
+            <ProductPicker
+              id={`field-${field}`} value={values[field] || ''} options={listingProductOptions}
+              required={required.includes(field)} disabled={listingProductOptionsQuery.isPending || listingProductOptionsQuery.isError || listingProductOptions.length === 0}
+              language={language} placeholder={listingProductOptionsQuery.isPending ? 'Loading products…' : 'Select product by SKU and name'}
+              onChange={(value) => setValues((current) => ({ ...current, [field]: value }))}
+            />
           ) : moduleName === 'Product_Listings' && field === 'Platform' ? (
             <select id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)}>
               <option value="">{translate(language, 'Select a platform')}</option>
@@ -1276,26 +1377,7 @@ async function loadProductCategoryOptions(accessToken: string, signal: AbortSign
 }
 
 async function loadProductionProductOptions(accessToken: string, signal: AbortSignal): Promise<ProductOption[]> {
-  const firstPage = await callErp<RecordPage>(accessToken, 'listRecords', [
-    'Products',
-    { offset: 0, limit: 200 },
-  ], signal);
-  const pageCount = Math.ceil(firstPage.total / firstPage.limit);
-  const remainingPages = await Promise.all(Array.from({ length: Math.max(0, pageCount - 1) }, (_, index) =>
-    callErp<RecordPage>(accessToken, 'listRecords', [
-      'Products',
-      { offset: (index + 1) * firstPage.limit, limit: firstPage.limit },
-    ], signal),
-  ));
-  return [...firstPage.records, ...remainingPages.flatMap((page) => page.records)]
-    .map((product) => ({
-      id: String(product.ID || ''),
-      name: String(product.Product_Name || ''),
-      sku: String(product.SKU || ''),
-      status: String(product.Status || 'ACTIVE').toUpperCase(),
-    }))
-    .filter((product) => product.id && product.name)
-    .sort((left, right) => left.name.localeCompare(right.name));
+  return callErp<ProductOption[]>(accessToken, 'getProductionProductOptions', [], signal);
 }
 
 async function loadProductRecordsForCategory(accessToken: string, categoryId: string, signal: AbortSignal): Promise<ErpRecord[]> {

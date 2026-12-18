@@ -7,6 +7,7 @@ const ALLOWED_ACTIONS = new Set([
   'getMonthlyAccountingRecords',
   'getMonthlyProfitAndLoss',
   'getSalesOrderItemOptions',
+  'getProductionProductOptions',
   'getSystemStatus',
   'listRecords',
   'searchRecords',
