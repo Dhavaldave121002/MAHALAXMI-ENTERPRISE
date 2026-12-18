@@ -346,12 +346,33 @@ function getAuthorizedFilePreview(fileId) {
   const rows = sheet.getLastRow() > 1
     ? sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues()
     : [];
-  const row = rows.filter(function (values) {
+  let row = rows.filter(function (values) {
     return String(values[headers.File_ID - 1]) === String(fileId);
   })[0];
-  if (!row) throw new Error('The requested file is not registered in the ERP database.');
-  requireModuleAccess_(String(row[headers.Record_Module - 1]), 'read');
-  if (String(row[headers.Media_Type - 1]).toUpperCase() !== 'IMAGE') {
+  let recordModule;
+  let purpose;
+  let mediaType;
+  if (row) {
+    recordModule = String(row[headers.Record_Module - 1]);
+    purpose = String(row[headers.Purpose - 1] || '');
+    mediaType = String(row[headers.Media_Type - 1] || '').toUpperCase();
+  } else {
+    const productImageSheet = getDataSheet_('Product_Images');
+    const productImageHeaders = getHeaderMap_(productImageSheet);
+    const productImageRows = productImageSheet.getLastRow() > 1
+      ? productImageSheet.getRange(2, 1, productImageSheet.getLastRow() - 1, productImageSheet.getLastColumn()).getValues()
+      : [];
+    row = productImageRows.filter(function (values) {
+      return String(values[productImageHeaders.File_ID - 1]) === String(fileId);
+    })[0];
+    if (!row) throw new Error('The requested file is not registered in the ERP database.');
+    recordModule = 'Products';
+    purpose = String(productImageHeaders.Purpose ? row[productImageHeaders.Purpose - 1] || '' : '');
+    mediaType = 'IMAGE';
+  }
+  if (recordModule === 'Products') requireProductImagePreviewAccess_(purpose);
+  else requireModuleAccess_(recordModule, 'read');
+  if (mediaType !== 'IMAGE') {
     throw new Error('Only registered ERP images can be previewed here.');
   }
   const file = DriveApp.getFileById(String(fileId));

@@ -68,7 +68,7 @@ For local API-function testing use the Vercel CLI (`vercel dev`) with the server
 - Layouts stack on mobile without horizontal carousels.
 - Requests show errors/timeouts instead of an indefinite loading state.
 - Images of any source size are resized/compressed in the browser to fit the 2.5 MB Vercel transfer limit before being saved to Drive; other files over that transfer limit must be reduced manually.
-- Product category image previews use the authenticated ERP API so private Drive images render in the category list and product-category selector.
+- Product and category image previews use the authenticated ERP API so private Drive images render in dashboards, catalog cards, selectors, reports, and attachment cards.
 
 ## Apps Script backend setup
 
@@ -107,7 +107,7 @@ Administrators manage targets in **Sales & CRM → Sales Targets**. Add one reco
 ### Deploy the Apps Script API
 
 1. Authorize required Google Drive/Sheets scopes as the owner.
-2. In Apps Script, open **Deploy → Manage deployments**, edit the existing Web App deployment, select **New version**, and deploy it. The deployed version must include the latest `WebApp.gs`, `Operations.gs`, and `DriveStorage.gs`; image previews are served through this authenticated API so Drive files can remain private. Saving editor files alone does not update the live API.
+2. In Apps Script, open **Deploy → Manage deployments**, edit the existing Web App deployment, select **New version**, and deploy it. The deployed version must include the latest `WebApp.gs`, `Operations.gs`, `Security.gs`, and `DriveStorage.gs`; image previews are served through this authenticated API so Drive files can remain private. Saving editor files alone does not update the live API.
 3. Copy the actual `/exec` URL to Vercel's `GAS_API_URL`.
 4. Configure `ERP_PROXY_TOKEN` in both Apps Script and Vercel. Configure `ERP_SESSION_SECRET` and `ERP_PASSWORD_PEPPER` only in Apps Script.
 5. Deploy the frontend and create the initial Admin account as described above.

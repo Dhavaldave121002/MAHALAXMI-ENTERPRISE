@@ -400,7 +400,7 @@ function readProductCards_(spreadsheet, canReadInventory, canReadProductImages) 
       price: row[productHeaders.Selling_Price - 1],
       stock: ledgerStock,
       status: row[productHeaders.Status - 1],
-      imageUrl: fileId ? 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(fileId) + '&sz=w480' : '',
+      imageFileId: fileId || '',
     };
   });
 }
@@ -539,7 +539,7 @@ function getCuttingReport(startDate, endDate) {
   const entryRows = entriesSheet.getLastRow() > 1
     ? entriesSheet.getRange(2, 1, entriesSheet.getLastRow() - 1, entriesSheet.getLastColumn()).getValues()
     : [];
-  const productImageUrls = getProductImageUrls_(spreadsheet);
+  const productImageFileIds = getProductImageFileIds_(spreadsheet);
   const grouped = {};
   const totalsByUnit = {};
   const productIds = {};
@@ -561,7 +561,7 @@ function getCuttingReport(startDate, endDate) {
         productId: productId,
         productSku: product.sku || '',
         productName: product.name || 'Product no longer in catalog',
-        imageUrl: productImageUrls[productId] || '',
+        imageFileId: productImageFileIds[productId] || '',
         unit: unit,
         quantity: 0,
         entries: 0,
@@ -599,7 +599,7 @@ function cuttingReportDate_(value) {
   return date;
 }
 
-function getProductImageUrls_(spreadsheet) {
+function getProductImageFileIds_(spreadsheet) {
   const imageSheet = getDashboardSheet_(spreadsheet, 'Product_Images');
   const headers = getHeaderMap_(imageSheet);
   if (!headers.Product_ID || !headers.File_ID) return {};
@@ -616,12 +616,12 @@ function getProductImageUrls_(spreadsheet) {
     if (!images[productId] || version >= images[productId].version) {
       images[productId] = {
         version: version,
-        imageUrl: 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(fileId) + '&sz=w480',
+        fileId: fileId,
       };
     }
   });
   return Object.keys(images).reduce(function (result, productId) {
-    result[productId] = images[productId].imageUrl;
+    result[productId] = images[productId].fileId;
     return result;
   }, {});
 }
@@ -658,7 +658,7 @@ function getProductionProductOptions() {
     ? productSheet.getRange(2, 1, productSheet.getLastRow() - 1, productSheet.getLastColumn()).getValues()
     : [];
 
-  const imageByProduct = getProductImageUrls_(spreadsheet);
+  const imageByProduct = getProductImageFileIds_(spreadsheet);
 
   return productRows.map(function (row) {
     const id = String(row[productHeaders.ID - 1] || '');
@@ -668,7 +668,7 @@ function getProductionProductOptions() {
       name: String(row[productHeaders.Product_Name - 1] || ''),
       sku: String(row[productHeaders.SKU - 1] || ''),
       status: String(row[productHeaders.Status - 1] || 'ACTIVE').toUpperCase(),
-      imageUrl: imageByProduct[id] || '',
+      imageFileId: imageByProduct[id] || '',
     };
   }).filter(function (product) {
     return product && product.id && product.name;
@@ -705,7 +705,7 @@ function getSalesOrderItemOptions() {
   });
   requireAccountingHeaders_(spreadsheet.getSheetByName('Products'), 'Products', ['ID', 'SKU', 'Product_Name', 'Cost_Price']);
   const products = readLookupRows_(spreadsheet, 'Products', ['SKU', 'Product_Name', 'Cost_Price']);
-  const productImageUrls = getProductImageUrls_(spreadsheet);
+  const productImageFileIds = getProductImageFileIds_(spreadsheet);
   return {
     orderModules: orderModules,
     orders: orders,
@@ -717,7 +717,7 @@ function getSalesOrderItemOptions() {
         id: id,
         sku: String(products[id].SKU || ''),
         name: String(products[id].Product_Name || ''),
-        imageUrl: productImageUrls[id] || '',
+        imageFileId: productImageFileIds[id] || '',
       };
     }),
   };
@@ -887,7 +887,7 @@ function getInventoryItemOptions(itemType) {
   const fields = type === 'PRODUCT' ? ['SKU', 'Product_Name'] : ['Material_Code', 'Material_Name'];
   const spreadsheet = getSpreadsheet_();
   const rows = readLookupRows_(spreadsheet, sheetName, fields);
-  const productImageUrls = type === 'PRODUCT' ? getProductImageUrls_(spreadsheet) : {};
+  const productImageFileIds = type === 'PRODUCT' ? getProductImageFileIds_(spreadsheet) : {};
   const codeField = type === 'PRODUCT' ? 'SKU' : 'Material_Code';
   const nameField = type === 'PRODUCT' ? 'Product_Name' : 'Material_Name';
   return Object.keys(rows).map(function (id) {
@@ -895,7 +895,7 @@ function getInventoryItemOptions(itemType) {
       id: id,
       code: String(rows[id][codeField] || ''),
       name: String(rows[id][nameField] || ''),
-      imageUrl: productImageUrls[id] || '',
+      imageFileId: productImageFileIds[id] || '',
     };
   }).filter(function (item) {
     return item.code || item.name;

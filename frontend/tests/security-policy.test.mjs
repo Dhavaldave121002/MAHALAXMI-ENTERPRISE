@@ -140,6 +140,16 @@ test('sales and e-commerce roles can read dashboard product cards without produc
   assert.equal(context.canReadProductCatalogCards_({ role: 'EMPLOYEE' }, { read: ['Products'] }), true);
 });
 
+test('product image previews only follow catalog and product-picker permissions', () => {
+  const context = {};
+  vm.createContext(context);
+  vm.runInContext(securitySource, context, { filename: 'Security.gs' });
+  assert.equal(context.canReadProductImagePreviews_({ role: 'SALES_EXECUTIVE' }, { read: [], create: [] }), true);
+  assert.equal(context.canReadProductImagePreviews_({ role: 'BACK_OFFICE' }, { read: ['Production_Entries'], create: [] }), true);
+  assert.equal(context.canReadProductImagePreviews_({ role: 'EMPLOYEE' }, { read: [], create: ['Inventory_Transactions'] }), true);
+  assert.equal(context.canReadProductImagePreviews_({ role: 'SUPERVISOR' }, { read: [], create: [] }), false);
+});
+
 test('supervisors get label-only product listing access without Product_Listings module access', () => {
   const context = {};
   vm.createContext(context);

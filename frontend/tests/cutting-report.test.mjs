@@ -48,9 +48,9 @@ test('cutting report loads product images from the shared spreadsheet and aggreg
     getHeaderMap_: (sheet) => Object.fromEntries(
       sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map((name, index) => [name, index + 1]),
     ),
-    getProductImageUrls_: (providedSpreadsheet) => {
+    getProductImageFileIds_: (providedSpreadsheet) => {
       assert.equal(providedSpreadsheet, spreadsheet);
-      return { 'product-1': 'https://drive.google.com/thumbnail?id=image-1&sz=w480' };
+      return { 'product-1': 'image-1' };
     },
     validateCalendarDate_: (value) => assert.match(String(value), /^\d{4}-\d{2}-\d{2}$/),
   });
@@ -62,11 +62,11 @@ test('cutting report loads product images from the shared spreadsheet and aggreg
     { unit: 'kg', quantity: 1.5 },
     { unit: 'pcs', quantity: 5 },
   ]);
-  assert.deepEqual(report.products.map(({ productId, productSku, productName, imageUrl, unit, quantity }) => ({
+  assert.deepEqual(report.products.map(({ productId, productSku, productName, imageFileId, unit, quantity }) => ({
     productId,
     productSku,
     productName,
-    imageUrl,
+    imageFileId,
     unit,
     quantity,
   })), [
@@ -74,7 +74,7 @@ test('cutting report loads product images from the shared spreadsheet and aggreg
       productId: 'product-1',
       productSku: 'MLX-1',
       productName: 'Sample shirt',
-      imageUrl: 'https://drive.google.com/thumbnail?id=image-1&sz=w480',
+      imageFileId: 'image-1',
       unit: 'kg',
       quantity: 1.5,
     },
@@ -82,7 +82,7 @@ test('cutting report loads product images from the shared spreadsheet and aggreg
       productId: 'product-1',
       productSku: 'MLX-1',
       productName: 'Sample shirt',
-      imageUrl: 'https://drive.google.com/thumbnail?id=image-1&sz=w480',
+      imageFileId: 'image-1',
       unit: 'pcs',
       quantity: 5,
     },

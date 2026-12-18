@@ -218,6 +218,27 @@ function canReadProductCatalogCards_(profile, permissions) {
   return permissions.read.indexOf('Products') !== -1 || isSalesTargetRole_(profile.role);
 }
 
+function canReadProductImagePreviews_(profile, permissions) {
+  const canReadCatalog = permissions.read.indexOf('Products') !== -1 || isSalesTargetRole_(profile.role);
+  const canReadPicker = ['Production_Entries', 'Cutting_Entries', 'Product_Listings', 'Sales_Order_Items']
+    .some(function (moduleName) { return permissions.read.indexOf(moduleName) !== -1; });
+  const canCreatePicker = ['Sales_Order_Items', 'Inventory_Transactions']
+    .some(function (moduleName) { return permissions.create.indexOf(moduleName) !== -1; });
+  return canReadCatalog || canReadPicker || canCreatePicker;
+}
+
+function requireProductImagePreviewAccess_(purpose) {
+  const email = getIdentity_();
+  const profile = getRoleProfile_(email);
+  const permissions = getPermissionSnapshot_(profile);
+  const hasProductRead = permissions.read.indexOf('Products') !== -1;
+  if (hasProductRead || (String(purpose || '').trim().toLowerCase() === 'product'
+    && canReadProductImagePreviews_(profile, permissions))) {
+    return { email: email, role: profile.role, roleId: profile.roleId };
+  }
+  throw new Error('Your role is not permitted to view this product image.');
+}
+
 function canReadProductLabelDownloads_(profile, permissions) {
   return profile.role === 'SUPERVISOR' || permissions.read.indexOf('Product_Listings') !== -1;
 }

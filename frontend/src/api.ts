@@ -155,15 +155,6 @@ export async function prepareFileForUpload(file: File): Promise<File> {
   }
 }
 
-export function getDriveImagePreviewUrl(fileId: string, fallbackUrl = '', mimeType = ''): string {
-  const id = fileId.trim();
-  if (!id) return fallbackUrl;
-  const encodedId = encodeURIComponent(id);
-  return mimeType.toLowerCase() === 'image/webp'
-    ? `https://drive.google.com/uc?export=view&id=${encodedId}`
-    : `https://drive.google.com/thumbnail?id=${encodedId}&sz=w480`;
-}
-
 export function decodeAuthorizedImagePreview(preview: AuthorizedFilePreview): Blob {
   if (!preview.mimeType.toLowerCase().startsWith('image/')) {
     throw new Error('The authorized preview is not an image.');

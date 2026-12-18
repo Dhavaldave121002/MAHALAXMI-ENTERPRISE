@@ -120,7 +120,7 @@ test('forwards image-enabled production product picker requests through the ERP 
     requestBody = JSON.parse(init.body);
     return Response.json({
       ok: true,
-      data: [{ id: 'product-id', sku: 'MLX-123', name: 'Sample shirt', imageUrl: 'https://drive.google.com/thumbnail?id=image' }],
+      data: [{ id: 'product-id', sku: 'MLX-123', name: 'Sample shirt', imageFileId: 'image' }],
     });
   };
   const res = responseRecorder();

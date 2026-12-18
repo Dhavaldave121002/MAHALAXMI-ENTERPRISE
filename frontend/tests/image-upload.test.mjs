@@ -125,18 +125,6 @@ test('very large PNG sources are optimized while preserving PNG format', async (
   }
 });
 
-test('Drive image previews use a direct thumbnail URL', () => {
-  assert.equal(
-    api.getDriveImagePreviewUrl('drive file/id'),
-    'https://drive.google.com/thumbnail?id=drive%20file%2Fid&sz=w480',
-  );
-  assert.equal(
-    api.getDriveImagePreviewUrl('webp id', '', 'image/webp'),
-    'https://drive.google.com/uc?export=view&id=webp%20id',
-  );
-  assert.equal(api.getDriveImagePreviewUrl('', 'existing-preview'), 'existing-preview');
-});
-
 test('authorized image previews decode into a browser-renderable image blob', async () => {
   const previewBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
   const blob = api.decodeAuthorizedImagePreview({

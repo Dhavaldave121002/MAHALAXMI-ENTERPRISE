@@ -29,7 +29,7 @@ export type ProductCard = {
   price: string | number;
   stock: string | number | null;
   status: string;
-  imageUrl: string;
+  imageFileId: string;
 };
 
 export type PlatformCount = {
@@ -148,7 +148,7 @@ export type CuttingReport = {
     productId: string;
     productSku: string;
     productName: string;
-    imageUrl: string;
+    imageFileId: string;
     unit: string;
     quantity: number;
     entries: number;

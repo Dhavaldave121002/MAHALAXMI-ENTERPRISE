@@ -13,7 +13,7 @@ function createContext({ requireModuleAccess_, readLookupRows_ }) {
     requireModuleAccess_,
     getSpreadsheet_: () => ({}),
     readLookupRows_,
-    getProductImageUrls_: () => ({ 'product-id': 'https://drive.google.com/thumbnail?id=product-image&sz=w480' }),
+    getProductImageFileIds_: () => ({ 'product-id': 'product-image' }),
   });
   return context;
 }
@@ -37,7 +37,7 @@ test('inventory product picker returns product image with ERP SKU and name', () 
     id: 'product-id',
     code: 'MLX-123',
     name: 'Sample shirt',
-    imageUrl: 'https://drive.google.com/thumbnail?id=product-image&sz=w480',
+    imageFileId: 'product-image',
   }]);
 });
 
@@ -53,7 +53,7 @@ test('inventory item picker uses raw material codes and names', () => {
     },
   });
   const items = JSON.parse(JSON.stringify(context.getInventoryItemOptions('RAW_MATERIAL')));
-  assert.deepEqual(items, [{ id: 'material-id', code: 'FAB-1', name: 'Cotton fabric', imageUrl: '' }]);
+  assert.deepEqual(items, [{ id: 'material-id', code: 'FAB-1', name: 'Cotton fabric', imageFileId: '' }]);
 });
 
 test('product image lookup selects the latest product image and ignores non-product files', () => {
@@ -74,9 +74,9 @@ test('product image lookup selects the latest product image and ignores non-prod
     getDashboardSheet_: () => sheet,
     getHeaderMap_: () => ({ Product_ID: 1, File_ID: 2, Purpose: 3, Version_Number: 4 }),
   });
-  const result = JSON.parse(JSON.stringify(context.getProductImageUrls_({})));
+  const result = JSON.parse(JSON.stringify(context.getProductImageFileIds_({})));
   assert.deepEqual(result, {
-    'product-a': 'https://drive.google.com/thumbnail?id=latest-file&sz=w480',
+    'product-a': 'latest-file',
   });
 });
 

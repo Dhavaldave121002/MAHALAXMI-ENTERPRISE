@@ -20,7 +20,8 @@ import {
   X,
   Trash2,
 } from 'lucide-react';
-import { callErp, decodeAuthorizedImagePreview, fileToBase64, getDriveImagePreviewUrl, newIdempotencyKey, prepareFileForUpload, type AuthorizedFilePreview } from './api';
+import { callErp, fileToBase64, newIdempotencyKey, prepareFileForUpload } from './api';
+import AuthorizedImagePreview from './AuthorizedImagePreview';
 import { DELIVERY_PARTNERS } from './deliveryPartners';
 import HelpGuide from './HelpGuide';
 import { guideSteps, translate, type UiLanguage } from './i18n';
@@ -33,14 +34,14 @@ const MARKETPLACE_PLATFORM_OPTIONS = [
   'IndiaMART', 'Snapdeal', 'Shopsy', 'Walmart', 'Shopify',
 ];
 type InventoryItemType = 'PRODUCT' | 'RAW_MATERIAL';
-type InventoryItemOption = { id: string; code: string; name: string; imageUrl?: string };
+type InventoryItemOption = { id: string; code: string; name: string; imageFileId?: string };
 type ProductCategoryOption = { id: string; name: string; status: string; imageFileId: string };
-type ProductOption = { id: string; name: string; sku: string; status: string; imageUrl: string };
+type ProductOption = { id: string; name: string; sku: string; status: string; imageFileId: string };
 type FileMetadataPage = { records: FileMetadata[]; offset: number; limit: number; total: number };
 type SalesOrderItemOptions = {
   orderModules: string[];
   orders: Array<{ id: string; module: string; number: string; date: string; status: string }>;
-  products: Array<{ id: string; sku: string; name: string; imageUrl?: string }>;
+  products: Array<{ id: string; sku: string; name: string; imageFileId?: string }>;
 };
 const SERVER_FIELDS = new Set([
   'ID', 'Created_At', 'Updated_At', 'Employee_ID', 'File_ID', 'Folder_ID', 'File_Metadata_ID',
@@ -64,6 +65,7 @@ type SaveInput = {
 };
 
 export default function ModuleScreen({ moduleName, initialSearch = '', accessToken, bootstrap, language, onBack }: Props) {
+  const cacheScope = `${bootstrap.user}:${bootstrap.role}`;
   const [page, setPage] = useState(0);
   const [searchText, setSearchText] = useState(initialSearch);
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -159,7 +161,7 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
     placeholderData: (previous) => moduleName === 'Products' ? undefined : previous,
   });
   const categoryImagesQuery = useQuery({
-    queryKey: ['product-category-images', `${bootstrap.user}:${bootstrap.role}`],
+    queryKey: ['product-category-images', cacheScope],
     queryFn: ({ signal }) => loadCategoryImages(accessToken, signal),
     enabled: moduleName === 'Product_Categories',
     retry: false,
@@ -461,11 +463,15 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
                       {cuttingReportQuery.data.products.map((item) => (
                         <tr key={`${item.productId}-${item.unit}`}>
                           <td data-label={translate(language, 'Product')} className="cutting-product-cell">
-                            <span className="cutting-product-thumb">
-                              {item.imageUrl
-                                ? <img src={item.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" />
-                                : <b>{item.productName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || 'P'}</b>}
-                            </span>
+                            <AuthorizedImagePreview
+                              accessToken={accessToken}
+                              cacheScope={cacheScope}
+                              fileId={item.imageFileId}
+                              alt={item.productName}
+                              className="cutting-product-thumb"
+                              fallback={<b>{item.productName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || 'P'}</b>}
+                              language={language}
+                            />
                             <b>{item.productName}</b>
                           </td>
                           <td data-label={translate(language, 'ERP SKU')}>{item.productSku || '—'}</td>
@@ -551,11 +557,14 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
                   {columns.map((field) => <td key={field} data-label={translate(language, moduleName === 'Products' && field === 'Category_ID' ? 'Product category' : field.replace(/_/g, ' '))} className={field === 'ID' ? 'record-id' : ''}>
                     {moduleName === 'Product_Categories' && field === 'Category_Name' ? (
                       <span className="category-name-cell">
-                        <CategoryImageThumbnail
+                        <AuthorizedImagePreview
                           accessToken={accessToken}
-                          cacheScope={`${bootstrap.user}:${bootstrap.role}`}
+                          cacheScope={cacheScope}
                           fileId={categoryImagesById.get(String(record.ID)) || ''}
                           alt={`${String(record.Category_Name || 'Category')} category`}
+                          className="category-image-thumb"
+                          fallback={<FileImage size={16} aria-hidden="true" />}
+                          language={language}
                         />
                         {formatCell(record[field])}
                       </span>
@@ -612,68 +621,21 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
         onClose={() => { if (!createUserMutation.isPending) setShowUserProvisionEditor(false); }}
         onCreate={(user) => createUserMutation.mutate(user)}
       />}
-      {showMovement && <MovementEditor accessToken={accessToken} language={language} role={bootstrap.role} busy={movementMutation.isPending} onClose={() => { if (!movementMutation.isPending) setShowMovement(false); }} onSave={(payload) => movementMutation.mutate(payload)} />}
-      {showTransfer && <TransferEditor accessToken={accessToken} language={language} role={bootstrap.role} busy={transferMutation.isPending} onClose={() => { if (!transferMutation.isPending) setShowTransfer(false); }} onSave={(payload) => transferMutation.mutate(payload)} />}
+      {showMovement && <MovementEditor accessToken={accessToken} cacheScope={cacheScope} language={language} role={bootstrap.role} busy={movementMutation.isPending} onClose={() => { if (!movementMutation.isPending) setShowMovement(false); }} onSave={(payload) => movementMutation.mutate(payload)} />}
+      {showTransfer && <TransferEditor accessToken={accessToken} cacheScope={cacheScope} language={language} role={bootstrap.role} busy={transferMutation.isPending} onClose={() => { if (!movementMutation.isPending) setShowTransfer(false); }} onSave={(payload) => movementMutation.mutate(payload)} />}
       {viewing && <RecordView
         language={language}
         accessToken={accessToken}
-        cacheScope={`${bootstrap.user}:${bootstrap.role}`}
+        cacheScope={cacheScope}
         record={viewing}
         categoryImageFileId={moduleName === 'Product_Categories' && categoryImagesQuery.isSuccess
           ? categoryImagesById.get(String(viewing.ID)) || ''
           : undefined}
         onClose={() => setViewing(null)}
       />}
-      {filesFor && <FilesDialog language={language} moduleName={moduleName} record={filesFor} accessToken={accessToken} cacheScope={`${bootstrap.user}:${bootstrap.role}`} onClose={() => setFilesFor(null)} />}
+      {filesFor && <FilesDialog language={language} moduleName={moduleName} record={filesFor} accessToken={accessToken} cacheScope={cacheScope} onClose={() => setFilesFor(null)} />}
     </section>
   );
-}
-
-function CategoryImageThumbnail({ accessToken, cacheScope, fileId, alt, large = false, language = 'en' }: {
-  accessToken: string;
-  cacheScope: string;
-  fileId: string;
-  alt: string;
-  large?: boolean;
-  language?: UiLanguage;
-}) {
-  const imageQuery = useQuery({
-    queryKey: ['authorized-image-preview', cacheScope, fileId],
-    queryFn: async ({ signal }) => {
-      const preview = await callErp<AuthorizedFilePreview>(accessToken, 'getAuthorizedFilePreview', [fileId], signal);
-      decodeAuthorizedImagePreview(preview);
-      return preview;
-    },
-    enabled: Boolean(fileId),
-    staleTime: 5 * 60 * 1000,
-    retry: false,
-  });
-  const [previewUrl, setPreviewUrl] = useState('');
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    setPreviewUrl('');
-    setFailed(false);
-    if (!imageQuery.data) return;
-    const objectUrl = URL.createObjectURL(decodeAuthorizedImagePreview(imageQuery.data));
-    setPreviewUrl(objectUrl);
-    return () => URL.revokeObjectURL(objectUrl);
-  }, [imageQuery.data]);
-  return <span className={`category-image-thumb${large ? ' large' : ''}`}>
-    {previewUrl && !failed
-      ? <img src={previewUrl} alt={alt} loading="lazy" onError={() => setFailed(true)} />
-      : imageQuery.isPending && fileId
-        ? <LoaderCircle className="spin-icon" size={large ? 24 : 14} aria-label={translate(language, 'Loading image preview…')} />
-        : (imageQuery.isError || failed) && large
-          ? <span className="image-preview-fallback">
-            <FileImage size={28} aria-hidden="true" />
-            <small title={imageQuery.error instanceof Error ? imageQuery.error.message : undefined}>{translate(language, 'Image preview could not be loaded.')}</small>
-            <button type="button" className="button secondary compact" onClick={(event) => {
-              event.stopPropagation();
-              void imageQuery.refetch();
-            }}>{translate(language, 'Retry')}</button>
-          </span>
-          : <FileImage size={large ? 28 : 16} aria-hidden="true" />}
-  </span>;
 }
 
 function UserProvisionEditor({ accessToken, language, busy, onClose, onCreate }: {
@@ -753,13 +715,15 @@ function UserProvisionEditor({ accessToken, language, busy, onClose, onCreate }:
   </Modal>;
 }
 
-function ProductPicker({ id, value, options, required, disabled, language, onChange, placeholder }: {
+function ProductPicker({ id, value, options, required, disabled, language, accessToken, cacheScope, onChange, placeholder }: {
   id: string;
   value: string;
   options: ProductOption[];
   required: boolean;
   disabled: boolean;
   language: UiLanguage;
+  accessToken: string;
+  cacheScope: string;
   onChange: (value: string) => void;
   placeholder: string;
 }) {
@@ -791,11 +755,7 @@ function ProductPicker({ id, value, options, required, disabled, language, onCha
       >
         {selected ? (
           <>
-            <span className="product-picker-thumb">
-              {selected.imageUrl
-                ? <img src={selected.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" />
-                : <b>{initials || 'P'}</b>}
-            </span>
+            <AuthorizedImagePreview accessToken={accessToken} cacheScope={cacheScope} fileId={selected.imageFileId} alt={selected.name} className="product-picker-thumb" fallback={<b>{initials || 'P'}</b>} language={language} />
             <span className="product-picker-copy"><b>{selected.name}</b><small>{selected.sku || translate(language, 'ERP product')}</small></span>
           </>
         ) : <span className="product-picker-placeholder">{translate(language, placeholder)}</span>}
@@ -827,11 +787,15 @@ function ProductPicker({ id, value, options, required, disabled, language, onCha
                   setSearch('');
                 }}
               >
-                <span className="product-picker-thumb">
-                  {option.imageUrl
-                    ? <img src={option.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" />
-                    : <b>{option.name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || 'P'}</b>}
-                </span>
+                <AuthorizedImagePreview
+                  accessToken={accessToken}
+                  cacheScope={cacheScope}
+                  fileId={option.imageFileId}
+                  alt={option.name}
+                  className="product-picker-thumb"
+                  fallback={<b>{option.name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || 'P'}</b>}
+                  language={language}
+                />
                 <span className="product-picker-copy"><b>{option.name}</b><small>{option.sku || translate(language, 'ERP product')}</small></span>
                 {option.id === value && <Check size={15} className="product-picker-check" />}
               </button>
@@ -910,7 +874,7 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
   const salesOrderProductOptions = (salesOrderItemOptionsQuery.data?.products || []).map((product) => ({
     ...product,
     status: 'ACTIVE',
-    imageUrl: product.imageUrl || '',
+    imageFileId: product.imageFileId || '',
   }));
   const listingPlatformOptions = values.Platform && !MARKETPLACE_PLATFORM_OPTIONS.includes(values.Platform)
     ? [values.Platform, ...MARKETPLACE_PLATFORM_OPTIONS]
@@ -1055,7 +1019,7 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
                 {categoryOptions.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
               </select>
               {selectedCategory && <div className="selected-category-preview">
-                <CategoryImageThumbnail accessToken={accessToken} cacheScope={cacheScope} fileId={selectedCategory.imageFileId} alt={`${selectedCategory.name} category`} language={language} />
+                <AuthorizedImagePreview accessToken={accessToken} cacheScope={cacheScope} fileId={selectedCategory.imageFileId} alt={`${selectedCategory.name} category`} className="category-image-thumb" fallback={<FileImage size={16} aria-hidden="true" />} language={language} />
                 <span>{selectedCategory.name}</span>
               </div>}
               {categoryOptionsQuery.isError
@@ -1082,6 +1046,8 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
               required={true}
               disabled={Boolean(record) || salesOrderItemOptionsQuery.isPending || salesOrderItemOptionsQuery.isError || salesOrderProductOptions.length === 0}
               language={language}
+              accessToken={accessToken}
+              cacheScope={cacheScope}
               placeholder="Select product"
               onChange={(value) => setValues((current) => ({ ...current, [field]: value }))}
             />
@@ -1089,14 +1055,14 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
             <ProductPicker
               id={`field-${field}`} value={values[field] || ''} options={productionProductOptions}
               required={required.includes(field)} disabled={productionProductOptionsQuery.isPending || productionProductOptionsQuery.isError || productionProductOptions.length === 0}
-              language={language} placeholder={productionProductOptionsQuery.isPending ? 'Loading products…' : 'Select product by SKU and name'}
+              language={language} accessToken={accessToken} cacheScope={cacheScope} placeholder={productionProductOptionsQuery.isPending ? 'Loading products…' : 'Select product by SKU and name'}
               onChange={(value) => setValues((current) => ({ ...current, [field]: value }))}
             />
           ) : moduleName === 'Cutting_Entries' && field === 'Product_ID' ? (
             <ProductPicker
               id={`field-${field}`} value={values[field] || ''} options={productionProductOptions}
               required={required.includes(field)} disabled={productionProductOptionsQuery.isPending || productionProductOptionsQuery.isError || productionProductOptions.length === 0}
-              language={language} placeholder={productionProductOptionsQuery.isPending ? 'Loading products…' : 'Select product by SKU and name'}
+              language={language} accessToken={accessToken} cacheScope={cacheScope} placeholder={productionProductOptionsQuery.isPending ? 'Loading products…' : 'Select product by SKU and name'}
               onChange={(value) => setValues((current) => ({ ...current, [field]: value }))}
             />
           ) : moduleName === 'Cutting_Entries' && field === 'Unit' ? (
@@ -1111,7 +1077,7 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
             <ProductPicker
               id={`field-${field}`} value={values[field] || ''} options={productionProductOptions}
               required={required.includes(field)} disabled={productionProductOptionsQuery.isPending || productionProductOptionsQuery.isError || productionProductOptions.length === 0}
-              language={language} placeholder={productionProductOptionsQuery.isPending ? 'Loading products…' : 'Select product by SKU and name'}
+              language={language} accessToken={accessToken} cacheScope={cacheScope} placeholder={productionProductOptionsQuery.isPending ? 'Loading products…' : 'Select product by SKU and name'}
               onChange={(value) => setValues((current) => ({ ...current, [field]: value }))}
             />
           ) : moduleName === 'Product_Listings' && field === 'Platform' ? (
@@ -1147,8 +1113,9 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
   </Modal>;
 }
 
-function MovementEditor({ accessToken, language, role, busy, onClose, onSave }: {
+function MovementEditor({ accessToken, cacheScope, language, role, busy, onClose, onSave }: {
   accessToken: string;
+  cacheScope: string;
   language: UiLanguage;
   role: string;
   busy: boolean;
@@ -1184,7 +1151,7 @@ function MovementEditor({ accessToken, language, role, busy, onClose, onSave }: 
     <form onSubmit={submit}>
       <div className="form-grid">
         <div className="field"><label htmlFor="move-type">{translate(language, 'Item type')}</label><select id="move-type" value={itemType} onChange={(event) => { const nextType = event.target.value as InventoryItemType; setValidationError(''); setItemType(nextType); setValues((current) => ({ ...current, itemId: '', transactionType: nextType === 'RAW_MATERIAL' ? 'RECEIPT' : 'QC_PASS' })); }}><option value="PRODUCT">{translate(language, 'Product')}</option><option value="RAW_MATERIAL">{translate(language, 'Raw material')}</option></select></div>
-        <InventoryItemPicker accessToken={accessToken} language={language} itemType={itemType} value={values.itemId} onChange={(value) => { setValidationError(''); setValues((current) => ({ ...current, itemId: value })); }} />
+        <InventoryItemPicker accessToken={accessToken} cacheScope={cacheScope} language={language} itemType={itemType} value={values.itemId} onChange={(value) => { setValidationError(''); setValues((current) => ({ ...current, itemId: value })); }} />
         {role === 'SUPERVISOR'
           ? <div className="field"><label>{translate(language, 'Stock location')}</label><input value="RAW_PRODUCTION" readOnly /></div>
           : <Field language={language} label="Stock location" required value={values.location} onChange={(value) => setValues((current) => ({ ...current, location: value }))} />}
@@ -1201,8 +1168,9 @@ function MovementEditor({ accessToken, language, role, busy, onClose, onSave }: 
   </Modal>;
 }
 
-function TransferEditor({ accessToken, language, role, busy, onClose, onSave }: {
+function TransferEditor({ accessToken, cacheScope, language, role, busy, onClose, onSave }: {
   accessToken: string;
+  cacheScope: string;
   language: UiLanguage;
   role: string;
   busy: boolean;
@@ -1257,7 +1225,7 @@ function TransferEditor({ accessToken, language, role, busy, onClose, onSave }: 
             <option value="RAW_MATERIAL">{translate(language, 'Raw material')}</option>
           </select>
         </div>
-        <InventoryItemPicker accessToken={accessToken} language={language} itemType={itemType} value={itemId} onChange={(value) => { setValidationError(''); setItemId(value); }} />
+        <InventoryItemPicker accessToken={accessToken} cacheScope={cacheScope} language={language} itemType={itemType} value={itemId} onChange={(value) => { setValidationError(''); setItemId(value); }} />
         {role === 'SUPERVISOR'
           ? <>
             <div className="field"><label>{translate(language, 'From location')}</label><input value="RAW_PRODUCTION" readOnly /></div>
@@ -1279,8 +1247,9 @@ function TransferEditor({ accessToken, language, role, busy, onClose, onSave }: 
   </Modal>;
 }
 
-function InventoryItemPicker({ accessToken, language, itemType, value, onChange }: {
+function InventoryItemPicker({ accessToken, cacheScope, language, itemType, value, onChange }: {
   accessToken: string;
+  cacheScope: string;
   language: UiLanguage;
   itemType: InventoryItemType;
   value: string;
@@ -1302,7 +1271,7 @@ function InventoryItemPicker({ accessToken, language, itemType, value, onChange 
     name: item.name,
     sku: item.code,
     status: 'ACTIVE',
-    imageUrl: item.imageUrl || '',
+    imageFileId: item.imageFileId || '',
   }));
 
   return <div className="field">
@@ -1315,6 +1284,8 @@ function InventoryItemPicker({ accessToken, language, itemType, value, onChange 
         required
         disabled={query.isPending || query.isError || !productOptions.length}
         language={language}
+        accessToken={accessToken}
+        cacheScope={cacheScope}
         placeholder={query.isPending ? loading : placeholder}
         onChange={onChange}
       />
@@ -1357,7 +1328,7 @@ function FileCard({ file, language, accessToken, cacheScope }: {
   return <article className="file-card">
     <div className="file-preview">
       {file.Media_Type === 'IMAGE' && file.File_ID
-        ? <CategoryImageThumbnail accessToken={accessToken} cacheScope={cacheScope} fileId={file.File_ID} alt={file.File_Name} language={language} />
+        ? <AuthorizedImagePreview accessToken={accessToken} cacheScope={cacheScope} fileId={file.File_ID} alt={file.File_Name} className="category-image-thumb" fallback={<FileImage size={26} aria-hidden="true" />} language={language} />
         : file.Media_Type === 'VIDEO' && file.Preview_URL
           ? <iframe src={file.Preview_URL} title={file.File_Name} loading="lazy" allow="autoplay" />
           : <span>{file.Media_Type === 'DOCUMENT' ? <FileText size={26} /> : <FileImage size={26} />}</span>}
@@ -1378,7 +1349,7 @@ function RecordView({ language, accessToken, cacheScope, record, categoryImageFi
 }) {
   return <Modal language={language} title={translate(language, 'Record details')} onClose={onClose} wide>
     {categoryImageFileId !== undefined && <div className="record-category-image">
-      <CategoryImageThumbnail accessToken={accessToken} cacheScope={cacheScope} fileId={categoryImageFileId} alt={`${String(record.Category_Name || 'Category')} category`} large language={language} />
+      <AuthorizedImagePreview accessToken={accessToken} cacheScope={cacheScope} fileId={categoryImageFileId} alt={`${String(record.Category_Name || 'Category')} category`} className="category-image-thumb" large fallback={<FileImage size={28} aria-hidden="true" />} language={language} />
       <div>
         <b>{translate(language, 'Category image')}</b>
         {!categoryImageFileId && <small>{translate(language, 'No category image attached yet. Edit the category to add one.')}</small>}

@@ -98,6 +98,75 @@ test('authorized image previews return private Drive bytes only to permitted rea
   assert.equal(driveReads, 1);
 });
 
+test('product previews use picker permissions when the user has no Products module access', () => {
+  const metadata = ['private-product-image', 'Products', 'IMAGE', 'product'];
+  let authorizedPurpose = '';
+  const context = {
+    getDataSheet_: () => ({
+      getLastRow: () => 2,
+      getLastColumn: () => metadata.length,
+      getRange: () => ({ getValues: () => [metadata] }),
+    }),
+    getHeaderMap_: () => ({ File_ID: 1, Record_Module: 2, Media_Type: 3, Purpose: 4 }),
+    requireProductImagePreviewAccess_: (purpose) => { authorizedPurpose = purpose; },
+    requireModuleAccess_: () => assert.fail('product preview must use picker-aware authorization'),
+    DriveApp: {
+      getFileById: () => ({
+        getId: () => 'private-product-image',
+        isTrashed: () => false,
+        getMimeType: () => 'image/jpeg',
+        getBlob: () => ({ getBytes: () => [255, 216, 255] }),
+      }),
+    },
+    Utilities: { base64Encode: (bytes) => Buffer.from(bytes).toString('base64') },
+  };
+  vm.createContext(context);
+  vm.runInContext(storageSource, context, { filename: 'DriveStorage.gs' });
+  const preview = JSON.parse(JSON.stringify(context.getAuthorizedFilePreview('private-product-image')));
+  assert.equal(authorizedPurpose, 'product');
+  assert.equal(preview.mimeType, 'image/jpeg');
+  assert.equal(preview.base64Data, '/9j/');
+});
+
+test('legacy product images without file metadata remain previewable through product-image authorization', () => {
+  const sheets = {
+    File_Metadata: { headers: { File_ID: 1, Record_Module: 2, Media_Type: 3, Purpose: 4 }, values: [] },
+    Product_Images: { headers: { File_ID: 1, Purpose: 2 }, values: [['legacy-product-image', 'product']] },
+  };
+  let authorizedPurpose = '';
+  const context = {
+    getDataSheet_: (name) => {
+      const sheet = sheets[name];
+      return {
+        name,
+        values: sheet.values,
+        getLastRow: () => sheet.values.length + 1,
+        getLastColumn: () => Object.keys(sheet.headers).length,
+        getRange: () => ({ getValues: () => sheet.values }),
+      };
+    },
+    getHeaderMap_: (sheet) => sheets[sheet.name].headers,
+    requireProductImagePreviewAccess_: (purpose) => { authorizedPurpose = purpose; },
+    requireModuleAccess_: () => assert.fail('legacy product preview must use picker-aware authorization'),
+    DriveApp: {
+      getFileById: () => ({
+        getId: () => 'legacy-product-image',
+        isTrashed: () => false,
+        getMimeType: () => 'image/png',
+        getBlob: () => ({ getBytes: () => [137, 80, 78, 71] }),
+      }),
+    },
+    Utilities: { base64Encode: (bytes) => Buffer.from(bytes).toString('base64') },
+  };
+  vm.createContext(context);
+  vm.runInContext(storageSource, context, { filename: 'DriveStorage.gs' });
+
+  const preview = JSON.parse(JSON.stringify(context.getAuthorizedFilePreview('legacy-product-image')));
+  assert.equal(authorizedPurpose, 'product');
+  assert.equal(preview.mimeType, 'image/png');
+  assert.equal(preview.base64Data, 'iVBORw==');
+});
+
 test('authorized image previews reject non-images and stop before Drive access when permission fails', () => {
   const metadata = ['private-document', 'Product_Categories', 'DOCUMENT', ''];
   let driveReads = 0;

@@ -143,6 +143,6 @@ test('order item options include only orders the role can read and safe product 
     id: 'product-1',
     sku: 'MLX-1',
     name: 'Sample shirt',
-    imageUrl: 'https://drive.google.com/thumbnail?id=drive-file-1&sz=w480',
+    imageFileId: 'drive-file-1',
   }]);
 });

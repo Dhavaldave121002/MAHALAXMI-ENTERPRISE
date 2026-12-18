@@ -38,6 +38,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { callErp } from './api';
+import AuthorizedImagePreview from './AuthorizedImagePreview';
 import { getAuthBootstrap, refreshErpSession, signInWithEmail, signOutFromErp } from './auth';
 import { DELIVERY_PARTNERS } from './deliveryPartners';
 import HelpGuide from './HelpGuide';
@@ -697,6 +698,8 @@ function Overview({ bootstrap, snapshot, snapshotLoading, snapshotError, accessT
                   ? snapshot.products.map((product) => <ProductCard
                     key={product.id}
                     product={product}
+                    accessToken={accessToken}
+                    cacheScope={`${bootstrap.user}:${bootstrap.role}`}
                     canOpen={bootstrap.modules.includes('Products')}
                     showStock={bootstrap.modules.includes('Inventory')}
                     onOpen={() => onOpenModule('Products')}
@@ -954,18 +957,23 @@ function DepartmentCard({ department, language, onOpen }: {
   </button>;
 }
 
-function ProductCard({ product, canOpen, showStock, onOpen }: {
+function ProductCard({ product, accessToken, cacheScope, canOpen, showStock, onOpen }: {
   product: ProductRecord;
+  accessToken: string;
+  cacheScope: string;
   canOpen: boolean;
   showStock: boolean;
   onOpen: () => void;
 }) {
   const card = <>
-    <div className="product-image">
-      {product.imageUrl
-        ? <img src={product.imageUrl} alt={product.name} loading="lazy" referrerPolicy="no-referrer" />
-        : <span className="image-placeholder"><Image size={24} /><small>Product image not uploaded</small></span>}
-    </div>
+    <AuthorizedImagePreview
+      accessToken={accessToken}
+      cacheScope={cacheScope}
+      fileId={product.imageFileId}
+      alt={product.name}
+      className="product-image"
+      fallback={<span className="image-placeholder"><Image size={24} /><small>Product image not uploaded</small></span>}
+    />
     <div className="product-details"><b>{product.name || 'Unnamed product'}</b>
       <div className="product-meta"><span>SKU · {product.sku || '—'}</span><strong>{product.price === '' ? '—' : `₹${formatNumber(Number(product.price))}`}</strong></div>
       <div className="product-meta">{showStock && <span>Stock · {product.stock === null ? 'Restricted' : formatNumber(Number(product.stock))}</span>}<span className="product-status">{product.status || '—'}</span></div>

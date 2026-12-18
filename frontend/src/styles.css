@@ -176,6 +176,8 @@ h1, h2, h3, p { margin-top: 0; }
 .product-card { min-width: 0; overflow: hidden; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: 0 4px 13px rgb(18 50 86 / 4%); text-align: left; }
 .product-card:hover { border-color: #a9c5e1; transform: translateY(-1px); }
 .product-image { display: grid; height: 135px; place-items: center; overflow: hidden; background: linear-gradient(135deg, #f3f6f9, #e8eef5); }
+.authorized-image { display: grid; width: 100%; height: 100%; min-width: 0; place-items: center; overflow: hidden; }
+.authorized-image > img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .product-image img { width: 100%; height: 100%; object-fit: cover; }
 .skeleton-shimmer { background: linear-gradient(100deg, #edf1f6 20%, #f8fafc 45%, #edf1f6 70%); background-size: 220% 100%; animation: skeleton-shimmer 1.35s ease-in-out infinite; }
 .product-card-skeleton { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: 0 4px 13px rgb(18 50 86 / 4%); }
