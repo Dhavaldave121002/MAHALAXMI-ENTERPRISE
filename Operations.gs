@@ -508,6 +508,94 @@ function getProductionSummary_(today, spreadsheet) {
   };
 }
 
+function getCuttingReport(startDate, endDate) {
+  requireModuleAccess_('Cutting_Entries', 'read');
+  const start = String(startDate || '').trim();
+  const end = String(endDate || '').trim();
+  if (start) validateCalendarDate_(start, 'Period_Start');
+  if (end) validateCalendarDate_(end, 'Period_End');
+  if (start && end && start > end) {
+    throw new Error('Period_Start must be on or before Period_End.');
+  }
+
+  const entriesSheet = getDataSheet_('Cutting_Entries');
+  const productsSheet = getDataSheet_('Products');
+  const entryHeaders = getHeaderMap_(entriesSheet);
+  const productHeaders = getHeaderMap_(productsSheet);
+  const productRows = productsSheet.getLastRow() > 1
+    ? productsSheet.getRange(2, 1, productsSheet.getLastRow() - 1, productsSheet.getLastColumn()).getValues()
+    : [];
+  const productsById = {};
+  productRows.forEach(function (row) {
+    const id = String(row[productHeaders.ID - 1] || '');
+    if (!id) return;
+    productsById[id] = {
+      sku: String(row[productHeaders.SKU - 1] || ''),
+      name: String(row[productHeaders.Product_Name - 1] || ''),
+    };
+  });
+
+  const entryRows = entriesSheet.getLastRow() > 1
+    ? entriesSheet.getRange(2, 1, entriesSheet.getLastRow() - 1, entriesSheet.getLastColumn()).getValues()
+    : [];
+  const grouped = {};
+  const totalsByUnit = {};
+  const productIds = {};
+  let entryCount = 0;
+  entryRows.forEach(function (row) {
+    const entryDate = cuttingReportDate_(row[entryHeaders.Entry_Date - 1]);
+    if ((start && entryDate < start) || (end && entryDate > end)) return;
+    const productId = String(row[entryHeaders.Product_ID - 1] || '');
+    const unit = String(row[entryHeaders.Unit - 1] || '');
+    const quantity = Number(row[entryHeaders.Quantity - 1]);
+    if (!productId || !isFinite(quantity) || quantity <= 0) {
+      throw new Error('A cutting entry has invalid product or quantity data; correct it before generating the report.');
+    }
+
+    const key = productId + '\u0000' + unit;
+    if (!grouped[key]) {
+      const product = productsById[productId] || {};
+      grouped[key] = {
+        productId: productId,
+        productSku: product.sku || '',
+        productName: product.name || 'Product no longer in catalog',
+        unit: unit,
+        quantity: 0,
+        entries: 0,
+        lastCutDate: entryDate,
+      };
+    }
+    grouped[key].quantity += quantity;
+    grouped[key].entries += 1;
+    if (entryDate > grouped[key].lastCutDate) grouped[key].lastCutDate = entryDate;
+    totalsByUnit[unit] = (totalsByUnit[unit] || 0) + quantity;
+    productIds[productId] = true;
+    entryCount += 1;
+  });
+
+  return {
+    startDate: start,
+    endDate: end,
+    entryCount: entryCount,
+    productCount: Object.keys(productIds).length,
+    totalsByUnit: Object.keys(totalsByUnit).sort().map(function (unit) {
+      return { unit: unit, quantity: totalsByUnit[unit] };
+    }),
+    products: Object.keys(grouped).map(function (key) { return grouped[key]; }).sort(function (a, b) {
+      return a.productName.localeCompare(b.productName) || a.unit.localeCompare(b.unit);
+    }),
+  };
+}
+
+function cuttingReportDate_(value) {
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return Utilities.formatDate(value, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  }
+  const date = String(value || '').trim().substring(0, 10);
+  validateCalendarDate_(date, 'Entry_Date');
+  return date;
+}
+
 function readLookupRows_(spreadsheet, sheetName, fields) {
   const sheet = spreadsheet.getSheetByName(sheetName);
   if (!sheet || sheet.getLastRow() < 2) return {};

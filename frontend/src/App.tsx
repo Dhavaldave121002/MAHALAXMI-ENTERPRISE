@@ -26,6 +26,7 @@ import {
   PackageSearch,
   RefreshCw,
   Search,
+  Scissors,
   ShieldCheck,
   ShoppingBag,
   Truck,
@@ -74,7 +75,7 @@ const DEPARTMENTS = [
     description: 'Plans, shifts, machines and quality',
     icon: Factory,
     color: 'orange',
-    modules: ['Production_Plans', 'Production_Batches', 'Production_Entries', 'Machines', 'QC_Inspections', 'QC_Rejections'],
+    modules: ['Production_Plans', 'Production_Batches', 'Production_Entries', 'Cutting_Entries', 'Machines', 'QC_Inspections', 'QC_Rejections'],
     metrics: ['Production_Plans', 'QC_Inspections'],
   },
   {
@@ -82,7 +83,7 @@ const DEPARTMENTS = [
     description: 'Balances, transfers and traceable stock',
     icon: Boxes,
     color: 'teal',
-    modules: ['Inventory', 'Inventory_Transactions', 'Stock_Transfers', 'Raw_Materials'],
+    modules: ['Inventory', 'Inventory_Transactions', 'Stock_Transfers', 'Raw_Materials', 'Cutting_Entries'],
     metrics: ['Inventory', 'Stock_Transfers'],
   },
   {
@@ -544,6 +545,7 @@ function Overview({ bootstrap, snapshot, snapshotLoading, snapshotError, accessT
     { module: 'Inventory_Transactions', description: 'Receive, issue, or adjust stock.' },
     { module: 'Stock_Transfers', description: 'Move stock between locations.' },
     { module: 'Raw_Materials', description: 'Review and update raw materials.' },
+    { module: 'Cutting_Entries', description: 'Record product cutting and view product-wise totals.' },
     { module: 'QC_Inspections', description: 'Record product quality inspections.' },
     { module: 'QC_Rejections', description: 'Review rejected and rework quantities.' },
     { module: 'Dispatch', description: 'Process outgoing orders.' },
@@ -1006,6 +1008,7 @@ function EmptyCard({ message }: { message: string }) {
 }
 
 function ModuleIcon({ name }: { name: string }) {
+  if (name.includes('Cutting')) return <Scissors size={18} />;
   if (name.includes('Order') || name.includes('Sales')) return <ShoppingBag size={18} />;
   if (name.includes('Inventory') || name.includes('Material') || name.includes('Product')) return <Boxes size={18} />;
   if (name.includes('Production') || name.includes('Machine')) return <Factory size={18} />;

@@ -3,6 +3,7 @@ const MAX_FILE_BYTES = 2.5 * 1024 * 1024;
 const ALLOWED_ACTIONS = new Set([
   'getErpBootstrap',
   'getDashboardSnapshot',
+  'getCuttingReport',
   'getMonthlyAccountingRecords',
   'getMonthlyProfitAndLoss',
   'getSalesOrderItemOptions',
@@ -11,6 +12,7 @@ const ALLOWED_ACTIONS = new Set([
   'searchRecords',
   'getRecord',
   'saveRecord',
+  'deleteRecord',
   'createErpUser',
   'uploadFile',
   'searchFiles',

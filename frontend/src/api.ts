@@ -1,6 +1,7 @@
 export type ApiAction =
   | 'getErpBootstrap'
   | 'getDashboardSnapshot'
+  | 'getCuttingReport'
   | 'getMonthlyAccountingRecords'
   | 'getMonthlyProfitAndLoss'
   | 'getSalesOrderItemOptions'
@@ -9,6 +10,7 @@ export type ApiAction =
   | 'searchRecords'
   | 'getRecord'
   | 'saveRecord'
+  | 'deleteRecord'
   | 'createErpUser'
   | 'uploadFile'
   | 'searchFiles'

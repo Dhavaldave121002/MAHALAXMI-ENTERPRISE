@@ -54,6 +54,7 @@ function doPost(event) {
   const handlers = {
     getErpBootstrap: function () { return getErpBootstrap(); },
     getDashboardSnapshot: function () { return getDashboardSnapshot(); },
+    getCuttingReport: function (args) { return getCuttingReport(args[0], args[1]); },
     getMonthlyAccountingRecords: function (args) { return getMonthlyAccountingRecords(args[0], args[1], args[2]); },
     getMonthlyProfitAndLoss: function (args) { return getMonthlyProfitAndLoss(args[0]); },
     getSalesOrderItemOptions: function () { return getSalesOrderItemOptions(); },
@@ -62,6 +63,7 @@ function doPost(event) {
     searchRecords: function (args) { return searchRecords(args[0], args[1], args[2]); },
     getRecord: function (args) { return getRecord(args[0], args[1]); },
     saveRecord: function (args) { return saveRecord(args[0]); },
+    deleteRecord: function (args) { return deleteRecord(args[0]); },
     createErpUser: function (args) { return createErpUser(args[0], args[1], args[2], args[3]); },
     uploadFile: function (args) { return uploadFile(args[0]); },
     searchFiles: function (args) { return searchFiles(args[0]); },

@@ -18,12 +18,13 @@ import {
   Search,
   Upload,
   X,
+  Trash2,
 } from 'lucide-react';
 import { callErp, fileToBase64, newIdempotencyKey } from './api';
 import { DELIVERY_PARTNERS } from './deliveryPartners';
 import HelpGuide from './HelpGuide';
 import { guideSteps, translate, type UiLanguage } from './i18n';
-import type { Bootstrap, ErpRecord, FileMetadata, RecordPage } from './types';
+import type { Bootstrap, CuttingReport, ErpRecord, FileMetadata, RecordPage } from './types';
 
 const PAGE_SIZE = 25;
 const MACHINE_OPERATION_OPTIONS = ['Production Machine', 'Stitching'];
@@ -74,12 +75,15 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
   const [showTransfer, setShowTransfer] = useState(false);
   const [filesFor, setFilesFor] = useState<ErpRecord | null>(null);
   const [viewing, setViewing] = useState<ErpRecord | null>(null);
+  const [reportStartDate, setReportStartDate] = useState(getCurrentMonthStart);
+  const [reportEndDate, setReportEndDate] = useState(getLocalDateString);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const queryClient = useQueryClient();
 
   const schema = bootstrap.schemas[moduleName] || [];
   const required = (bootstrap.requiredFields[moduleName] || [])
     .filter((field) => !(moduleName === 'Products' && field === 'Cost_Price'));
+  const isCuttingModule = moduleName === 'Cutting_Entries';
   const canWrite = bootstrap.writableModules.includes(moduleName);
   const canCreate = bootstrap.creatableModules.includes(moduleName);
   const canUpdate = bootstrap.updatableModules.includes(moduleName);
@@ -121,6 +125,12 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
   });
   const categoryOptions = categoryOptionsQuery.data || [];
   const categoryNamesById = useMemo(() => new Map(categoryOptions.map((category) => [category.id, category.name])), [categoryOptions]);
+  const cuttingReportQuery = useQuery({
+    queryKey: ['cutting-report', `${bootstrap.user}:${bootstrap.role}`, reportStartDate, reportEndDate],
+    queryFn: ({ signal }) => callErp<CuttingReport>(accessToken, 'getCuttingReport', [reportStartDate, reportEndDate], signal),
+    enabled: isCuttingModule && Boolean(reportStartDate && reportEndDate && reportStartDate <= reportEndDate),
+    retry: false,
+  });
   const productFilters = moduleName === 'Products' && categoryFilter ? { Category_ID: categoryFilter } : undefined;
   const hasLocalCategorySearch = moduleName === 'Products' && Boolean(categoryFilter && debouncedSearch);
   const categoryProductsQuery = useQuery({
@@ -230,6 +240,24 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
           : message,
       });
     },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (record: ErpRecord) => callErp<{ id: string }>(accessToken, 'deleteRecord', [{
+      sheetName: moduleName,
+      recordId: String(record.ID),
+    }]),
+    onSuccess: async () => {
+      setNotice({ type: 'success', text: 'Record deleted successfully.' });
+      await invalidateModuleQueries(queryClient, moduleName);
+      if (moduleName === 'Products') {
+        await queryClient.invalidateQueries({ queryKey: ['products-by-category'] });
+      }
+    },
+    onError: (error) => setNotice({
+      type: 'error',
+      text: error instanceof Error ? error.message : 'Record could not be deleted.',
+    }),
   });
 
   const createUserMutation = useMutation({
@@ -354,6 +382,8 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
   const showCreate = canCreate && !isReadOnly && !isBalance;
   const showMovementAction = (isBalance || isLedger) && canMoveStock;
   const showTransferAction = moduleName === 'Stock_Transfers' && canCreate && canMoveStock;
+  const canDeleteRecord = canUpdate && !isReadOnly && !isBalance
+    && !['Users', 'Roles', 'Permissions', 'Audit_Logs', 'Approvals', 'Inventory', 'Inventory_Transactions', 'Product_Images', 'File_Metadata'].includes(moduleName);
   const pageTitle = translate(language, moduleName.replace(/_/g, ' '));
   const searchPlaceholder = moduleName === 'Products'
     ? translate(language, 'Search products by name, SKU or description')
@@ -379,6 +409,71 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
         </div>
       </header>
       <HelpGuide language={language} steps={guideSteps(language, 'module')} />
+
+      {isCuttingModule && (
+        <section className="cutting-report" aria-label={translate(language, 'Cutting report')}>
+          <div className="cutting-report-head">
+            <div>
+              <p className="eyebrow">{translate(language, 'CUTTING SUMMARY')}</p>
+              <h2>{translate(language, 'Product-wise cutting report')}</h2>
+            </div>
+            <div className="cutting-report-controls">
+              <label>
+                <span>{translate(language, 'From')}</span>
+                <input type="date" value={reportStartDate} max={reportEndDate || getLocalDateString()} onChange={(event) => setReportStartDate(event.target.value)} />
+              </label>
+              <label>
+                <span>{translate(language, 'To')}</span>
+                <input type="date" value={reportEndDate} min={reportStartDate || undefined} max={getLocalDateString()} onChange={(event) => setReportEndDate(event.target.value)} />
+              </label>
+              <button type="button" className="button secondary compact" onClick={() => { setReportStartDate(getLocalDateString()); setReportEndDate(getLocalDateString()); }}>
+                {translate(language, 'Today')}
+              </button>
+            </div>
+          </div>
+          {cuttingReportQuery.isPending ? (
+            <div className="table-state"><LoaderCircle className="spin-icon" size={18} /> {translate(language, 'Loading cutting report…')}</div>
+          ) : cuttingReportQuery.isError ? (
+            <div className="table-error compact-error"><span>{cuttingReportQuery.error instanceof Error ? translate(language, cuttingReportQuery.error.message) : translate(language, 'Cutting report could not be loaded.')}</span></div>
+          ) : cuttingReportQuery.data ? (
+            <>
+              <div className="cutting-kpis">
+                <article><b>{formatCount(cuttingReportQuery.data.entryCount)}</b><span>{translate(language, 'Cutting entries')}</span></article>
+                <article><b>{formatCount(cuttingReportQuery.data.productCount)}</b><span>{translate(language, 'Products cut')}</span></article>
+                {cuttingReportQuery.data.totalsByUnit.map((total) => (
+                  <article key={total.unit}><b>{formatCount(total.quantity)} {total.unit}</b><span>{translate(language, 'Total cut')}</span></article>
+                ))}
+              </div>
+              {cuttingReportQuery.data.products.length ? (
+                <div className="cutting-product-table">
+                  <table>
+                    <thead><tr>
+                      <th>{translate(language, 'Product')}</th>
+                      <th>{translate(language, 'ERP SKU')}</th>
+                      <th>{translate(language, 'Cut quantity')}</th>
+                      <th>{translate(language, 'Entries')}</th>
+                      <th>{translate(language, 'Last cut date')}</th>
+                    </tr></thead>
+                    <tbody>
+                      {cuttingReportQuery.data.products.map((item) => (
+                        <tr key={`${item.productId}-${item.unit}`}>
+                          <td data-label={translate(language, 'Product')}><b>{item.productName}</b></td>
+                          <td data-label={translate(language, 'ERP SKU')}>{item.productSku || '—'}</td>
+                          <td data-label={translate(language, 'Cut quantity')}><b>{formatCount(item.quantity)} {item.unit}</b></td>
+                          <td data-label={translate(language, 'Entries')}>{formatCount(item.entries)}</td>
+                          <td data-label={translate(language, 'Last cut date')}>{item.lastCutDate || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="cutting-empty">{translate(language, 'No cutting entries found for this date range.')}</div>
+              )}
+            </>
+          ) : null}
+        </section>
+      )}
 
       {notice && <div className={`inline-notice ${notice.type}`}><span>{translate(language, notice.text)}</span><button aria-label={translate(language, 'Dismiss')} onClick={() => setNotice(null)}><X size={14} /></button></div>}
 
@@ -459,6 +554,16 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
                     <div className="row-actions">
                       <button className="table-action" onClick={() => setViewing(record)} title={translate(language, 'View record')}><Eye size={13} /><span>{translate(language, 'View')}</span></button>
                       {canUpdate && !isReadOnly && !isBalance && moduleName !== 'Approvals' && <button className="table-action" onClick={() => { setEditing(record); setShowEditor(true); }} title={translate(language, 'Edit record')}><Pencil size={13} /><span>{translate(language, 'Edit')}</span></button>}
+                      {canDeleteRecord && <button
+                        className="table-action danger"
+                        onClick={() => {
+                          if (window.confirm(translate(language, 'Delete this record? This cannot be undone.'))) {
+                            deleteMutation.mutate(record);
+                          }
+                        }}
+                        disabled={deleteMutation.isPending}
+                        title={translate(language, 'Delete record')}
+                      ><Trash2 size={13} /><span>{translate(language, 'Delete')}</span></button>}
                       {canUpload && !isReadOnly && record.ID && <button className="table-action" onClick={() => setFilesFor(record)} title={translate(language, 'Files')}><Paperclip size={13} /><span>{translate(language, 'Files')}</span></button>}
                       {moduleName === 'QC_Inspections' && canWrite && canMoveStock && isQcPassed(record) && <button className="table-action good" onClick={() => releaseMutation.mutate(String(record.ID))} disabled={releaseMutation.isPending} title={translate(language, 'Release passed stock')}><Check size={13} /><span>{translate(language, 'Release stock')}</span></button>}
                     </div>
@@ -601,6 +706,10 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
       ['Discount_Amount', 'Tax_Amount', 'Platform_Fee', 'Courier_Fee', 'Refund_Amount']
         .forEach((field) => { result[field] = '0'; });
     }
+    if (!record && moduleName === 'Cutting_Entries') {
+      result.Unit = 'pcs';
+      result.Entry_Date = getLocalDateString();
+    }
     if (!record && schema.includes('Status') && !result.Status) result.Status = 'ACTIVE';
     if (!record && schema.includes('Idempotency_Key') && !result.Idempotency_Key) result.Idempotency_Key = newIdempotencyKey();
     return result;
@@ -625,7 +734,7 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
   const productionProductOptionsQuery = useQuery({
     queryKey: ['production-product-options', cacheScope],
     queryFn: ({ signal }) => loadProductionProductOptions(accessToken, signal),
-    enabled: moduleName === 'Production_Entries',
+    enabled: moduleName === 'Production_Entries' || moduleName === 'Cutting_Entries',
     retry: false,
   });
   const listingProductOptionsQuery = useQuery({
@@ -651,6 +760,7 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
     && !isLedgerStockField(moduleName, field)
     && !(moduleName === 'Products' && field === 'SKU')
     && !(moduleName === 'Production_Entries' && field === 'Idempotency_Key')
+    && !(moduleName === 'Cutting_Entries' && field === 'Idempotency_Key')
     && !(moduleName === 'Sales_Order_Items' && field === 'Idempotency_Key'));
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -667,6 +777,7 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
     });
     if (moduleName === 'Sales_Order_Items' && !record) clean.Idempotency_Key = values.Idempotency_Key || newIdempotencyKey();
     if (moduleName === 'Production_Entries' && !record) clean.Idempotency_Key = values.Idempotency_Key || newIdempotencyKey();
+    if (moduleName === 'Cutting_Entries' && !record) clean.Idempotency_Key = values.Idempotency_Key || newIdempotencyKey();
     if (record?.ID) clean.ID = record.ID;
     onSave(clean, files, purpose);
   }
@@ -690,6 +801,11 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
           {productionProductOptionsQuery.isError && <span className="dialog-error">{productionProductOptionsQuery.error instanceof Error ? productionProductOptionsQuery.error.message : translate(language, 'Products could not be loaded.')}</span>}
           {productionProductOptionsQuery.isSuccess && productionProductOptions.length === 0 && <span className="helper-text">{translate(language, 'No products found. Add the product first.')}</span>}
         </div>}
+        {moduleName === 'Cutting_Entries' && <div className="field full">
+          <span className="helper-text">{translate(language, 'Select the exact product, then enter today or the selected date, operator name, cut quantity and unit.')}</span>
+          {productionProductOptionsQuery.isError && <span className="dialog-error">{productionProductOptionsQuery.error instanceof Error ? productionProductOptionsQuery.error.message : translate(language, 'Products could not be loaded.')}</span>}
+          {productionProductOptionsQuery.isSuccess && productionProductOptions.length === 0 && <span className="helper-text">{translate(language, 'No products found. Add the product first.')}</span>}
+        </div>}
         {moduleName === 'Product_Listings' && <div className="field full">
           <span className="helper-text">{translate(language, 'Choose an existing ERP product to link this marketplace listing. This does not create a duplicate product or move stock.')}</span>
           {listingProductOptionsQuery.isError && <span className="dialog-error">{listingProductOptionsQuery.error instanceof Error ? listingProductOptionsQuery.error.message : translate(language, 'Products could not be loaded.')}</span>}
@@ -700,6 +816,8 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
             {moduleName === 'Machines' && field === 'Machine_Name'
               ? translate(language, 'Machine Name (Work Performed)')
               : moduleName === 'Production_Entries' && field === 'Product_ID'
+              ? translate(language, 'Product')
+              : moduleName === 'Cutting_Entries' && field === 'Product_ID'
               ? translate(language, 'Product')
               : moduleName === 'Product_Listings' && field === 'Product_ID'
               ? translate(language, 'Product')
@@ -713,6 +831,16 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
               ? translate(language, 'End Time')
               : moduleName === 'Production_Entries' && field === 'Work_Details'
               ? translate(language, 'Work Details')
+              : moduleName === 'Cutting_Entries' && field === 'Operator_Name'
+              ? translate(language, 'Operator Name')
+              : moduleName === 'Cutting_Entries' && field === 'Quantity'
+              ? translate(language, 'Cut Quantity')
+              : moduleName === 'Cutting_Entries' && field === 'Unit'
+              ? translate(language, 'Quantity Unit')
+              : moduleName === 'Cutting_Entries' && field === 'Entry_Date'
+              ? translate(language, 'Cutting Date')
+              : moduleName === 'Cutting_Entries' && field === 'Work_Details'
+              ? translate(language, 'Cutting Notes')
               : moduleName === 'Sales_Order_Items' && field === 'Order_Module'
               ? translate(language, 'Order source')
               : moduleName === 'Sales_Order_Items' && field === 'Order_ID'
@@ -786,6 +914,19 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
               <option value="">{translate(language, productionProductOptionsQuery.isPending ? 'Loading products…' : 'Select product by SKU and name')}</option>
               {productionProductOptions.map((product) => <option key={product.id} value={product.id}>{product.name}{product.sku ? ` · ${product.sku}` : ''}</option>)}
             </select>
+          ) : moduleName === 'Cutting_Entries' && field === 'Product_ID' ? (
+            <select id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)} disabled={productionProductOptionsQuery.isPending || productionProductOptionsQuery.isError || productionProductOptions.length === 0}>
+              <option value="">{translate(language, productionProductOptionsQuery.isPending ? 'Loading products…' : 'Select product by SKU and name')}</option>
+              {productionProductOptions.map((product) => <option key={product.id} value={product.id}>{product.name}{product.sku ? ` · ${product.sku}` : ''}</option>)}
+            </select>
+          ) : moduleName === 'Cutting_Entries' && field === 'Unit' ? (
+            <select id={`field-${field}`} value={values[field] || 'pcs'} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)}>
+              <option value="pcs">pcs</option>
+              <option value="sets">sets</option>
+              <option value="m">m</option>
+              <option value="yd">yd</option>
+              <option value="kg">kg</option>
+            </select>
           ) : moduleName === 'Product_Listings' && field === 'Product_ID' ? (
             <select id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)} disabled={listingProductOptionsQuery.isPending || listingProductOptionsQuery.isError || listingProductOptions.length === 0}>
               <option value="">{translate(language, listingProductOptionsQuery.isPending ? 'Loading products…' : 'Select product by SKU and name')}</option>
@@ -799,7 +940,7 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
           ) : isLongField(field) ? (
             <textarea id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)} maxLength={50000} placeholder={moduleName === 'Production_Entries' && field === 'Work_Details' ? translate(language, 'Describe what was done on this product') : undefined} />
           ) : (
-            <input id={`field-${field}`} type={inputType(field)} list={moduleName === 'Dispatch' && field === 'Carrier' ? 'delivery-partner-options' : undefined} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)} min={moduleName === 'Production_Entries' && field === 'Quantity' ? 1 : moduleName === 'Production_Entries' && field === 'End_Time' ? values.Start_Time || undefined : field === 'Target_Order_Count' ? 1 : undefined} step={field === 'Target_Order_Count' ? 1 : isNumericField(field) ? 'any' : undefined} placeholder={moduleName === 'Machines' && field === 'Machine_Name' ? translate(language, 'e.g. Stitching Machine') : moduleName === 'Production_Entries' && field === 'Operator_Name' ? translate(language, 'e.g. Kajal') : moduleName === 'Sales_Targets' && field === 'Target_Email' ? 'sales.user@company.com' : moduleName === 'Dispatch' && field === 'Carrier' ? translate(language, 'Choose or type a courier') : undefined} />
+            <input id={`field-${field}`} type={inputType(field)} list={moduleName === 'Dispatch' && field === 'Carrier' ? 'delivery-partner-options' : undefined} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)} min={(moduleName === 'Production_Entries' || moduleName === 'Cutting_Entries') && field === 'Quantity' ? 1 : moduleName === 'Production_Entries' && field === 'End_Time' ? values.Start_Time || undefined : field === 'Target_Order_Count' ? 1 : undefined} step={field === 'Target_Order_Count' ? 1 : isNumericField(field) ? 'any' : undefined} placeholder={moduleName === 'Machines' && field === 'Machine_Name' ? translate(language, 'e.g. Stitching Machine') : (moduleName === 'Production_Entries' || moduleName === 'Cutting_Entries') && field === 'Operator_Name' ? translate(language, 'e.g. Kajal') : moduleName === 'Sales_Targets' && field === 'Target_Email' ? 'sales.user@company.com' : moduleName === 'Dispatch' && field === 'Carrier' ? translate(language, 'Choose or type a courier') : undefined} />
           )}
           {moduleName === 'Dispatch' && field === 'Carrier' && <datalist id="delivery-partner-options">{DELIVERY_PARTNERS.map((partner) => <option key={partner.name} value={partner.name} />)}</datalist>}
         </div>)}
@@ -1071,6 +1212,19 @@ function formatCell(value: unknown): string {
 
 function formatCount(value: number) {
   return Number(value || 0).toLocaleString('en-IN');
+}
+
+function getLocalDateString(): string {
+  const date = new Date();
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function getCurrentMonthStart(): string {
+  const date = new Date();
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-01`;
 }
 
 async function loadCategoryImages(accessToken: string, signal: AbortSignal) {

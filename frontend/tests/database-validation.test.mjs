@@ -91,6 +91,34 @@ test('production entries reject invalid time ranges, dates, and non-positive qua
   assert.throws(() => context.validateProductionEntryRecord_({ ...validEntry, Quantity: 0 }), /Quantity must be greater than zero/);
 });
 
+test('protected ledger and audit modules reject direct record deletion', () => {
+  const context = {};
+  vm.createContext(context);
+  vm.runInContext(configSource, context, { filename: 'Config.gs' });
+  vm.runInContext(databaseSource, context, { filename: 'Database.gs' });
+  context.normalizeModuleName_ = (name) => name;
+  for (const sheetName of ['Users', 'Inventory', 'Inventory_Transactions', 'Audit_Logs', 'Approvals']) {
+    assert.throws(() => context.deleteRecord({ sheetName, recordId: 'test-id' }), /cannot be deleted directly|append-only/);
+  }
+});
+
+test('cutting entries accept positive quantity units and reject invalid values', () => {
+  const context = {};
+  vm.createContext(context);
+  vm.runInContext(configSource, context, { filename: 'Config.gs' });
+  vm.runInContext(databaseSource, context, { filename: 'Database.gs' });
+
+  const validEntry = {
+    Entry_Date: '2026-12-18',
+    Quantity: 25,
+    Unit: 'pcs',
+  };
+  assert.doesNotThrow(() => context.validateCuttingEntryRecord_(validEntry));
+  assert.throws(() => context.validateCuttingEntryRecord_({ ...validEntry, Quantity: 0 }), /Quantity must be greater than zero/);
+  assert.throws(() => context.validateCuttingEntryRecord_({ ...validEntry, Unit: 'box' }), /Unit must be one of/);
+  assert.throws(() => context.validateCuttingEntryRecord_({ ...validEntry, Entry_Date: '2026-02-30' }), /Entry_Date must be a valid calendar date/);
+});
+
 test('new products get an ERP SKU automatically when no SKU is provided', () => {
   const { context, rows } = createProductSaveContext();
   const result = context.saveRecord({

@@ -163,7 +163,7 @@ function applySupervisorModuleRestrictions_(profile, permissions) {
   const supervisorAllowedModules = [
     'Production_Plans', 'Production_Batches', 'Production_Entries', 'Machines',
     'QC_Inspections', 'QC_Rejections', 'Inventory', 'Inventory_Transactions',
-    'Stock_Transfers', 'Raw_Materials', 'Dispatch', 'Returns',
+    'Stock_Transfers', 'Raw_Materials', 'Cutting_Entries', 'Dispatch', 'Returns',
   ];
   const supervisorReadOnlyModules = ['Production_Plans', 'Production_Batches', 'Machines'];
   Object.keys(permissions).forEach(function (operation) {
@@ -224,7 +224,7 @@ function getDefaultRolePolicy_(role) {
     const operationalModules = [
       'Production_Plans', 'Production_Batches', 'Production_Entries', 'Machines',
       'QC_Inspections', 'QC_Rejections', 'Inventory', 'Inventory_Transactions',
-      'Stock_Transfers', 'Raw_Materials', 'Dispatch', 'Returns'
+      'Stock_Transfers', 'Raw_Materials', 'Cutting_Entries', 'Dispatch', 'Returns'
     ];
     return {
       read: operationalModules,

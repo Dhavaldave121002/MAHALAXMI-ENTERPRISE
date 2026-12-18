@@ -138,6 +138,23 @@ export type RecordPage = {
   total: number;
 };
 
+export type CuttingReport = {
+  startDate: string;
+  endDate: string;
+  entryCount: number;
+  productCount: number;
+  totalsByUnit: Array<{ unit: string; quantity: number }>;
+  products: Array<{
+    productId: string;
+    productSku: string;
+    productName: string;
+    unit: string;
+    quantity: number;
+    entries: number;
+    lastCutDate: string;
+  }>;
+};
+
 export type FileMetadata = {
   ID: string;
   Record_Module: string;

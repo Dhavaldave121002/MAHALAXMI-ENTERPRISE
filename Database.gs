@@ -97,6 +97,17 @@ function validateProductionEntryRecord_(record) {
   validateCalendarDate_(record.Entry_Date, 'Entry_Date');
 }
 
+function validateCuttingEntryRecord_(record) {
+  const quantity = Number(record.Quantity);
+  if (!isFinite(quantity) || quantity <= 0) {
+    throw new Error('Quantity must be greater than zero for a cutting entry.');
+  }
+  if (['pcs', 'sets', 'm', 'yd', 'kg'].indexOf(String(record.Unit || '').trim()) === -1) {
+    throw new Error('Unit must be one of: pcs, sets, m, yd, kg.');
+  }
+  validateCalendarDate_(record.Entry_Date, 'Entry_Date');
+}
+
 function getDataSheet_(sheetName) {
   if (!DATA_SCHEMAS[sheetName]) throw new Error('Unknown ERP database tab: ' + sheetName);
   const sheet = getSpreadsheet_().getSheetByName(sheetName);
@@ -122,6 +133,44 @@ function findRowById_(sheet, recordId) {
     .matchEntireCell(true)
     .findNext();
   return matches ? matches.getRow() : 0;
+}
+
+function deleteRecord(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new Error('Provide sheetName and record ID to delete.');
+  }
+  const sheetName = normalizeModuleName_(payload.sheetName);
+  const recordId = String(payload.recordId || '').trim();
+  if (!recordId) throw new Error('Record ID is required.');
+
+  const protectedSheets = [
+    'Users', 'Roles', 'Permissions', 'Audit_Logs', 'Approvals',
+    'Inventory', 'Inventory_Transactions', 'Product_Images', 'File_Metadata',
+  ];
+  if (protectedSheets.indexOf(sheetName) !== -1) {
+    throw new Error(sheetName + ' records cannot be deleted directly.');
+  }
+  if (APPEND_ONLY_SHEETS.indexOf(sheetName) !== -1) {
+    throw new Error(sheetName + ' is append-only.');
+  }
+
+  const identity = requireModuleAccess_(sheetName, 'update');
+  const sheet = getDataSheet_(sheetName);
+  const headers = getHeaderMap_(sheet);
+  const row = findRowById_(sheet, recordId);
+  if (!row) throw new Error('Record ID does not exist.');
+  const before = getRowObject_(sheet, row, headers);
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    sheet.deleteRow(row);
+    bumpDataRevision_(sheetName);
+    appendAuditLog_(identity.email, 'DELETE', sheetName, recordId, before, null);
+    return { id: recordId, sheetName: sheetName, action: 'DELETE' };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function saveRecord(payload) {
@@ -222,6 +271,10 @@ function saveRecord(payload) {
     const isLegacyEntry = existingRow && ['Operator_Name', 'Start_Time', 'End_Time', 'Entry_Date']
       .every(function (field) { return !String(entry[field] || '').trim(); });
     if (!isLegacyEntry) validateProductionEntryRecord_(entry);
+  }
+  if (sheetName === 'Cutting_Entries') {
+    const entry = Object.assign({}, existingRow ? getRowObject_(sheet, existingRow, headers) : {}, cleanRecord);
+    validateCuttingEntryRecord_(entry);
   }
   if (sheetName === 'Sales_Order_Items') {
     prepareSalesOrderItemRecord_(cleanRecord, existingRow, sheet, headers);
