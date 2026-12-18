@@ -1,4 +1,5 @@
 const MAX_FILE_BYTES = 2.5 * 1024 * 1024;
+const SLOW_REQUEST_LOG_THRESHOLD_MS = 10_000;
 
 const ALLOWED_ACTIONS = new Set([
   'getErpBootstrap',
@@ -69,6 +70,7 @@ export default async function handler(req, res) {
     return res.status(401).json({ error: 'Sign in with your ERP email and password first.' });
   }
 
+  const startedAt = Date.now();
   try {
     const upstream = await fetch(config.url, {
       method: 'POST',
@@ -82,6 +84,10 @@ export default async function handler(req, res) {
       redirect: 'follow',
       cache: 'no-store',
     });
+    const durationMs = Date.now() - startedAt;
+    if (durationMs >= SLOW_REQUEST_LOG_THRESHOLD_MS) {
+      console.warn('Slow ERP API request:', { action, durationMs, status: upstream.status });
+    }
     const responseText = await upstream.text();
     let response;
     try {
@@ -101,7 +107,11 @@ export default async function handler(req, res) {
     }
     return res.status(200).json({ data: response.data });
   } catch (error) {
-    console.error('ERP API request failed:', error instanceof Error ? error.message : 'Unknown error');
+    console.error('ERP API request failed:', {
+      action,
+      durationMs: Date.now() - startedAt,
+      error: error instanceof Error ? error.message : 'Unknown error',
+    });
     return res.status(502).json({
       error: error instanceof Error ? error.message : 'The ERP backend could not be reached.',
     });

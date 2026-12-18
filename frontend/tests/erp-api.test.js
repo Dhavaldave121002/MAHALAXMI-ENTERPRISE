@@ -72,6 +72,38 @@ test('forwards only the session token and approved ERP action to Apps Script', a
   assert.equal(Object.prototype.hasOwnProperty.call(requestBody, 'email'), false);
 });
 
+test('logs slow ERP actions with duration but never logs request credentials', async () => {
+  configureServer();
+  const originalNow = Date.now;
+  const originalWarn = console.warn;
+  const logEntries = [];
+  let now = 0;
+  Date.now = () => now;
+  console.warn = (...args) => logEntries.push(args);
+  globalThis.fetch = async () => {
+    now = 12_000;
+    return Response.json({ ok: true, data: { records: [], total: 0 } });
+  };
+
+  try {
+    const res = responseRecorder();
+    await handler({
+      method: 'POST',
+      headers: { authorization: 'Bearer sensitive-session-token' },
+      body: { action: 'listRecords', args: ['Product_Categories', { limit: 50 }] },
+    }, res);
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(logEntries.length, 1);
+    assert.equal(logEntries[0][0], 'Slow ERP API request:');
+    assert.deepEqual(logEntries[0][1], { action: 'listRecords', durationMs: 12_000, status: 200 });
+    assert.equal(JSON.stringify(logEntries).includes('sensitive-session-token'), false);
+  } finally {
+    Date.now = originalNow;
+    console.warn = originalWarn;
+  }
+});
+
 test('forwards month and pagination for authorized accounting records', async () => {
   configureServer();
   let requestBody;

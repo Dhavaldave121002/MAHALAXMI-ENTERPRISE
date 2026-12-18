@@ -30,6 +30,15 @@ export type AuthorizedFilePreview = {
 
 const MAX_UPLOAD_BYTES = 2.5 * 1024 * 1024;
 const MAX_IMAGE_DIMENSION = 1920;
+const ERP_REQUEST_TIMEOUT_MS = 28_000;
+const ERP_WRITE_ACTIONS = new Set<ApiAction>([
+  'saveRecord',
+  'deleteRecord',
+  'createErpUser',
+  'uploadFile',
+  'postInventoryMovement',
+  'releaseQcStock',
+]);
 
 export async function callErp<T>(
   accessToken: string,
@@ -38,7 +47,7 @@ export async function callErp<T>(
   signal?: AbortSignal,
 ): Promise<T> {
   const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 25_000);
+  const timeout = window.setTimeout(() => controller.abort(), ERP_REQUEST_TIMEOUT_MS);
   const abort = () => controller.abort();
   signal?.addEventListener('abort', abort, { once: true });
   let response: Response;
@@ -54,7 +63,11 @@ export async function callErp<T>(
     });
   } catch (error) {
     if (controller.signal.aborted && !signal?.aborted) {
-      throw new Error('ERP request timed out. Please retry; the backend may be busy.');
+      const requestError = new Error(ERP_WRITE_ACTIONS.has(action)
+        ? 'ERP change request timed out. The server may have completed it. Refresh and verify before retrying.'
+        : 'ERP request timed out. Please retry; the backend may be busy.');
+      Object.assign(requestError, { code: 'ERP_REQUEST_TIMEOUT', action });
+      throw requestError;
     }
     throw error;
   } finally {

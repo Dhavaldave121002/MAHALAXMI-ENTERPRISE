@@ -140,3 +140,40 @@ test('authorized image previews decode into a browser-renderable image blob', as
     base64Data: 'AQID',
   }), /not an image/);
 });
+
+test('ERP write timeouts warn that the server may have completed the change', async () => {
+  const originalWindow = globalThis.window;
+  const originalFetch = globalThis.fetch;
+  let timeoutMs = 0;
+  globalThis.window = {
+    setTimeout: (callback, delay) => {
+      timeoutMs = delay;
+      callback();
+      return 1;
+    },
+    clearTimeout: () => {},
+  };
+  globalThis.fetch = async (_url, init) => {
+    if (init.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+    return new Promise((_resolve, reject) => {
+      init.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+    });
+  };
+
+  try {
+    await assert.rejects(
+      api.callErp('session-token', 'saveRecord', []),
+      (error) => {
+        assert.match(error.message, /server may have completed it/i);
+        assert.equal(error.code, 'ERP_REQUEST_TIMEOUT');
+        assert.equal(error.action, 'saveRecord');
+        return true;
+      },
+    );
+    assert.equal(timeoutMs, 28_000);
+  } finally {
+    if (originalWindow === undefined) delete globalThis.window;
+    else globalThis.window = originalWindow;
+    globalThis.fetch = originalFetch;
+  }
+});
