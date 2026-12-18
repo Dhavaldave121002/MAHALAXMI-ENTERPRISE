@@ -30,7 +30,13 @@ async function authRequest(payload: Record<string, string> = {}, method = 'POST'
   try {
     result = await response.json() as AuthResponse;
   } catch {
-    throw new Error('ERP login service is unavailable. Use Vercel or `vercel dev` to connect the Google Sheets backend.');
+    if (response.status === 504) {
+      throw new Error('ERP login timed out while contacting Google Sheets. Please retry; if it continues, contact your ERP administrator.');
+    }
+    if (response.status === 502 || response.status === 503) {
+      throw new Error(`ERP login service is temporarily unavailable (HTTP ${response.status}). Please retry shortly.`);
+    }
+    throw new Error(`ERP authentication API returned an unexpected response (HTTP ${response.status}). Open the deployed ERP site or check its Vercel API deployment.`);
   }
   if (!response.ok) throw new Error(result.error || 'Authentication request failed.');
   return result;
