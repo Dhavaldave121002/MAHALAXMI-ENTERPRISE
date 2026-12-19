@@ -84,7 +84,7 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
 
   const schema = bootstrap.schemas[moduleName] || [];
   const required = (bootstrap.requiredFields[moduleName] || [])
-    .filter((field) => !(moduleName === 'Products' && field === 'Cost_Price'));
+    .filter((field) => !(moduleName === 'Products' && ['Cost_Price', 'SKU'].includes(field)));
   const isCuttingModule = moduleName === 'Cutting_Entries';
   const canWrite = bootstrap.writableModules.includes(moduleName);
   const canCreate = bootstrap.creatableModules.includes(moduleName);
