@@ -1,5 +1,6 @@
 const MAX_FILE_BYTES = 2.5 * 1024 * 1024;
 const SLOW_REQUEST_LOG_THRESHOLD_MS = 10_000;
+const UPSTREAM_TIMEOUT_MS = 27_000;
 
 const ALLOWED_ACTIONS = new Set([
   'getErpBootstrap',
@@ -13,6 +14,7 @@ const ALLOWED_ACTIONS = new Set([
   'getMonthlyProfitAndLoss',
   'getSalesOrderItemOptions',
   'getProductionProductOptions',
+  'getModuleReferenceOptions',
   'getSystemStatus',
   'listRecords',
   'searchRecords',
@@ -34,9 +36,13 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Frame-Options', 'DENY');
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Use POST for ERP API requests.' });
+  }
+  if (!isSameOriginRequest(req)) {
+    return res.status(403).json({ error: 'Cross-origin ERP API requests are not allowed.' });
   }
 
   let config;
@@ -76,6 +82,8 @@ export default async function handler(req, res) {
   }
 
   const startedAt = Date.now();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
   try {
     const upstream = await fetch(config.url, {
       method: 'POST',
@@ -88,6 +96,7 @@ export default async function handler(req, res) {
       }),
       redirect: 'follow',
       cache: 'no-store',
+      signal: controller.signal,
     });
     const durationMs = Date.now() - startedAt;
     if (durationMs >= SLOW_REQUEST_LOG_THRESHOLD_MS) {
@@ -112,14 +121,30 @@ export default async function handler(req, res) {
     }
     return res.status(200).json({ data: response.data });
   } catch (error) {
+    const timedOut = error?.name === 'AbortError';
     console.error('ERP API request failed:', {
       action,
       durationMs: Date.now() - startedAt,
-      error: error instanceof Error ? error.message : 'Unknown error',
+      error: timedOut ? 'Upstream request timed out' : (error instanceof Error ? error.message : 'Unknown error'),
     });
-    return res.status(502).json({
-      error: error instanceof Error ? error.message : 'The ERP backend could not be reached.',
+    return res.status(timedOut ? 504 : 502).json({
+      error: timedOut
+        ? 'The ERP backend timed out. If saving data, refresh and verify before retrying.'
+        : (error instanceof Error ? error.message : 'The ERP backend could not be reached.'),
+      code: timedOut ? 'UPSTREAM_TIMEOUT' : undefined,
     });
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function isSameOriginRequest(req) {
+  const origin = req.headers?.origin;
+  if (!origin) return true;
+  try {
+    return new URL(origin).host === String(req.headers?.host || '');
+  } catch {
+    return false;
   }
 }
 

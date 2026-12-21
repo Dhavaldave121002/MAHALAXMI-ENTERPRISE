@@ -1,0 +1,325 @@
+import { useMemo, useState, type FormEvent } from 'react';
+import { ArrowRight, ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
+import { translate, type UiLanguage } from './i18n';
+import type { Bootstrap, DashboardSnapshot, GstSummary, MonthlyProfitAndLoss } from './types';
+
+type Answer = {
+  question: string;
+  headline: string;
+  details: string[];
+  actionLabel?: string;
+  actionModule?: string;
+  tone?: 'ok' | 'warn' | 'info';
+};
+
+type PresetKey = 'pending' | 'stock' | 'orders' | 'machines' | 'bundles' | 'gst' | 'profit';
+
+function formatNum(value: number) {
+  return new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(value);
+}
+
+function buildAnswer(
+  key: PresetKey,
+  bootstrap: Bootstrap,
+  snapshot: DashboardSnapshot | undefined,
+  gst: GstSummary | undefined,
+  pnl: MonthlyProfitAndLoss | undefined,
+  language: UiLanguage,
+): Answer {
+  const alerts = snapshot?.alerts;
+  const kpis = snapshot?.kpis;
+  const canOpen = (mod: string) => bootstrap.modules.includes(mod);
+
+  if (key === 'pending') {
+    const details: string[] = [];
+    if (kpis?.overdueTasks != null) details.push(`${translate(language, 'Overdue tasks')}: ${formatNum(kpis.overdueTasks)}`);
+    if (alerts?.pendingProductionCount != null) details.push(`Pending production: ${formatNum(alerts.pendingProductionCount)}`);
+    if (alerts?.pendingOrdersCount != null) details.push(`Pending orders: ${formatNum(alerts.pendingOrdersCount)}`);
+    if (alerts?.pendingDispatchCount != null) details.push(`Pending dispatch: ${formatNum(alerts.pendingDispatchCount)}`);
+    const targetModule = canOpen('Tasks') ? 'Tasks' : canOpen('Production_Entries') ? 'Production_Entries' : canOpen('Production_Bundles') ? 'Production_Bundles' : undefined;
+    return {
+      question: translate(language, 'What work is pending today?'),
+      headline: details.length
+        ? translate(language, 'Live authorized pending workload summary:')
+        : translate(language, 'No pending task summary is available for your role yet.'),
+      details,
+      actionLabel: targetModule ? translate(language, `Open ${targetModule.replace(/_/g, ' ')}`) : undefined,
+      actionModule: targetModule,
+      tone: (kpis?.overdueTasks || alerts?.pendingProductionCount || alerts?.pendingDispatchCount) ? 'warn' : 'ok',
+    };
+  }
+
+  if (key === 'stock') {
+    if (!alerts || alerts.lowStockCount == null) {
+      return {
+        question: translate(language, 'Which materials have low stock?'),
+        headline: translate(language, 'Low-stock data is not permitted or unavailable for your role.'),
+        details: [],
+        tone: 'info',
+      };
+    }
+    const details = alerts.lowStockItems.slice(0, 6).map(
+      (item) => `${item.name}${item.code ? ` (${item.code})` : ''} — ${formatNum(item.available)} / ${formatNum(item.reorderLevel)} ${item.unit || ''}`.trim(),
+    );
+    if (alerts.estimatedStockValue != null) {
+      details.push(`Estimated stock value: ₹${formatNum(alerts.estimatedStockValue)}`);
+    }
+    return {
+      question: translate(language, 'Which materials have low stock?'),
+      headline: alerts.lowStockCount > 0
+        ? `${formatNum(alerts.lowStockCount)} low-stock item${alerts.lowStockCount === 1 ? '' : 's'} need attention.`
+        : translate(language, 'All tracked materials are above reorder level.'),
+      details,
+      actionLabel: canOpen('Raw_Materials') ? translate(language, 'Open Raw Materials') : canOpen('Inventory') ? translate(language, 'Open Inventory') : undefined,
+      actionModule: canOpen('Raw_Materials') ? 'Raw_Materials' : canOpen('Inventory') ? 'Inventory' : undefined,
+      tone: alerts.lowStockCount > 0 ? 'warn' : 'ok',
+    };
+  }
+
+  if (key === 'orders') {
+    const details: string[] = [];
+    if (kpis?.totalOrders != null) details.push(`${translate(language, 'Total orders')}: ${formatNum(kpis.totalOrders)}`);
+    if (alerts?.pendingOrdersCount != null) details.push(`Pending orders: ${formatNum(alerts.pendingOrdersCount)}`);
+    if (alerts?.pendingDispatchCount != null) details.push(`Pending dispatch: ${formatNum(alerts.pendingDispatchCount)}`);
+    const targetModule = canOpen('Dispatch') ? 'Dispatch' : canOpen('Marketplace_Orders') ? 'Marketplace_Orders' : canOpen('Sales_Orders') ? 'Sales_Orders' : undefined;
+    return {
+      question: translate(language, 'Orders & dispatch status?'),
+      headline: details.length
+        ? translate(language, 'Current authorized order & dispatch snapshot:')
+        : translate(language, 'Order status is not available for your role.'),
+      details,
+      actionLabel: targetModule ? translate(language, `Open ${targetModule.replace(/_/g, ' ')}`) : undefined,
+      actionModule: targetModule,
+      tone: (alerts?.pendingOrdersCount || alerts?.pendingDispatchCount) ? 'warn' : 'ok',
+    };
+  }
+
+  if (key === 'machines') {
+    if (!alerts || alerts.machineAlertsCount == null) {
+      return {
+        question: translate(language, 'Any machine alerts?'),
+        headline: translate(language, 'Machine alert data is not available for your role.'),
+        details: [],
+        tone: 'info',
+      };
+    }
+    const details = alerts.machineAlerts.slice(0, 6).map(
+      (item) => `${item.name}${item.code ? ` (${item.code})` : ''} — ${item.reason}${item.dueDate ? ` (${item.dueDate})` : ''}`,
+    );
+    return {
+      question: translate(language, 'Any machine alerts?'),
+      headline: alerts.machineAlertsCount > 0
+        ? `${formatNum(alerts.machineAlertsCount)} machine alert${alerts.machineAlertsCount === 1 ? '' : 's'} active.`
+        : translate(language, 'No machine breakdowns or overdue maintenance.'),
+      details,
+      actionLabel: canOpen('Machines') ? translate(language, 'Open Machines') : undefined,
+      actionModule: canOpen('Machines') ? 'Machines' : undefined,
+      tone: alerts.machineAlertsCount > 0 ? 'warn' : 'ok',
+    };
+  }
+
+  if (key === 'bundles') {
+    if (!alerts || alerts.activeBundlesCount == null) {
+      return {
+        question: translate(language, 'Active production bundles?'),
+        headline: translate(language, 'Bundle tracking is not available for your role.'),
+        details: [],
+        tone: 'info',
+      };
+    }
+    return {
+      question: translate(language, 'Active production bundles?'),
+      headline: `${formatNum(alerts.activeBundlesCount)} active bundle${alerts.activeBundlesCount === 1 ? '' : 's'} in production.`,
+      details: alerts.pendingProductionCount != null ? [`Pending production records: ${formatNum(alerts.pendingProductionCount)}`] : [],
+      actionLabel: canOpen('Production_Bundles') ? translate(language, 'Open Production Bundles') : undefined,
+      actionModule: canOpen('Production_Bundles') ? 'Production_Bundles' : undefined,
+      tone: 'info',
+    };
+  }
+
+  if (key === 'gst') {
+    if (!gst) {
+      return {
+        question: translate(language, 'GST & supplier payables?'),
+        headline: translate(language, 'GST summary is available to authorized Admin accounting view only.'),
+        details: [],
+        tone: 'info',
+      };
+    }
+    return {
+      question: translate(language, 'GST & supplier payables?'),
+      headline: `GST summary for ${gst.month}:`,
+      details: [
+        `Output GST: ₹${formatNum(gst.outputGst)} (Taxable sales: ₹${formatNum(gst.taxableSales)})`,
+        `Input GST: ₹${formatNum(gst.inputGst)} (Purchases: ₹${formatNum(gst.purchaseTotal)})`,
+        `Net GST payable: ₹${formatNum(gst.netGstPayable)}`,
+        `Pending supplier payables: ₹${formatNum(gst.pendingPayables)}`,
+      ],
+      actionLabel: canOpen('Purchase_Orders') ? translate(language, 'Open Purchase Orders') : undefined,
+      actionModule: canOpen('Purchase_Orders') ? 'Purchase_Orders' : undefined,
+      tone: gst.netGstPayable > 0 || gst.pendingPayables > 0 ? 'warn' : 'ok',
+    };
+  }
+
+  if (!pnl) {
+    return {
+      question: translate(language, 'Monthly profit summary?'),
+      headline: translate(language, 'Profit & loss is restricted to authorized Admin users.'),
+      details: [],
+      tone: 'info',
+    };
+  }
+  return {
+    question: translate(language, 'Monthly profit summary?'),
+    headline: pnl.isComplete
+      ? `Net profit: ₹${formatNum(pnl.netProfit || 0)} (${formatNum(pnl.recognizedOrders)} delivered orders).`
+      : 'Profit is withheld until missing order items, costs, or expenses are completed.',
+    details: [
+      `Net sales: ₹${formatNum(pnl.netSales)}`,
+      `Product cost: ₹${formatNum(pnl.costOfGoodsSold)}`,
+      `Platform + courier fees: ₹${formatNum(pnl.platformFees + pnl.courierFees)}`,
+      `Other expenses: ₹${formatNum(pnl.otherExpenses)}`,
+    ],
+    actionLabel: canOpen('Sales_Order_Items') ? translate(language, 'Open Sales Order Items') : undefined,
+    actionModule: canOpen('Sales_Order_Items') ? 'Sales_Order_Items' : undefined,
+    tone: pnl.isComplete ? 'ok' : 'warn',
+  };
+}
+
+function detectIntent(query: string): PresetKey | null {
+  const q = query.toLowerCase();
+  if (/(low|stock|material|fabric|reorder|સ્ટોક|स्टॉक|મટીરીયલ)/.test(q)) return 'stock';
+  if (/(machine|breakdown|maint|downtime|મશીન|मशीन)/.test(q)) return 'machines';
+  if (/(bundle|qr|lot|બંડલ|बंडल)/.test(q)) return 'bundles';
+  if (/(gst|tax|payable|supplier|bill|જીએસટી|जीएसटी)/.test(q)) return 'gst';
+  if (/(profit|loss|p&l|margin|earn|નફો|मुनाफा|लाभ)/.test(q)) return 'profit';
+  if (/(order|dispatch|deliver|ship|ઓર્ડર|ऑर्डर|ડિસ્પેચ)/.test(q)) return 'orders';
+  if (/(pending|work|task|overdue|today|કામ|पेन्डिंग|पेंडिंग)/.test(q)) return 'pending';
+  return null;
+}
+
+export default function ErpAssistantPanel({
+  bootstrap,
+  snapshot,
+  gst,
+  pnl,
+  language,
+  onOpenModule,
+}: {
+  bootstrap: Bootstrap;
+  snapshot?: DashboardSnapshot;
+  gst?: GstSummary;
+  pnl?: MonthlyProfitAndLoss;
+  language: UiLanguage;
+  onOpenModule: (moduleName: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [input, setInput] = useState('');
+  const [activeKey, setActiveKey] = useState<PresetKey | null>(null);
+  const [unmatched, setUnmatched] = useState(false);
+
+  const presets = useMemo(() => {
+    const items: Array<{ key: PresetKey; label: string; visible: boolean }> = [
+      { key: 'pending', label: translate(language, 'Pending work today'), visible: true },
+      { key: 'stock', label: translate(language, 'Low stock materials'), visible: snapshot?.alerts?.lowStockCount != null },
+      { key: 'orders', label: translate(language, 'Orders & dispatch'), visible: snapshot?.kpis?.totalOrders != null || snapshot?.alerts?.pendingDispatchCount != null },
+      { key: 'machines', label: translate(language, 'Machine alerts'), visible: snapshot?.alerts?.machineAlertsCount != null },
+      { key: 'bundles', label: translate(language, 'Active bundles'), visible: snapshot?.alerts?.activeBundlesCount != null },
+      { key: 'gst', label: translate(language, 'GST & payables'), visible: Boolean(gst) },
+      { key: 'profit', label: translate(language, 'Profit & loss'), visible: Boolean(pnl) },
+    ];
+    return items.filter((item) => item.visible);
+  }, [gst, language, pnl, snapshot]);
+
+  const answer = useMemo(() => {
+    if (!activeKey) return null;
+    return buildAnswer(activeKey, bootstrap, snapshot, gst, pnl, language);
+  }, [activeKey, bootstrap, gst, language, pnl, snapshot]);
+
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmed = input.trim();
+    if (!trimmed) return;
+    const intent = detectIntent(trimmed);
+    if (!intent) {
+      setActiveKey(null);
+      setUnmatched(true);
+      return;
+    }
+    setUnmatched(false);
+    setActiveKey(intent);
+  }
+
+  return (
+    <section className="assistant-panel" aria-label="Read-only ERP smart assistant">
+      <button
+        type="button"
+        className="assistant-toggle"
+        onClick={() => setOpen((current) => !current)}
+        aria-expanded={open}
+      >
+        <span className="assistant-title">
+          <Sparkles size={15} aria-hidden="true" />
+          <b>{translate(language, 'Smart ERP Assistant')}</b>
+          <small>{translate(language, 'Read-only · Live authorized ERP data only')}</small>
+        </span>
+        {open ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+      </button>
+      {open && (
+        <div className="assistant-body">
+          <div className="assistant-chips">
+            {presets.map((preset) => (
+              <button
+                key={preset.key}
+                type="button"
+                className={`assistant-chip${activeKey === preset.key ? ' is-active' : ''}`}
+                onClick={() => {
+                  setUnmatched(false);
+                  setActiveKey(preset.key);
+                }}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+          <form className="assistant-form" onSubmit={onSubmit}>
+            <input
+              type="search"
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
+              placeholder={translate(language, 'Ask: low stock, pending orders, machines, bundles, GST, profit…')}
+              aria-label={translate(language, 'Ask ERP assistant')}
+            />
+            <button type="submit" className="button primary compact" disabled={!input.trim()}>
+              {translate(language, 'Check')}
+            </button>
+          </form>
+          {unmatched && (
+            <div className="assistant-answer info">
+              <p>{translate(language, 'Try one of the quick questions above (stock, pending work, orders, machines, bundles, GST, or profit). This assistant only reads real authorized ERP data and never guesses or modifies records.')}</p>
+            </div>
+          )}
+          {answer && (
+            <div className={`assistant-answer ${answer.tone || 'info'}`}>
+              <b>{answer.headline}</b>
+              {answer.details.length > 0 && (
+                <ul>
+                  {answer.details.map((line) => <li key={line}>{line}</li>)}
+                </ul>
+              )}
+              {answer.actionModule && answer.actionLabel && (
+                <button
+                  type="button"
+                  className="button secondary compact"
+                  onClick={() => onOpenModule(answer.actionModule!)}
+                >
+                  {answer.actionLabel} <ArrowRight size={13} />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

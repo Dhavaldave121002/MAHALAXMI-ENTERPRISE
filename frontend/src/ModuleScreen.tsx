@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 're
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
+  Camera,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -25,10 +26,24 @@ import AuthorizedImagePreview from './AuthorizedImagePreview';
 import { DELIVERY_PARTNERS } from './deliveryPartners';
 import HelpGuide from './HelpGuide';
 import { guideSteps, translate, type UiLanguage } from './i18n';
-import type { Bootstrap, BundleLookupResult, CuttingReport, ErpRecord, FileMetadata, RecordPage, WorkerEarningsReport } from './types';
+import type { Bootstrap, BundleLookupResult, CuttingReport, ErpRecord, FileMetadata, ModuleReferenceOptions, RecordPage, ReferenceOption, WorkerEarningsReport } from './types';
 
 const PAGE_SIZE = 25;
 const MACHINE_OPERATION_OPTIONS = ['Production Machine', 'Stitching'];
+const ORDER_MODULE_OPTIONS = ['D2C_Orders', 'Marketplace_Orders', 'B2B_Orders', 'Sales_Orders'];
+const INVENTORY_ITEM_TYPES: InventoryItemType[] = ['PRODUCT', 'RAW_MATERIAL'];
+const PRODUCT_PICKER_MODULES = new Set([
+  'Product_Variants', 'Production_Entries', 'Cutting_Entries', 'Product_Listings',
+  'Production_Bundles', 'Production_Batches', 'Production_Plans', 'Piece_Rates', 'QC_Inspections',
+]);
+const REFERENCE_ID_FIELDS = new Set([
+  'Role_ID', 'Category_ID', 'Parent_Category_ID', 'Supplier_ID', 'PO_ID',
+  'Production_Plan_ID', 'QC_Inspection_ID', 'Batch_ID', 'Bundle_ID',
+  'Raw_Material_ID', 'Lead_ID', 'Employee_Record_ID', 'Operator_Employee_ID',
+  'Worker_ID', 'Rework_Batch_ID', 'Machine_ID', 'Customer_ID',
+  'Assigned_Employee_ID', 'Submitted_Employee_ID', 'Approver_Employee_ID',
+  'Inspector_Employee_ID',
+]);
 const MARKETPLACE_PLATFORM_OPTIONS = [
   'Amazon', 'Flipkart', 'Meesho', 'Myntra', 'JioMart',
   'IndiaMART', 'Snapdeal', 'Shopsy', 'Walmart', 'Shopify',
@@ -1106,7 +1121,23 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
   const productionProductOptionsQuery = useQuery({
     queryKey: ['production-product-options', cacheScope],
     queryFn: ({ signal }) => loadProductionProductOptions(accessToken, signal),
-    enabled: ['Production_Entries', 'Cutting_Entries', 'Product_Listings', 'Production_Bundles', 'Production_Batches', 'Production_Plans', 'Piece_Rates', 'QC_Inspections'].includes(moduleName),
+    enabled: PRODUCT_PICKER_MODULES.has(moduleName),
+    staleTime: 2 * 60_000,
+    retry: false,
+  });
+  const needsReferenceOptions = schema.some((field) => {
+    if (field === 'Product_ID' || field === 'File_Metadata_ID') return false;
+    if (moduleName === 'Products' && field === 'Category_ID') return false;
+    if (moduleName === 'Sales_Order_Items' && field === 'Order_ID') return false;
+    if (REFERENCE_ID_FIELDS.has(field)) return true;
+    if ((moduleName === 'Dispatch' || moduleName === 'Returns') && field === 'Order_ID') return true;
+    if ((moduleName === 'Inventory' || moduleName === 'Stock_Transfers') && field === 'Item_ID') return true;
+    return false;
+  });
+  const referenceOptionsQuery = useQuery({
+    queryKey: ['module-ref-options', cacheScope, moduleName],
+    queryFn: ({ signal }) => callErp<ModuleReferenceOptions>(accessToken, 'getModuleReferenceOptions', [moduleName], signal),
+    enabled: needsReferenceOptions,
     staleTime: 2 * 60_000,
     retry: false,
   });
@@ -1247,9 +1278,15 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
               ? translate(language, 'Product category')
               : moduleName === 'Sales_Targets' && field === 'Target_Email'
               ? translate(language, 'Sales / E-commerce User Email')
-                : moduleName === 'Sales_Targets' && field === 'Target_Order_Count'
-                ? translate(language, 'Monthly Order Target')
-                : translate(language, field.replace(/_/g, ' '))}
+              : moduleName === 'Sales_Targets' && field === 'Target_Order_Count'
+              ? translate(language, 'Monthly Order Target')
+              : field === 'Order_ID' && (moduleName === 'Dispatch' || moduleName === 'Returns')
+              ? translate(language, 'Order')
+              : field === 'Item_ID' && (moduleName === 'Inventory' || moduleName === 'Stock_Transfers')
+              ? translate(language, 'Item')
+              : REFERENCE_ID_FIELDS.has(field)
+              ? translate(language, formatReferenceLabel(field))
+              : translate(language, field.replace(/_/g, ' '))}
           </label>
           {isBooleanField(field) ? (
             <select id={`field-${field}`} value={values[field] || 'false'} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))}>
@@ -1321,18 +1358,54 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
               <option value="yd">yd</option>
               <option value="kg">kg</option>
             </select>
-          ) : ['Production_Bundles', 'Production_Batches', 'Production_Plans', 'Piece_Rates', 'QC_Inspections'].includes(moduleName) && field === 'Product_ID' ? (
+          ) : PRODUCT_PICKER_MODULES.has(moduleName) && field === 'Product_ID' ? (
             <ProductPicker
               id={`field-${field}`} value={values[field] || ''} options={productionProductOptions}
               required={required.includes(field)} disabled={productionProductOptionsQuery.isPending || productionProductOptionsQuery.isError || productionProductOptions.length === 0}
               language={language} accessToken={accessToken} cacheScope={cacheScope} placeholder={productionProductOptionsQuery.isPending ? 'Loading products…' : 'Select product by SKU and name'}
               onChange={(value) => setValues((current) => ({ ...current, [field]: value }))}
             />
-          ) : moduleName === 'Product_Listings' && field === 'Product_ID' ? (
-            <ProductPicker
-              id={`field-${field}`} value={values[field] || ''} options={productionProductOptions}
-              required={required.includes(field)} disabled={productionProductOptionsQuery.isPending || productionProductOptionsQuery.isError || productionProductOptions.length === 0}
-              language={language} accessToken={accessToken} cacheScope={cacheScope} placeholder={productionProductOptionsQuery.isPending ? 'Loading products…' : 'Select product by SKU and name'}
+          ) : (moduleName === 'Dispatch' || moduleName === 'Returns') && field === 'Order_Module' ? (
+            <select id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, Order_Module: event.target.value, Order_ID: '' }))} required={required.includes(field)}>
+              <option value="">{translate(language, 'Select order source')}</option>
+              {ORDER_MODULE_OPTIONS.map((mod) => <option key={mod} value={mod}>{translate(language, mod.replace(/_/g, ' '))}</option>)}
+            </select>
+          ) : (moduleName === 'Dispatch' || moduleName === 'Returns') && field === 'Order_ID' && referenceOptionsQuery.data?.ordersByModule ? (
+            <ReferenceSelect
+              id={`field-${field}`}
+              value={values[field] || ''}
+              options={values.Order_Module ? (referenceOptionsQuery.data.ordersByModule[values.Order_Module] || []) : []}
+              placeholder={values.Order_Module ? 'Select order' : 'Select order source first'}
+              required={required.includes(field)}
+              disabled={!values.Order_Module || referenceOptionsQuery.isPending}
+              language={language}
+              onChange={(value) => setValues((current) => ({ ...current, [field]: value }))}
+            />
+          ) : (moduleName === 'Inventory' || moduleName === 'Stock_Transfers') && field === 'Item_Type' ? (
+            <select id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, Item_Type: event.target.value, Item_ID: '' }))} required={required.includes(field)}>
+              <option value="">{translate(language, 'Select item type')}</option>
+              {INVENTORY_ITEM_TYPES.map((itemType) => <option key={itemType} value={itemType}>{itemType === 'PRODUCT' ? translate(language, 'Product') : translate(language, 'Raw Material')}</option>)}
+            </select>
+          ) : (moduleName === 'Inventory' || moduleName === 'Stock_Transfers') && field === 'Item_ID' && referenceOptionsQuery.data?.itemsByType ? (
+            <ReferenceSelect
+              id={`field-${field}`}
+              value={values[field] || ''}
+              options={values.Item_Type ? (referenceOptionsQuery.data.itemsByType[values.Item_Type] || []) : []}
+              placeholder={values.Item_Type ? 'Select item' : 'Select item type first'}
+              required={required.includes(field)}
+              disabled={!values.Item_Type || referenceOptionsQuery.isPending}
+              language={language}
+              onChange={(value) => setValues((current) => ({ ...current, [field]: value }))}
+            />
+          ) : REFERENCE_ID_FIELDS.has(field) && (referenceOptionsQuery.isPending || Boolean(referenceOptionsQuery.data?.fields?.[field])) ? (
+            <ReferenceSelect
+              id={`field-${field}`}
+              value={values[field] || ''}
+              options={referenceOptionsQuery.data?.fields?.[field] || []}
+              placeholder={referenceOptionsQuery.isPending ? 'Loading…' : `Select ${formatReferenceLabel(field).toLowerCase()}`}
+              required={required.includes(field)}
+              disabled={referenceOptionsQuery.isPending && !values[field]}
+              language={language}
               onChange={(value) => setValues((current) => ({ ...current, [field]: value }))}
             />
           ) : moduleName === 'Product_Listings' && field === 'Platform' ? (
@@ -1846,10 +1919,10 @@ function BundleScannerPanel({ accessToken, language, onSelectBundle }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<BundleLookupResult | null>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
 
-  async function lookup(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const trimmed = code.trim();
+  async function runLookup(rawCode: string) {
+    const trimmed = rawCode.trim();
     if (!trimmed) return;
     setBusy(true);
     setError('');
@@ -1863,6 +1936,17 @@ function BundleScannerPanel({ accessToken, language, onSelectBundle }: {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function lookup(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await runLookup(code);
+  }
+
+  function handleCameraScan(scannedValue: string) {
+    setCameraOpen(false);
+    setCode(scannedValue);
+    void runLookup(scannedValue);
   }
 
   return (
@@ -1880,11 +1964,21 @@ function BundleScannerPanel({ accessToken, language, onSelectBundle }: {
             placeholder={translate(language, 'Scan QR or enter BND-…')}
             aria-label={translate(language, 'Bundle code or QR payload')}
           />
+          <button type="button" className="button secondary compact" onClick={() => setCameraOpen(true)} title={translate(language, 'Scan QR or barcode using camera')}>
+            <Camera size={13} /> {translate(language, 'Camera')}
+          </button>
           <button type="submit" className="button primary compact" disabled={busy || !code.trim()}>
             <Search size={13} /> {busy ? translate(language, 'Searching…') : translate(language, 'Find bundle')}
           </button>
         </form>
       </div>
+      {cameraOpen && (
+        <CameraScanModal
+          language={language}
+          onDetected={handleCameraScan}
+          onClose={() => setCameraOpen(false)}
+        />
+      )}
       {error && <div className="table-error compact-error"><span>{error}</span></div>}
       {result && (
         <div className="bundle-lookup-result">
@@ -1907,11 +2001,150 @@ function BundleScannerPanel({ accessToken, language, onSelectBundle }: {
   );
 }
 
+function CameraScanModal({ language, onDetected, onClose }: {
+  language: UiLanguage;
+  onDetected: (value: string) => void;
+  onClose: () => void;
+}) {
+  const [status, setStatus] = useState('Starting camera…');
+  const [supported, setSupported] = useState(true);
+  const videoId = 'bundle-camera-preview';
+
+  useEffect(() => {
+    let stream: MediaStream | null = null;
+    let frameTimer: number | undefined;
+    let stopped = false;
+
+    const stopStream = () => {
+      if (frameTimer !== undefined) window.clearInterval(frameTimer);
+      if (stream) {
+        stream.getTracks().forEach((track) => track.stop());
+        stream = null;
+      }
+    };
+
+    const Detector = (window as unknown as {
+      BarcodeDetector?: new (opts?: { formats?: string[] }) => {
+        detect: (source: HTMLVideoElement) => Promise<Array<{ rawValue?: string }>>;
+      };
+    }).BarcodeDetector;
+
+    if (!navigator.mediaDevices?.getUserMedia || !Detector) {
+      setSupported(false);
+      setStatus('Camera QR scanning is not supported in this browser. Use a USB scanner or enter the bundle code manually.');
+      return () => stopStream();
+    }
+
+    const detector = new Detector({ formats: ['qr_code', 'code_128', 'ean_13', 'ean_8'] });
+
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })
+      .then(async (mediaStream) => {
+        if (stopped) {
+          mediaStream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        stream = mediaStream;
+        const video = document.getElementById(videoId) as HTMLVideoElement | null;
+        if (video) {
+          video.srcObject = mediaStream;
+          await video.play();
+        }
+        setStatus('Point camera at the bundle QR or barcode…');
+        frameTimer = window.setInterval(async () => {
+          if (stopped || !video || video.readyState < 2) return;
+          try {
+            const barcodes = await detector.detect(video);
+            const rawValue = String(barcodes?.[0]?.rawValue || '').trim();
+            if (rawValue) {
+              stopped = true;
+              stopStream();
+              onDetected(rawValue);
+            }
+          } catch {
+            // Keep scanning quietly on single frame decode errors.
+          }
+        }, 350);
+      })
+      .catch(() => {
+        if (!stopped) {
+          setSupported(false);
+          setStatus('Camera access was denied or unavailable. Please allow camera permission or enter the bundle code manually.');
+        }
+      });
+
+    return () => {
+      stopped = true;
+      stopStream();
+    };
+  }, [onDetected]);
+
+  return (
+    <Modal language={language} title={translate(language, 'Scan bundle QR / barcode')} onClose={onClose}>
+      <div className="camera-scan-box">
+        {supported && <video id={videoId} className="camera-scan-video" playsInline muted autoPlay />}
+        <p className="camera-scan-status">{translate(language, status)}</p>
+        <div className="modal-actions">
+          <button type="button" className="button secondary" onClick={onClose}>{translate(language, 'Close')}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function formatReferenceLabel(field: string): string {
+  const custom: Record<string, string> = {
+    PO_ID: 'Purchase Order',
+    QC_Inspection_ID: 'QC Inspection',
+    Employee_Record_ID: 'Employee',
+    Operator_Employee_ID: 'Operator',
+    Assigned_Employee_ID: 'Assigned Employee',
+    Submitted_Employee_ID: 'Submitted By',
+    Approver_Employee_ID: 'Approver',
+    Inspector_Employee_ID: 'Inspector',
+    Rework_Batch_ID: 'Rework Batch',
+    Parent_Category_ID: 'Parent Category',
+  };
+  return custom[field] || field.replace(/_ID$/, '').replace(/_/g, ' ');
+}
+
+function ReferenceSelect({ id, value, options, placeholder, required, disabled, language, onChange }: {
+  id: string;
+  value: string;
+  options: ReferenceOption[];
+  placeholder: string;
+  required: boolean;
+  disabled: boolean;
+  language: UiLanguage;
+  onChange: (value: string) => void;
+}) {
+  const hasCurrent = Boolean(value) && options.some((option) => option.id === value);
+  return (
+    <select
+      id={id}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      required={required}
+      disabled={disabled}
+    >
+      <option value="">{translate(language, placeholder)}</option>
+      {Boolean(value) && !hasCurrent && (
+        <option value={value}>{value}</option>
+      )}
+      {options.map((option) => (
+        <option key={option.id} value={option.id}>
+          {option.label}{option.secondary ? ` · ${option.secondary}` : ''}{option.status === 'INACTIVE' ? ' (Inactive)' : ''}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 async function invalidateModuleQueries(queryClient: ReturnType<typeof useQueryClient>, moduleName: string) {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: ['records', moduleName] }),
     queryClient.invalidateQueries({ queryKey: ['files', moduleName] }),
     queryClient.invalidateQueries({ queryKey: ['dashboard-snapshot'] }),
+    queryClient.invalidateQueries({ queryKey: ['module-ref-options'] }),
   ]);
 }
 

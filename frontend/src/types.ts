@@ -206,6 +206,19 @@ export type RecordPage = {
   total: number;
 };
 
+export type ReferenceOption = {
+  id: string;
+  label: string;
+  secondary?: string;
+  status?: string;
+};
+
+export type ModuleReferenceOptions = {
+  fields: Record<string, ReferenceOption[]>;
+  ordersByModule: Record<string, ReferenceOption[]>;
+  itemsByType: Record<string, ReferenceOption[]>;
+};
+
 export type CuttingReport = {
   startDate: string;
   endDate: string;

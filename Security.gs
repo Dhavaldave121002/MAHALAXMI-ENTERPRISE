@@ -241,6 +241,14 @@ function applyRoleModuleRestrictions_(profile, permissions) {
       permissions[operation] = permissions[operation].filter(function (moduleName) {
         return moduleName !== 'Sales_Targets';
       });
+      if (['create', 'update', 'write'].indexOf(operation) !== -1) {
+        permissions[operation] = permissions[operation].filter(function (moduleName) {
+          if (['Users', 'Roles', 'Permissions', 'Audit_Logs'].indexOf(moduleName) !== -1) return false;
+          if (profile.role !== 'SUPERVISOR' && moduleName === 'Inventory') return false;
+          if (profile.role !== 'SUPERVISOR' && operation === 'update' && moduleName === 'Inventory_Transactions') return false;
+          return true;
+        });
+      }
     }
     if (isEcommerceExecutiveRole_(profile.role)) {
       permissions[operation] = ['read', 'create', 'update', 'write'].indexOf(operation) !== -1
@@ -361,6 +369,68 @@ function getDefaultRolePolicy_(role) {
       write: orderModules,
       approve: [],
       upload: []
+    };
+  }
+  if (role === 'WORKER') {
+    const readable = ['Production_Bundles', 'Production_Entries', 'Cutting_Entries', 'Machines', 'Machine_Maintenance', 'Raw_Materials', 'Tasks', 'Notifications'];
+    const creatable = ['Production_Entries', 'Cutting_Entries', 'Machine_Maintenance'];
+    const updatable = ['Tasks', 'Notifications'];
+    return {
+      read: readable,
+      create: creatable,
+      update: updatable,
+      write: creatable.concat(updatable),
+      approve: [],
+      upload: []
+    };
+  }
+  if (role === 'ACCOUNTANT') {
+    const readable = [
+      'Finance', 'Expenses', 'Settlements', 'Purchase_Orders', 'Purchase_Returns',
+      'Suppliers', 'Customers', 'Quotations', 'Sales_Orders', 'D2C_Orders',
+      'Marketplace_Orders', 'B2B_Orders', 'Sales_Order_Items', 'Reports', 'Daily_Reports',
+    ];
+    const writable = ['Finance', 'Expenses', 'Settlements', 'Purchase_Orders', 'Purchase_Returns'];
+    return {
+      read: readable,
+      create: writable,
+      update: writable,
+      write: writable,
+      approve: [],
+      upload: ['Finance', 'Expenses', 'Purchase_Orders']
+    };
+  }
+  if (role === 'SALES' || role === 'SALES_TEAM') {
+    const readable = [
+      'Leads', 'Customers', 'Quotations', 'Sales_Orders', 'B2B_Orders',
+      'D2C_Orders', 'Marketplace_Orders', 'Sales_Order_Items', 'Products',
+      'Product_Listings', 'Tasks', 'Daily_Reports', 'Notifications',
+    ];
+    const writable = ['Leads', 'Customers', 'Quotations', 'Sales_Orders', 'B2B_Orders', 'D2C_Orders', 'Marketplace_Orders', 'Sales_Order_Items', 'Tasks', 'Daily_Reports'];
+    return {
+      read: readable,
+      create: writable,
+      update: writable,
+      write: writable,
+      approve: [],
+      upload: ['Quotations']
+    };
+  }
+  if (role === 'STORE_MANAGER' || role === 'INVENTORY_MANAGER') {
+    const readable = [
+      'Inventory', 'Inventory_Transactions', 'Stock_Transfers', 'Raw_Materials',
+      'Suppliers', 'Purchase_Orders', 'GRN', 'Purchase_Returns', 'Dispatch',
+      'Returns', 'Production_Bundles', 'Products', 'Notifications',
+    ];
+    const creatable = ['Inventory_Transactions', 'Stock_Transfers', 'Raw_Materials', 'GRN', 'Purchase_Returns', 'Dispatch', 'Returns'];
+    const updatable = creatable.filter(function (name) { return name !== 'Inventory_Transactions'; });
+    return {
+      read: readable,
+      create: creatable,
+      update: updatable,
+      write: creatable,
+      approve: [],
+      upload: ['GRN', 'Dispatch', 'Returns']
     };
   }
   return {};

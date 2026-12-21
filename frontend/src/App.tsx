@@ -41,6 +41,7 @@ import { callErp } from './api';
 import AuthorizedImagePreview from './AuthorizedImagePreview';
 import { getAuthBootstrap, refreshErpSession, signInWithEmail, signOutFromErp } from './auth';
 import { DELIVERY_PARTNERS } from './deliveryPartners';
+import ErpAssistantPanel from './ErpAssistantPanel';
 import HelpGuide from './HelpGuide';
 import LanguagePicker from './LanguagePicker';
 import { guideSteps, savedLanguage, translate, type UiLanguage } from './i18n';
@@ -48,6 +49,7 @@ import type { Bootstrap, ConnectionItem, DashboardSnapshot, GstSummary, MonthlyA
 
 const ModuleScreen = lazy(() => import('./ModuleScreen'));
 const ProductLabelsPanel = lazy(() => import('./ProductLabelsPanel'));
+const AdminIntegrationsPanel = lazy(() => import('./AdminIntegrationsPanel'));
 
 const WORKFLOW = [
   { title: 'Purchase · Raw Material', note: 'Supplier · PO · GRN', icon: ShoppingBag, color: 'blue' },
@@ -292,11 +294,36 @@ export default function App() {
     },
   });
 
+  const [recentModules, setRecentModules] = useState<string[]>([]);
+  const recentStorageKey = bootstrap ? `mahalaxmi_recent_modules:${bootstrap.user}:${bootstrap.role}` : '';
+
+  useEffect(() => {
+    if (!recentStorageKey || !bootstrap) {
+      setRecentModules([]);
+      return;
+    }
+    try {
+      const saved = JSON.parse(localStorage.getItem(recentStorageKey) || '[]');
+      if (Array.isArray(saved)) {
+        setRecentModules(saved.filter((item): item is string => typeof item === 'string' && bootstrap.modules.includes(item)).slice(0, 5));
+      }
+    } catch {
+      setRecentModules([]);
+    }
+  }, [bootstrap, recentStorageKey]);
+
   function showModule(name: string, initialSearch = '') {
     if (!bootstrap?.modules.includes(name)) return;
     if (page !== 'department') {
       const ownerDepartment = accessibleDepartments.find((item) => item.visibleModules.includes(name));
       if (ownerDepartment) setDepartment(ownerDepartment.name);
+    }
+    if (recentStorageKey) {
+      setRecentModules((current) => {
+        const next = [name, ...current.filter((item) => item !== name)].slice(0, 5);
+        try { localStorage.setItem(recentStorageKey, JSON.stringify(next)); } catch { /* ignore storage quota */ }
+        return next;
+      });
     }
     setModuleName(name);
     setModuleSearch(initialSearch);
@@ -325,6 +352,10 @@ export default function App() {
   }
 
   function signOut() {
+    if (recentStorageKey) {
+      try { localStorage.removeItem(recentStorageKey); } catch { /* ignore */ }
+    }
+    setRecentModules([]);
     setAccessToken('');
     setPage('overview');
     setModuleName('');
@@ -413,6 +444,7 @@ export default function App() {
                 accessToken={accessToken}
                 language={language}
                 departments={accessibleDepartments}
+                recentModules={recentModules}
                 onOpenDepartment={(name) => { setDepartment(name); setPage('department'); }}
                 onOpenModule={showModule}
                 onPrefetchModule={prefetchModule}
@@ -512,7 +544,7 @@ function SignInScreen({ onSignIn, configurationMissing, serviceError, language, 
   );
 }
 
-function Overview({ bootstrap, snapshot, snapshotLoading, snapshotError, accessToken, language, departments, onOpenDepartment, onOpenModule, onPrefetchModule }: {
+function Overview({ bootstrap, snapshot, snapshotLoading, snapshotError, accessToken, language, departments, recentModules, onOpenDepartment, onOpenModule, onPrefetchModule }: {
   bootstrap: Bootstrap;
   snapshot?: DashboardSnapshot;
   snapshotLoading: boolean;
@@ -520,6 +552,7 @@ function Overview({ bootstrap, snapshot, snapshotLoading, snapshotError, accessT
   accessToken: string;
   language: UiLanguage;
   departments: Array<(typeof DEPARTMENTS)[number] & { visibleModules: string[] }>;
+  recentModules: string[];
   onOpenDepartment: (name: string) => void;
   onOpenModule: (name: string, initialSearch?: string) => void;
   onPrefetchModule: (name: string) => void;
@@ -619,6 +652,30 @@ function Overview({ bootstrap, snapshot, snapshotLoading, snapshotError, accessT
         </div>
       </section>
       <HelpGuide language={language} steps={guideSteps(language, 'overview')} />
+
+      <QuickActionsBar
+        role={bootstrap.role}
+        modules={bootstrap.modules}
+        recentModules={recentModules}
+        language={language}
+        onOpenModule={onOpenModule}
+        onPrefetchModule={onPrefetchModule}
+      />
+
+      <ErpAssistantPanel
+        bootstrap={bootstrap}
+        snapshot={snapshot}
+        gst={gstQuery.data}
+        pnl={profitAndLossQuery.data}
+        language={language}
+        onOpenModule={(mod) => onOpenModule(mod)}
+      />
+
+      {bootstrap.role === 'ADMIN' && (
+        <Suspense fallback={null}>
+          <AdminIntegrationsPanel accessToken={accessToken} language={language} />
+        </Suspense>
+      )}
 
       <section className="stats-grid" aria-label="ERP overview statistics" aria-busy={snapshotLoading}>
         {stats.map((item) => <StatCard key={item.title} title={translate(language, item.title)} value={item.value} note={translate(language, item.note)} icon={item.icon} color={item.color} />)}
@@ -1257,4 +1314,135 @@ function LoadingState({ message }: { message: string }) {
 
 function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return <div className="error-state"><CircleAlert size={21} /><div><b>Unable to load this view</b><p>{message}</p>{onRetry && <button className="button secondary" onClick={onRetry}><RefreshCw size={14} /> Try again</button>}</div></div>;
+}
+
+const ROLE_QUICK_ACTIONS: Record<string, Array<{ module: string; label: string }>> = {
+  ADMIN: [
+    { module: 'Production_Bundles', label: 'Bundles & QR' },
+    { module: 'Sales_Orders', label: 'Sales Orders' },
+    { module: 'Approvals', label: 'Approvals' },
+    { module: 'Purchase_Orders', label: 'Purchase Orders' },
+    { module: 'Dispatch', label: 'Dispatch' },
+    { module: 'Finance', label: 'Finance' },
+  ],
+  SUPERVISOR: [
+    { module: 'Production_Bundles', label: 'Scan / Bundles' },
+    { module: 'Production_Entries', label: 'Daily Production' },
+    { module: 'Cutting_Entries', label: 'Cutting Entry' },
+    { module: 'QC_Inspections', label: 'Quality Check' },
+    { module: 'Machines', label: 'Machines' },
+    { module: 'Dispatch', label: 'Dispatch' },
+  ],
+  WORKER: [
+    { module: 'Production_Bundles', label: 'Scan Bundle QR' },
+    { module: 'Production_Entries', label: 'Enter Work Qty' },
+    { module: 'Cutting_Entries', label: 'Cutting Entry' },
+    { module: 'Tasks', label: 'My Tasks' },
+    { module: 'Machine_Maintenance', label: 'Report Machine Issue' },
+  ],
+  ACCOUNTANT: [
+    { module: 'Finance', label: 'Record Payment' },
+    { module: 'Expenses', label: 'Expenses' },
+    { module: 'Purchase_Orders', label: 'Purchase Bills' },
+    { module: 'Settlements', label: 'Settlements' },
+    { module: 'Customers', label: 'Customers' },
+    { module: 'Suppliers', label: 'Suppliers' },
+  ],
+  SALES: [
+    { module: 'Leads', label: 'Add Lead' },
+    { module: 'Quotations', label: 'Quotations' },
+    { module: 'Customers', label: 'Customers' },
+    { module: 'B2B_Orders', label: 'B2B Orders' },
+    { module: 'Marketplace_Orders', label: 'Marketplace Orders' },
+    { module: 'D2C_Orders', label: 'D2C Orders' },
+  ],
+  SALES_TEAM: [
+    { module: 'Leads', label: 'Add Lead' },
+    { module: 'Quotations', label: 'Quotations' },
+    { module: 'Customers', label: 'Customers' },
+    { module: 'B2B_Orders', label: 'B2B Orders' },
+    { module: 'Marketplace_Orders', label: 'Marketplace Orders' },
+    { module: 'D2C_Orders', label: 'D2C Orders' },
+  ],
+  STORE_MANAGER: [
+    { module: 'Inventory', label: 'Check Stock' },
+    { module: 'Inventory_Transactions', label: 'Stock In / Out' },
+    { module: 'GRN', label: 'Receive Material (GRN)' },
+    { module: 'Stock_Transfers', label: 'Stock Transfer' },
+    { module: 'Raw_Materials', label: 'Raw Materials' },
+    { module: 'Dispatch', label: 'Dispatch' },
+  ],
+  INVENTORY_MANAGER: [
+    { module: 'Inventory', label: 'Check Stock' },
+    { module: 'Inventory_Transactions', label: 'Stock In / Out' },
+    { module: 'GRN', label: 'Receive Material (GRN)' },
+    { module: 'Stock_Transfers', label: 'Stock Transfer' },
+    { module: 'Raw_Materials', label: 'Raw Materials' },
+    { module: 'Dispatch', label: 'Dispatch' },
+  ],
+};
+
+function QuickActionsBar({
+  role,
+  modules,
+  recentModules,
+  language,
+  onOpenModule,
+  onPrefetchModule,
+}: {
+  role: string;
+  modules: string[];
+  recentModules: string[];
+  language: UiLanguage;
+  onOpenModule: (name: string) => void;
+  onPrefetchModule: (name: string) => void;
+}) {
+  const normalizedRole = role.toUpperCase().replace(/[\s-]+/g, '_');
+  const preferred = ROLE_QUICK_ACTIONS[normalizedRole]
+    || (normalizedRole.includes('ECOMMERCE') ? ROLE_QUICK_ACTIONS.SALES : []);
+  const actions = preferred.filter((item) => modules.includes(item.module));
+  const fallback = actions.length
+    ? actions
+    : modules.slice(0, 6).map((mod) => ({ module: mod, label: mod.replace(/_/g, ' ') }));
+  if (!fallback.length && !recentModules.length) return null;
+
+  return (
+    <section className="quick-actions-panel" aria-label="Role quick actions">
+      <div className="quick-actions-head">
+        <b>{translate(language, 'Quick actions')}</b>
+        <small>{translate(language, `${normalizedRole.replace(/_/g, ' ')} · 1-click daily workflow`)}</small>
+      </div>
+      <div className="quick-actions-grid">
+        {fallback.map((item) => (
+          <button
+            key={item.module}
+            type="button"
+            className="quick-action-btn"
+            onMouseEnter={() => onPrefetchModule(item.module)}
+            onFocus={() => onPrefetchModule(item.module)}
+            onClick={() => onOpenModule(item.module)}
+          >
+            <ModuleIcon name={item.module} />
+            <span>{translate(language, item.label)}</span>
+          </button>
+        ))}
+      </div>
+      {recentModules.length > 0 && (
+        <div className="recent-modules-row" aria-label="Recently used modules">
+          <span>{translate(language, 'Recent')}</span>
+          {recentModules.map((mod) => (
+            <button
+              key={mod}
+              type="button"
+              className="recent-chip"
+              onMouseEnter={() => onPrefetchModule(mod)}
+              onClick={() => onOpenModule(mod)}
+            >
+              {translate(language, mod.replace(/_/g, ' '))}
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
 }

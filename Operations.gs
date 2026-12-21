@@ -705,8 +705,11 @@ function getProductionProductOptions() {
   const identity = getIdentity_();
   const profile = getRoleProfile_(identity);
   const permissions = getPermissionSnapshot_(profile);
-  const allowed = ['Products', 'Production_Entries', 'Cutting_Entries', 'Product_Listings', 'Sales_Order_Items']
-    .some(function (moduleName) { return permissions.read.indexOf(moduleName) !== -1; });
+  const allowed = [
+    'Products', 'Product_Variants', 'Production_Entries', 'Cutting_Entries',
+    'Product_Listings', 'Sales_Order_Items', 'Production_Bundles',
+    'Production_Batches', 'Production_Plans', 'Piece_Rates', 'QC_Inspections',
+  ].some(function (moduleName) { return permissions.read.indexOf(moduleName) !== -1; });
   if (!allowed) throw new Error('Your role is not permitted to select ERP products.');
 
   const spreadsheet = getSpreadsheet_();
@@ -1981,5 +1984,137 @@ function lookupBundleByCode(bundleCode) {
     productSku: productSku,
     machineName: machineName,
     workerName: workerName,
+  };
+}
+
+const REFERENCE_OPTION_SPECS_ = {
+  Roles: { fields: ['Role_Name', 'Status'], label: 'Role_Name', secondary: [] },
+  Product_Categories: { fields: ['Category_Name', 'Status'], label: 'Category_Name', secondary: [] },
+  Products: { fields: ['SKU', 'Product_Name', 'Status'], label: 'Product_Name', secondary: ['SKU'] },
+  Suppliers: { fields: ['Supplier_Code', 'Supplier_Name', 'Status'], label: 'Supplier_Name', secondary: ['Supplier_Code'] },
+  Purchase_Orders: { fields: ['PO_Number', 'Order_Date', 'Status'], label: 'PO_Number', secondary: ['Order_Date', 'Status'] },
+  Production_Plans: { fields: ['Plan_Number', 'Due_Date', 'Status'], label: 'Plan_Number', secondary: ['Due_Date', 'Status'] },
+  Production_Batches: { fields: ['Batch_Number', 'Department', 'Status'], label: 'Batch_Number', secondary: ['Department', 'Status'] },
+  Production_Bundles: { fields: ['Bundle_Code', 'Lot_Number', 'Status'], label: 'Bundle_Code', secondary: ['Lot_Number', 'Status'] },
+  Raw_Materials: { fields: ['Material_Code', 'Material_Name', 'Status'], label: 'Material_Name', secondary: ['Material_Code'] },
+  QC_Inspections: { fields: ['Result', 'Inspection_Date', 'QC_Approval_Status'], label: 'Result', secondary: ['Inspection_Date', 'QC_Approval_Status'] },
+  Leads: { fields: ['Lead_Name', 'Source', 'Status'], label: 'Lead_Name', secondary: ['Source', 'Status'] },
+  Employees: { fields: ['Employee_Code', 'Employee_Name', 'Department', 'Status'], label: 'Employee_Name', secondary: ['Employee_Code', 'Department'] },
+  Machines: { fields: ['Machine_Code', 'Machine_Name', 'Department', 'Status'], label: 'Machine_Name', secondary: ['Machine_Code', 'Department'] },
+  Customers: { fields: ['Customer_Code', 'Customer_Name', 'Customer_Type'], label: 'Customer_Name', secondary: ['Customer_Code', 'Customer_Type'] },
+  D2C_Orders: { fields: ['Order_Number', 'Order_Date', 'Status'], label: 'Order_Number', secondary: ['Order_Date', 'Status'] },
+  Marketplace_Orders: { fields: ['Order_Number', 'Order_Date', 'Status'], label: 'Order_Number', secondary: ['Order_Date', 'Status'] },
+  B2B_Orders: { fields: ['Order_Number', 'Order_Date', 'Status'], label: 'Order_Number', secondary: ['Order_Date', 'Status'] },
+  Sales_Orders: { fields: ['Order_Number', 'Order_Date', 'Status'], label: 'Order_Number', secondary: ['Order_Date', 'Status'] },
+};
+
+const ORDER_REFERENCE_MODULES_ = ['D2C_Orders', 'Marketplace_Orders', 'B2B_Orders', 'Sales_Orders'];
+
+function readCachedReferenceOptions_(spreadsheet, targetSheet) {
+  const spec = REFERENCE_OPTION_SPECS_[targetSheet];
+  if (!spec) return [];
+  const cache = typeof CacheService !== 'undefined' && CacheService.getScriptCache ? CacheService.getScriptCache() : null;
+  const rev = typeof getDataRevision_ === 'function' ? getDataRevision_(targetSheet) : '0';
+  const cacheKey = 'erp-ref:' + targetSheet + ':' + rev;
+  if (cache) {
+    try {
+      const cached = cache.get(cacheKey);
+      if (cached) return JSON.parse(cached);
+    } catch (_ignored) {}
+  }
+
+  const sheet = spreadsheet.getSheetByName(targetSheet);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  const rows = readLookupRows_(spreadsheet, targetSheet, spec.fields);
+  const options = Object.keys(rows).map(function (id) {
+    const rec = rows[id];
+    const primary = String(rec[spec.label] || '').trim();
+    const parts = spec.secondary.map(function (field) {
+      const val = rec[field];
+      if (val === undefined || val === null || val === '') return '';
+      if (typeof getAccountingDateKey_ === 'function' && /date/i.test(field)) {
+        return getAccountingDateKey_(val) || String(val).trim();
+      }
+      return String(val).trim();
+    }).filter(Boolean);
+    return {
+      id: id,
+      label: primary || parts[0] || id,
+      secondary: primary ? parts.join(' · ') : parts.slice(1).join(' · '),
+      status: String(rec.Status || '').trim().toUpperCase(),
+    };
+  }).filter(function (option) {
+    return Boolean(option.id && option.label);
+  }).sort(function (left, right) {
+    const leftInactive = left.status === 'INACTIVE' || left.status === 'CANCELLED' || left.status === 'ARCHIVED' ? 1 : 0;
+    const rightInactive = right.status === 'INACTIVE' || right.status === 'CANCELLED' || right.status === 'ARCHIVED' ? 1 : 0;
+    if (leftInactive !== rightInactive) return leftInactive - rightInactive;
+    return left.label.localeCompare(right.label);
+  });
+
+  if (cache) {
+    try {
+      const serialized = JSON.stringify(options);
+      if (serialized.length < 95000) cache.put(cacheKey, serialized, 60);
+    } catch (_ignored) {}
+  }
+  return options;
+}
+
+function getModuleReferenceOptions(moduleName) {
+  const name = String(moduleName || '').trim();
+  const schema = DATA_SCHEMAS[name];
+  if (!schema) throw new Error('Unknown ERP module: ' + name);
+
+  const identity = getIdentity_();
+  const profile = getRoleProfile_(identity);
+  const permissions = getPermissionSnapshot_(profile);
+  const canAccess = permissions.read.indexOf(name) !== -1
+    || permissions.create.indexOf(name) !== -1
+    || permissions.update.indexOf(name) !== -1;
+  if (!canAccess) throw new Error('You do not have permission to access options for ' + name + '.');
+
+  const spreadsheet = getSpreadsheet_();
+  const byField = {};
+  const loadedBySheet = {};
+  const getTargetOptions = function (targetSheet) {
+    if (!loadedBySheet[targetSheet]) {
+      loadedBySheet[targetSheet] = readCachedReferenceOptions_(spreadsheet, targetSheet);
+    }
+    return loadedBySheet[targetSheet];
+  };
+
+  const privilegedTargets = { Roles: true };
+  schema.forEach(function (field) {
+    if (field === 'Product_ID' || field === 'File_Metadata_ID') return;
+    if (name === 'Products' && field === 'Category_ID') return;
+    if (name === 'Sales_Order_Items' && field === 'Order_ID') return;
+    const targets = RELATED_ID_FIELDS[field];
+    if (!targets || !targets.length) return;
+    const targetSheet = targets[0];
+    if (!REFERENCE_OPTION_SPECS_[targetSheet]) return;
+    if (privilegedTargets[targetSheet] && profile.role !== 'ADMIN' && permissions.read.indexOf(targetSheet) === -1) return;
+    byField[field] = getTargetOptions(targetSheet);
+  });
+
+  const ordersByModule = {};
+  if ((name === 'Dispatch' || name === 'Returns') && schema.indexOf('Order_ID') !== -1) {
+    ORDER_REFERENCE_MODULES_.forEach(function (orderModule) {
+      if (profile.role === 'ADMIN' || permissions.read.indexOf(orderModule) !== -1) {
+        ordersByModule[orderModule] = getTargetOptions(orderModule);
+      }
+    });
+  }
+
+  const itemsByType = {};
+  if ((name === 'Inventory' || name === 'Stock_Transfers') && schema.indexOf('Item_ID') !== -1) {
+    itemsByType.PRODUCT = getTargetOptions('Products');
+    itemsByType.RAW_MATERIAL = getTargetOptions('Raw_Materials');
+  }
+
+  return {
+    fields: byField,
+    ordersByModule: ordersByModule,
+    itemsByType: itemsByType,
   };
 }

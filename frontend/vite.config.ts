@@ -29,6 +29,7 @@ function localApiPlugin(env: Record<string, string>) {
     'getMonthlyProfitAndLoss',
     'getSalesOrderItemOptions',
     'getProductionProductOptions',
+    'getModuleReferenceOptions',
     'getSystemStatus',
     'listRecords',
     'searchRecords',
@@ -56,6 +57,10 @@ function localApiPlugin(env: Record<string, string>) {
         }
         if (req.url === '/api/erp' || req.url?.startsWith('/api/erp?')) {
           await handleErp(req, res, config, allowedActions);
+          return;
+        }
+        if (req.url === '/api/integrations' || req.url?.startsWith('/api/integrations?')) {
+          await handleIntegrations(req, res, env);
           return;
         }
         next();
@@ -193,4 +198,37 @@ async function handleErp(req: any, res: any, config: { url: string; proxyToken: 
     const status = error.code === 'UNAUTHENTICATED' ? 401 : error.code === 'AUTH_NOT_CONFIGURED' ? 503 : 502;
     return sendJson(res, status, { error: error.message || 'The ERP backend could not be reached.', code: error.code || '' });
   }
+}
+
+const INTEGRATION_ENV_KEYS = [
+  'GAS_API_URL',
+  'ERP_PROXY_TOKEN',
+  'SHOPIFY_STORE_DOMAIN',
+  'SHOPIFY_CLIENT_ID',
+  'SHOPIFY_CLIENT_SECRET',
+  'SHOPIFY_ADMIN_ACCESS_TOKEN',
+  'SHOPIFY_API_VERSION',
+  'AMAZON_SP_CLIENT_ID',
+  'AMAZON_SP_CLIENT_SECRET',
+  'AMAZON_SP_REFRESH_TOKEN',
+  'AMAZON_SP_MARKETPLACE_ID',
+  'FLIPKART_APP_ID',
+  'FLIPKART_APP_SECRET',
+  'MEESHO_API_KEY',
+  'MEESHO_SUPPLIER_ID',
+];
+
+async function handleIntegrations(req: any, res: any, env: Record<string, string>) {
+  INTEGRATION_ENV_KEYS.forEach((key) => {
+    if (!process.env[key] && env[key]) process.env[key] = env[key];
+  });
+  const body = req.method === 'POST' ? await readJson(req) : {};
+  const { default: handler } = await import('./api/integrations.js');
+  const mockRes = {
+    setHeader: (name: string, value: string) => res.setHeader(name, value),
+    status: (code: number) => ({
+      json: (payload: Record<string, unknown>) => sendJson(res, code, payload),
+    }),
+  };
+  await handler({ method: req.method, headers: req.headers, body }, mockRes);
 }

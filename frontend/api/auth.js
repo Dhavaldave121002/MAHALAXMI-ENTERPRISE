@@ -1,10 +1,12 @@
 const REFRESH_COOKIE = 'mahalaxmi_erp_refresh';
 const REFRESH_COOKIE_MAX_AGE = 60 * 60 * 24 * 30;
+const AUTH_TIMEOUT_MS = 27_000;
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Frame-Options', 'DENY');
 
   if (req.method === 'GET') {
     try {
@@ -107,14 +109,30 @@ async function callAppsScript(payload) {
     throw error;
   }
   const { url, proxyToken } = config;
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-    body: JSON.stringify({ ...payload, proxyToken }),
-    cache: 'no-store',
-    redirect: 'follow',
-  });
-  const responseText = await response.text();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), AUTH_TIMEOUT_MS);
+  let response;
+  let responseText;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: JSON.stringify({ ...payload, proxyToken }),
+      cache: 'no-store',
+      redirect: 'follow',
+      signal: controller.signal,
+    });
+    responseText = await response.text();
+  } catch (error) {
+    if (error?.name === 'AbortError') {
+      const timeoutError = new Error('The authentication service timed out. Please retry.');
+      timeoutError.code = 'AUTH_TIMEOUT';
+      throw timeoutError;
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
   let result;
   try {
     result = JSON.parse(responseText);

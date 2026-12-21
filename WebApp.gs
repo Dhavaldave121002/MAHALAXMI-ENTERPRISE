@@ -68,6 +68,7 @@ function doPost(event) {
     getMonthlyProfitAndLoss: function (args) { return getMonthlyProfitAndLoss(args[0]); },
     getSalesOrderItemOptions: function () { return getSalesOrderItemOptions(); },
     getProductionProductOptions: function () { return getProductionProductOptions(); },
+    getModuleReferenceOptions: function (args) { return getModuleReferenceOptions(args[0]); },
     getSystemStatus: function () { return getSystemStatus(); },
     listRecords: function (args) { return listRecords(args[0], args[1]); },
     searchRecords: function (args) { return searchRecords(args[0], args[1], args[2]); },
