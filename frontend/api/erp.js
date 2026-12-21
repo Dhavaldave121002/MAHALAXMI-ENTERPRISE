@@ -4,7 +4,11 @@ const SLOW_REQUEST_LOG_THRESHOLD_MS = 10_000;
 const ALLOWED_ACTIONS = new Set([
   'getErpBootstrap',
   'getDashboardSnapshot',
+  'getBusinessAlerts',
   'getCuttingReport',
+  'getWorkerEarningsReport',
+  'getGstSummary',
+  'lookupBundleByCode',
   'getMonthlyAccountingRecords',
   'getMonthlyProfitAndLoss',
   'getSalesOrderItemOptions',
@@ -29,6 +33,7 @@ const ALLOWED_ACTIONS = new Set([
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Use POST for ERP API requests.' });

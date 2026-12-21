@@ -41,6 +41,73 @@ export type PlatformCount = {
   returns: number;
 };
 
+export type LowStockItem = {
+  id: string;
+  code: string;
+  name: string;
+  available: number;
+  reorderLevel: number;
+  unit: string;
+};
+
+export type MachineAlert = {
+  id: string;
+  code: string;
+  name: string;
+  reason: string;
+  dueDate: string;
+};
+
+export type BusinessAlerts = {
+  lowStockCount: number | null;
+  lowStockItems: LowStockItem[];
+  pendingOrdersCount: number | null;
+  pendingDispatchCount: number | null;
+  pendingProductionCount: number | null;
+  activeBundlesCount: number | null;
+  machineAlertsCount: number | null;
+  machineAlerts: MachineAlert[];
+  estimatedStockValue: number | null;
+};
+
+export type GstSummary = {
+  month: string;
+  taxableSales: number;
+  outputGst: number;
+  inputGst: number;
+  netGstPayable: number;
+  purchaseTotal: number;
+  pendingPayables: number;
+};
+
+export type WorkerEarningsRow = {
+  operatorName: string;
+  pieces: number;
+  entries: number;
+  earned: number;
+  unratedEntries: number;
+  lastWorkDate: string;
+};
+
+export type WorkerEarningsReport = {
+  startDate: string;
+  endDate: string;
+  entryCount: number;
+  totalPieces: number;
+  totalEarned: number;
+  unratedEntries: number;
+  pieceRatesConfigured: boolean;
+  workers: WorkerEarningsRow[];
+};
+
+export type BundleLookupResult = {
+  bundle: ErpRecord;
+  productName: string;
+  productSku: string;
+  machineName: string;
+  workerName: string;
+};
+
 export type DashboardSnapshot = {
   today: string;
   kpis: {
@@ -57,6 +124,7 @@ export type DashboardSnapshot = {
   platforms: PlatformCount[] | null;
   production: ProductionSummary | null;
   salesTargets?: SalesTargetSummary | null;
+  alerts?: BusinessAlerts | null;
 };
 
 export type SalesTargetSummary = {

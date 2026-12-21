@@ -102,9 +102,110 @@ function ensureHeaders_(sheet, expectedHeaders) {
 }
 
 function getSpreadsheet_() {
+  if (typeof REQUEST_MEMO_ !== 'undefined' && REQUEST_MEMO_ && REQUEST_MEMO_.spreadsheet) {
+    return REQUEST_MEMO_.spreadsheet;
+  }
   const spreadsheetId = PropertiesService.getScriptProperties().getProperty('MASTER_SPREADSHEET_ID');
   if (!spreadsheetId) throw new Error('Run setupMasterSpreadsheet() before using the database.');
-  return SpreadsheetApp.openById(spreadsheetId);
+  const spreadsheet = SpreadsheetApp.openById(spreadsheetId);
+  if (typeof REQUEST_MEMO_ !== 'undefined' && REQUEST_MEMO_) {
+    REQUEST_MEMO_.spreadsheet = spreadsheet;
+  }
+  return spreadsheet;
+}
+
+function validateProductionBundleRecord_(record) {
+  const quantity = Number(record.Quantity);
+  if (!isFinite(quantity) || quantity <= 0) {
+    throw new Error('Bundle Quantity must be greater than zero.');
+  }
+  const completed = record.Completed_Qty !== undefined && record.Completed_Qty !== '' ? Number(record.Completed_Qty) : 0;
+  const rejected = record.Rejected_Qty !== undefined && record.Rejected_Qty !== '' ? Number(record.Rejected_Qty) : 0;
+  if (!isFinite(completed) || completed < 0) throw new Error('Completed_Qty cannot be negative.');
+  if (!isFinite(rejected) || rejected < 0) throw new Error('Rejected_Qty cannot be negative.');
+  if (completed + rejected > quantity) {
+    throw new Error('Completed_Qty plus Rejected_Qty cannot exceed the bundle Quantity.');
+  }
+}
+
+function validateMachineMaintenanceRecord_(record) {
+  validateCalendarDate_(record.Issue_Date, 'Issue_Date');
+  if (record.Resolved_Date !== undefined && String(record.Resolved_Date).trim() !== '') {
+    validateCalendarDate_(record.Resolved_Date, 'Resolved_Date');
+  }
+  if (record.Downtime_Minutes !== undefined && String(record.Downtime_Minutes).trim() !== '') {
+    const minutes = Number(record.Downtime_Minutes);
+    if (!isFinite(minutes) || minutes < 0) throw new Error('Downtime_Minutes cannot be negative.');
+  }
+  if (record.Cost_Amount !== undefined && String(record.Cost_Amount).trim() !== '') {
+    const cost = Number(record.Cost_Amount);
+    if (!isFinite(cost) || cost < 0) throw new Error('Cost_Amount cannot be negative.');
+  }
+}
+
+function validatePieceRateRecord_(record) {
+  const rate = Number(record.Rate_Per_Piece);
+  if (!isFinite(rate) || rate < 0) {
+    throw new Error('Rate_Per_Piece must be zero or greater.');
+  }
+  if (record.Effective_From !== undefined && String(record.Effective_From).trim() !== '') {
+    validateCalendarDate_(record.Effective_From, 'Effective_From');
+  }
+}
+
+function validatePurchaseReturnRecord_(record) {
+  const quantity = Number(record.Quantity);
+  if (!isFinite(quantity) || quantity <= 0) {
+    throw new Error('Purchase return Quantity must be greater than zero.');
+  }
+  validateCalendarDate_(record.Return_Date, 'Return_Date');
+  if (record.Amount !== undefined && String(record.Amount).trim() !== '') {
+    const amount = Number(record.Amount);
+    if (!isFinite(amount) || amount < 0) throw new Error('Purchase return Amount cannot be negative.');
+  }
+}
+
+function generateBundleCode_(recordId) {
+  const compactId = String(recordId).replace(/[^a-z0-9]/gi, '').toUpperCase();
+  return 'BND-' + compactId.substring(0, 10);
+}
+
+function resolvePieceRateForEntry_(productId, operation, entryDate) {
+  if (typeof getSpreadsheet_ !== 'function') return null;
+  let spreadsheet;
+  try {
+    spreadsheet = getSpreadsheet_();
+  } catch (error) {
+    return null;
+  }
+  const sheet = spreadsheet && typeof spreadsheet.getSheetByName === 'function'
+    ? spreadsheet.getSheetByName('Piece_Rates')
+    : null;
+  if (!sheet || sheet.getLastRow() < 2) return null;
+  const headers = getHeaderMap_(sheet);
+  if (!headers.Product_ID || !headers.Rate_Per_Piece || !headers.Status) return null;
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+  const targetOp = String(operation || '').trim().toLowerCase();
+  const targetDate = String(entryDate || '').substring(0, 10);
+  let best = null;
+  rows.forEach(function (row) {
+    if (String(row[headers.Status - 1] || '').toUpperCase() !== 'ACTIVE') return;
+    if (String(row[headers.Product_ID - 1] || '') !== String(productId || '')) return;
+    const op = headers.Operation ? String(row[headers.Operation - 1] || '').trim().toLowerCase() : '';
+    if (op && op !== targetOp) return;
+    const effective = headers.Effective_From ? row[headers.Effective_From - 1] : '';
+    const effectiveKey = effective instanceof Date && !isNaN(effective.getTime())
+      ? effective.toISOString().substring(0, 10)
+      : String(effective || '').substring(0, 10);
+    if (effectiveKey && targetDate && effectiveKey > targetDate) return;
+    const rate = Number(row[headers.Rate_Per_Piece - 1]);
+    if (!isFinite(rate) || rate < 0) return;
+    const score = (op === targetOp && targetOp ? 2 : 0) + (effectiveKey ? 1 : 0);
+    if (!best || score > best.score || (score === best.score && effectiveKey > best.effectiveKey)) {
+      best = { rate: rate, score: score, effectiveKey: effectiveKey };
+    }
+  });
+  return best ? best.rate : null;
 }
 
 function validateProductionEntryRecord_(record) {
@@ -146,11 +247,17 @@ function getDataSheet_(sheetName) {
 
 function getHeaderMap_(sheet) {
   if (sheet.getLastColumn() === 0) return {};
+  const canMemo = typeof REQUEST_MEMO_ !== 'undefined' && REQUEST_MEMO_ && typeof sheet.getName === 'function';
+  const sheetName = canMemo ? sheet.getName() : '';
+  if (canMemo && sheetName && REQUEST_MEMO_.headerMaps[sheetName]) {
+    return REQUEST_MEMO_.headerMaps[sheetName];
+  }
   const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
   const map = {};
   headers.forEach(function (header, index) {
     if (header) map[String(header)] = index + 1;
   });
+  if (canMemo && sheetName) REQUEST_MEMO_.headerMaps[sheetName] = map;
   return map;
 }
 
@@ -231,13 +338,22 @@ function saveRecord(payload) {
 
   const sheet = getDataSheet_(sheetName);
   let headers = getHeaderMap_(sheet);
-  if (sheetName === 'Product_Listings' && record.Listing_Title !== undefined && !headers.Listing_Title) {
+  const schemaFields = (typeof DATA_SCHEMAS !== 'undefined' && DATA_SCHEMAS[sheetName] ? DATA_SCHEMAS[sheetName] : []).slice();
+  const hasMissingSchemaColumn = Object.keys(record).some(function (field) {
+    return !headers[field] && schemaFields.indexOf(field) !== -1;
+  });
+  if (hasMissingSchemaColumn) {
     const schemaLock = LockService.getScriptLock();
     schemaLock.waitLock(30000);
     try {
+      if (typeof REQUEST_MEMO_ !== 'undefined' && REQUEST_MEMO_) delete REQUEST_MEMO_.headerMaps[sheetName];
       headers = getHeaderMap_(sheet);
-      if (!headers.Listing_Title) {
+      const stillMissing = Object.keys(record).some(function (field) {
+        return !headers[field] && schemaFields.indexOf(field) !== -1;
+      });
+      if (stillMissing) {
         ensureHeaders_(sheet, getExpectedHeaders_(sheetName));
+        if (typeof REQUEST_MEMO_ !== 'undefined' && REQUEST_MEMO_) delete REQUEST_MEMO_.headerMaps[sheetName];
         headers = getHeaderMap_(sheet);
       }
     } finally {
@@ -264,6 +380,13 @@ function saveRecord(payload) {
   });
   if (sheetName === 'Products' && !record.ID && !String(cleanRecord.SKU || '').trim()) {
     cleanRecord.SKU = generateProductSku_(id);
+  }
+  if (sheetName === 'Production_Bundles' && !record.ID && !String(cleanRecord.Bundle_Code || '').trim()) {
+    cleanRecord.Bundle_Code = generateBundleCode_(id);
+  }
+  if (sheetName === 'Production_Bundles' && !String(cleanRecord.QR_Payload || '').trim() && (cleanRecord.Bundle_Code || existingRow)) {
+    const bundleCode = cleanRecord.Bundle_Code || getCurrentRecordValue_(sheet, existingRow, headers.Bundle_Code);
+    if (bundleCode && headers.QR_Payload) cleanRecord.QR_Payload = 'MLX-BUNDLE:' + String(bundleCode).trim();
   }
   if (sheetName === 'Products') {
     const currentCost = existingRow ? getCurrentRecordValue_(sheet, existingRow, headers.Cost_Price) : undefined;
@@ -300,10 +423,52 @@ function saveRecord(payload) {
     const isLegacyEntry = existingRow && ['Operator_Name', 'Start_Time', 'End_Time', 'Entry_Date']
       .every(function (field) { return !String(entry[field] || '').trim(); });
     if (!isLegacyEntry) validateProductionEntryRecord_(entry);
+    if (headers.Piece_Rate_Applied && headers.Earned_Amount) {
+      const explicitRate = cleanRecord.Piece_Rate_Applied !== undefined && cleanRecord.Piece_Rate_Applied !== '';
+      const appliedRate = explicitRate
+        ? Number(cleanRecord.Piece_Rate_Applied)
+        : resolvePieceRateForEntry_(entry.Product_ID, entry.Operation, entry.Entry_Date);
+      if (appliedRate !== null && isFinite(appliedRate) && appliedRate >= 0) {
+        cleanRecord.Piece_Rate_Applied = appliedRate;
+        const qty = Number(entry.Quantity) || 0;
+        cleanRecord.Earned_Amount = Math.round(qty * appliedRate * 100) / 100;
+      }
+    }
   }
   if (sheetName === 'Cutting_Entries') {
     const entry = Object.assign({}, existingRow ? getRowObject_(sheet, existingRow, headers) : {}, cleanRecord);
     validateCuttingEntryRecord_(entry);
+  }
+  if (sheetName === 'Production_Bundles') {
+    const bundle = Object.assign({}, existingRow ? getRowObject_(sheet, existingRow, headers) : {}, cleanRecord);
+    validateProductionBundleRecord_(bundle);
+    if (headers.Pending_Qty) {
+      const bQty = Number(bundle.Quantity) || 0;
+      const bDone = Number(bundle.Completed_Qty) || 0;
+      const bRej = Number(bundle.Rejected_Qty) || 0;
+      cleanRecord.Pending_Qty = Math.max(0, bQty - bDone - bRej);
+    }
+  }
+  if (sheetName === 'Machine_Maintenance') {
+    const maintenance = Object.assign({}, existingRow ? getRowObject_(sheet, existingRow, headers) : {}, cleanRecord);
+    validateMachineMaintenanceRecord_(maintenance);
+  }
+  if (sheetName === 'Piece_Rates') {
+    const pieceRate = Object.assign({}, existingRow ? getRowObject_(sheet, existingRow, headers) : {}, cleanRecord);
+    validatePieceRateRecord_(pieceRate);
+  }
+  if (sheetName === 'Purchase_Returns') {
+    const purchaseReturn = Object.assign({}, existingRow ? getRowObject_(sheet, existingRow, headers) : {}, cleanRecord);
+    validatePurchaseReturnRecord_(purchaseReturn);
+  }
+  if (sheetName === 'Dispatch' && headers.Pending_Qty) {
+    const dispatchRec = Object.assign({}, existingRow ? getRowObject_(sheet, existingRow, headers) : {}, cleanRecord);
+    const orderQty = dispatchRec.Order_Qty !== undefined && dispatchRec.Order_Qty !== '' ? Number(dispatchRec.Order_Qty) : null;
+    const dispatchedQty = dispatchRec.Dispatched_Qty !== undefined && dispatchRec.Dispatched_Qty !== '' ? Number(dispatchRec.Dispatched_Qty) : 0;
+    if (orderQty !== null && isFinite(orderQty) && orderQty >= 0 && isFinite(dispatchedQty) && dispatchedQty >= 0) {
+      if (dispatchedQty > orderQty) throw new Error('Dispatched_Qty cannot exceed Order_Qty.');
+      cleanRecord.Pending_Qty = Math.max(0, orderQty - dispatchedQty);
+    }
   }
   if (sheetName === 'Sales_Order_Items') {
     prepareSalesOrderItemRecord_(cleanRecord, existingRow, sheet, headers);
@@ -327,6 +492,7 @@ function saveRecord(payload) {
 
   validateRelatedIds_(sheetName, cleanRecord);
 
+  const expectedUpdatedAt = payload.expectedUpdatedAt ? String(payload.expectedUpdatedAt) : '';
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   let savedRow = 0;
@@ -334,20 +500,29 @@ function saveRecord(payload) {
   try {
     const currentRow = findRowById_(sheet, id);
     if (record.ID && !currentRow) throw new Error('Record ID no longer exists.');
+    const previous = currentRow ? getRowObject_(sheet, currentRow, headers) : {};
+    if (currentRow && expectedUpdatedAt && previous.Updated_At) {
+      const storedUpdatedAt = previous.Updated_At instanceof Date
+        ? previous.Updated_At.toISOString()
+        : String(previous.Updated_At);
+      if (storedUpdatedAt && storedUpdatedAt !== expectedUpdatedAt) {
+        throw new Error('This record was updated by someone else. Refresh and review the latest values before saving.');
+      }
+    }
     validateUniqueFields_(sheet, sheetName, cleanRecord, id, headers);
     if (sheetName === 'Sales_Targets') validateUniqueSalesTarget_(sheet, cleanRecord, id, headers);
     const now = new Date();
-    const previous = currentRow ? getRowObject_(sheet, currentRow, headers) : {};
+    const actorEmployeeId = getEmployeeId_(identity.email);
     const output = {};
     Object.keys(headers).forEach(function (header) {
       if (header === 'ID') output[header] = id;
       else if (header === 'Created_At') output[header] = previous.Created_At || now;
       else if (header === 'Updated_At') output[header] = now;
       else if (header === 'Employee_ID') {
-        const orderModules = ORDER_SHEETS.concat(['B2B_Orders']);
+        const orderModules = ORDER_SHEETS;
         output[header] = currentRow && orderModules.indexOf(sheetName) !== -1
-          ? (previous.Employee_ID || getEmployeeId_(identity.email))
-          : getEmployeeId_(identity.email);
+          ? (previous.Employee_ID || actorEmployeeId)
+          : actorEmployeeId;
       }
       else if (cleanRecord[header] !== undefined) output[header] = cleanRecord[header];
       else output[header] = previous[header] === undefined ? '' : previous[header];
@@ -356,7 +531,7 @@ function saveRecord(payload) {
       return output[header];
     });
     if (currentRow) {
-      rowBeforeWrite = getRowObject_(sheet, currentRow, headers);
+      rowBeforeWrite = previous;
       sheet.getRange(currentRow, 1, 1, rowValues.length).setValues([rowValues]);
       savedRow = currentRow;
     } else {
@@ -523,8 +698,9 @@ function validateUniqueFields_(sheet, sheetName, record, recordId, headers) {
     if (lastRow < 2) return;
     const values = sheet.getRange(2, headers[field], lastRow - 1, 1).getValues();
     const ids = sheet.getRange(2, headers.ID, lastRow - 1, 1).getValues();
+    const normalizedValue = String(value).trim().toLowerCase();
     const duplicate = values.some(function (row, index) {
-      if (String(row[0]).toLowerCase() !== String(value).toLowerCase()) return false;
+      if (String(row[0]).trim().toLowerCase() !== normalizedValue) return false;
       const existingId = ids[index][0];
       return String(existingId) !== String(recordId);
     });

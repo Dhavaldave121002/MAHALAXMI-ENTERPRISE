@@ -339,16 +339,26 @@ function searchFiles(options) {
   };
 }
 
+function findMetadataRowByFileId_(sheet, headers, fileId) {
+  if (!sheet || !headers.File_ID || sheet.getLastRow() < 2) return null;
+  const target = String(fileId);
+  const range = sheet.getRange(2, headers.File_ID, sheet.getLastRow() - 1, 1);
+  if (typeof range.createTextFinder === 'function') {
+    const match = range.createTextFinder(target).matchEntireCell(true).matchCase(true).findNext();
+    if (!match) return null;
+    return sheet.getRange(match.getRow(), 1, 1, sheet.getLastColumn()).getValues()[0];
+  }
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+  return rows.filter(function (values) {
+    return String(values[headers.File_ID - 1]) === target;
+  })[0] || null;
+}
+
 function getAuthorizedFilePreview(fileId) {
   if (!fileId) throw new Error('A Drive file ID is required.');
   const sheet = getDataSheet_('File_Metadata');
   const headers = getHeaderMap_(sheet);
-  const rows = sheet.getLastRow() > 1
-    ? sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues()
-    : [];
-  let row = rows.filter(function (values) {
-    return String(values[headers.File_ID - 1]) === String(fileId);
-  })[0];
+  let row = findMetadataRowByFileId_(sheet, headers, fileId);
   let recordModule;
   let purpose;
   let mediaType;
@@ -359,12 +369,7 @@ function getAuthorizedFilePreview(fileId) {
   } else {
     const productImageSheet = getDataSheet_('Product_Images');
     const productImageHeaders = getHeaderMap_(productImageSheet);
-    const productImageRows = productImageSheet.getLastRow() > 1
-      ? productImageSheet.getRange(2, 1, productImageSheet.getLastRow() - 1, productImageSheet.getLastColumn()).getValues()
-      : [];
-    row = productImageRows.filter(function (values) {
-      return String(values[productImageHeaders.File_ID - 1]) === String(fileId);
-    })[0];
+    row = findMetadataRowByFileId_(productImageSheet, productImageHeaders, fileId);
     if (!row) throw new Error('The requested file is not registered in the ERP database.');
     recordModule = 'Products';
     purpose = String(productImageHeaders.Purpose ? row[productImageHeaders.Purpose - 1] || '' : '');
@@ -395,12 +400,7 @@ function getAuthorizedLabelPdf(fileId) {
   if (!fileId) throw new Error('A registered platform label file ID is required.');
   const sheet = getDataSheet_('File_Metadata');
   const headers = getHeaderMap_(sheet);
-  const rows = sheet.getLastRow() > 1
-    ? sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues()
-    : [];
-  const row = rows.filter(function (values) {
-    return String(values[headers.File_ID - 1]) === String(fileId);
-  })[0];
+  const row = findMetadataRowByFileId_(sheet, headers, fileId);
   if (!row) throw new Error('The requested file is not registered in the ERP database.');
   if (String(row[headers.Record_Module - 1]) !== 'Product_Listings'
     || String(row[headers.Purpose - 1] || '').trim().toLowerCase() !== 'platform-label') {

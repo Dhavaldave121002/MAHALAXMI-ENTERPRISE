@@ -46,11 +46,22 @@ function getSystemStatus() {
 
 function getConnectionStatus_() {
   const properties = PropertiesService.getScriptProperties();
+  const canCache = typeof CacheService !== 'undefined' && typeof CacheService.getScriptCache === 'function';
+  const cache = canCache ? CacheService.getScriptCache() : null;
+  const cacheKey = 'erp-connection-status:v1';
+  if (cache) {
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      try { return JSON.parse(cached); } catch (error) { /* ignore malformed cache */ }
+    }
+  }
   const spreadsheetId = properties.getProperty('MASTER_SPREADSHEET_ID');
   const spreadsheetStatus = { status: 'PENDING_CONFIGURATION', detail: 'Master spreadsheet has not been initialized.' };
   if (spreadsheetId) {
     try {
-      const spreadsheet = SpreadsheetApp.openById(spreadsheetId);
+      const spreadsheet = (typeof getSpreadsheet_ === 'function')
+        ? getSpreadsheet_()
+        : SpreadsheetApp.openById(spreadsheetId);
       const missing = Object.keys(DATA_SCHEMAS).filter(function (name) {
         return !spreadsheet.getSheetByName(name);
       });
@@ -82,7 +93,7 @@ function getConnectionStatus_() {
     driveStatus.detail = error.message;
   }
 
-  return {
+  const status = {
     frontend: { status: 'CONNECTED', detail: 'Authenticated ERP web app loaded.' },
     authentication: { status: 'TESTED_SUCCESSFULLY', detail: 'ERP email/password identity was verified for this request.' },
     spreadsheet: spreadsheetStatus,
@@ -96,7 +107,13 @@ function getConnectionStatus_() {
       detail: 'Use text identities until licensed brand artwork is uploaded and verified.',
     },
   };
+  if (cache && spreadsheetStatus.status === 'CONNECTED' && driveStatus.status === 'CONNECTED') {
+    cache.put(cacheKey, JSON.stringify(status), 300);
+  }
+  return status;
 }
+
+const OPTIONAL_NEW_TABS_ = ['Sales_Targets', 'Production_Bundles', 'Machine_Maintenance', 'Piece_Rates', 'Purchase_Returns'];
 
 function getDashboardSnapshot() {
   const email = getIdentity_();
@@ -109,7 +126,7 @@ function getDashboardSnapshot() {
   const tableCount = function (moduleName) {
     if (!canRead(moduleName)) return null;
     const sheet = spreadsheet.getSheetByName(moduleName);
-    if (!sheet && moduleName === 'Sales_Targets') return null;
+    if (!sheet && OPTIONAL_NEW_TABS_.indexOf(moduleName) !== -1) return null;
     if (!sheet) throw new Error('Database tab ' + moduleName + ' is missing. Run setupDatabaseSheets().');
     return Math.max(0, sheet.getLastRow() - 1);
   };
@@ -148,6 +165,7 @@ function getDashboardSnapshot() {
     salesTargets: profile.role === 'ADMIN' || isSalesTargetRole_(profile.role)
       ? getMonthlySalesTargetSummary_(profile, today.substring(0, 7), spreadsheet)
       : null,
+    alerts: computeBusinessAlerts_(spreadsheet, access, today),
   };
 }
 
@@ -371,36 +389,52 @@ function readProductCards_(spreadsheet, canReadInventory, canReadProductImages) 
   const products = productSheet.getLastRow() > 1
     ? productSheet.getRange(2, 1, Math.min(4, productSheet.getLastRow() - 1), productSheet.getLastColumn()).getValues()
     : [];
-  const imageSheet = canReadProductImages ? getDashboardSheet_(spreadsheet, 'Product_Images') : null;
-  const imageHeaders = imageSheet ? getHeaderMap_(imageSheet) : {};
-  const inventorySheet = canReadInventory ? getDashboardSheet_(spreadsheet, 'Inventory') : null;
-  const inventoryHeaders = inventorySheet ? getHeaderMap_(inventorySheet) : {};
+  const productIds = {};
+  products.forEach(function (row) {
+    productIds[String(row[productHeaders.ID - 1])] = true;
+  });
+
+  // Batch read images & inventory ONCE instead of N+1 TextFinder calls per product
+  const imageByProduct = {};
+  if (canReadProductImages) {
+    const imageSheet = getDashboardSheet_(spreadsheet, 'Product_Images');
+    const imageHeaders = getHeaderMap_(imageSheet);
+    if (imageSheet.getLastRow() > 1 && imageHeaders.Product_ID && imageHeaders.File_ID) {
+      const imageRows = imageSheet.getRange(2, 1, imageSheet.getLastRow() - 1, imageSheet.getLastColumn()).getValues();
+      imageRows.forEach(function (imageRow) {
+        const pid = String(imageRow[imageHeaders.Product_ID - 1]);
+        if (!productIds[pid] || imageByProduct[pid]) return;
+        const fileId = String(imageRow[imageHeaders.File_ID - 1] || '');
+        if (fileId) imageByProduct[pid] = fileId;
+      });
+    }
+  }
+
+  const stockByProduct = {};
+  if (canReadInventory) {
+    const inventorySheet = getDashboardSheet_(spreadsheet, 'Inventory');
+    const inventoryHeaders = getHeaderMap_(inventorySheet);
+    if (inventorySheet.getLastRow() > 1 && inventoryHeaders.Item_ID && inventoryHeaders.Item_Type && inventoryHeaders.Quantity) {
+      const inventoryRows = inventorySheet.getRange(2, 1, inventorySheet.getLastRow() - 1, inventorySheet.getLastColumn()).getValues();
+      inventoryRows.forEach(function (invRow) {
+        const pid = String(invRow[inventoryHeaders.Item_ID - 1]);
+        if (!productIds[pid]) return;
+        if (String(invRow[inventoryHeaders.Item_Type - 1]).toUpperCase() !== 'PRODUCT') return;
+        stockByProduct[pid] = (stockByProduct[pid] || 0) + (Number(invRow[inventoryHeaders.Quantity - 1]) || 0);
+      });
+    }
+  }
+
   return products.map(function (row) {
     const id = String(row[productHeaders.ID - 1]);
-    const imageRows = canReadProductImages
-      ? findDashboardRowsByValue_(imageSheet, imageHeaders.Product_ID, id)
-      : [];
-    const image = imageRows.filter(function (imageRow) {
-      return String(imageRow[imageHeaders.Product_ID - 1]) === id;
-    })[0];
-    const inventoryRows = canReadInventory
-      ? findDashboardRowsByValue_(inventorySheet, inventoryHeaders.Item_ID, id)
-      : [];
-    const ledgerStock = canReadInventory ? inventoryRows.reduce(function (sum, inventoryRow) {
-      return String(inventoryRow[inventoryHeaders.Item_Type - 1]).toUpperCase() === 'PRODUCT'
-        && String(inventoryRow[inventoryHeaders.Item_ID - 1]) === id
-        ? sum + (Number(inventoryRow[inventoryHeaders.Quantity - 1]) || 0)
-        : sum;
-    }, 0) : null;
-    const fileId = image && String(image[imageHeaders.File_ID - 1] || '');
     return {
       id: id,
       name: row[productHeaders.Product_Name - 1],
       sku: row[productHeaders.SKU - 1],
       price: row[productHeaders.Selling_Price - 1],
-      stock: ledgerStock,
+      stock: canReadInventory ? (stockByProduct[id] || 0) : null,
       status: row[productHeaders.Status - 1],
-      imageFileId: fileId || '',
+      imageFileId: imageByProduct[id] || '',
     };
   });
 }
@@ -904,22 +938,27 @@ function getInventoryItemOptions(itemType) {
 
 function summarizeProductionRows_(kind, entries, batches, entryHeaders, batchHeaders, lookup) {
   const groups = {};
-  const getEntryId = function (row) {
-    if (kind === 'machine') return String(row[entryHeaders.Machine_ID - 1] || '');
-    if (kind === 'product') return String(row[entryHeaders.Product_ID - 1] || '');
-    return String(batchHeaders && batchHeaders.Operator_Employee_ID
-      ? (row[entryHeaders.Batch_ID - 1] ? '' : '')
-      : '');
-  };
+  const batchById = {};
+  batches.forEach(function (row) {
+    batchById[String(row[batchHeaders.ID - 1] || '')] = row;
+  });
 
   entries.forEach(function (row) {
-    let id = getEntryId(row);
-    if (kind === 'operator') {
+    let id = '';
+    if (kind === 'machine') {
+      id = String(row[entryHeaders.Machine_ID - 1] || '');
+    } else if (kind === 'product') {
+      id = String(row[entryHeaders.Product_ID - 1] || '');
+    } else {
       const batchId = String(row[entryHeaders.Batch_ID - 1] || '');
-      const batchRow = batches.filter(function (item) {
-        return String(item[batchHeaders.ID - 1]) === batchId;
-      })[0];
-      id = batchRow ? String(batchRow[batchHeaders.Operator_Employee_ID - 1] || '') : '';
+      const batchRow = batchId ? batchById[batchId] : null;
+      const batchOperatorId = batchRow && batchHeaders.Operator_Employee_ID
+        ? String(batchRow[batchHeaders.Operator_Employee_ID - 1] || '')
+        : '';
+      const entryOperatorName = entryHeaders.Operator_Name
+        ? String(row[entryHeaders.Operator_Name - 1] || '').trim()
+        : '';
+      id = batchOperatorId || (entryOperatorName ? 'NAME:' + entryOperatorName : '');
     }
     if (!id) id = 'UNASSIGNED';
     if (!groups[id]) groups[id] = { id: id, target: 0, actual: 0, passed: 0, rejected: 0 };
@@ -941,10 +980,10 @@ function summarizeProductionRows_(kind, entries, batches, entryHeaders, batchHea
   return Object.keys(groups).map(function (id) {
     const group = groups[id];
     const lookupRow = lookup[id] || {};
-    let name = id === 'UNASSIGNED' ? 'Unassigned' : id;
+    let name = id === 'UNASSIGNED' ? 'Unassigned' : id.indexOf('NAME:') === 0 ? id.slice(5) : id;
     if (kind === 'machine') name = lookupRow.Machine_Name || lookupRow.Machine_Code || name;
     if (kind === 'product') name = lookupRow.Product_Name || lookupRow.SKU || name;
-    if (kind === 'operator') name = lookupRow.Employee_Name || lookupRow.Employee_Code || name;
+    if (kind === 'operator' && id.indexOf('NAME:') !== 0) name = lookupRow.Employee_Name || lookupRow.Employee_Code || name;
     return {
       id: id,
       name: name,
@@ -1127,11 +1166,15 @@ function postInventoryMovement(payload) {
     const existing = findInventoryBalanceRow_(balanceSheet, balanceHeaders, itemType, itemId, location);
     if (existing && existing.duplicate) throw new Error('Duplicate inventory balance rows exist for this item and location.');
     balanceRow = existing ? existing.row : 0;
-    const oldBalance = balanceRow
-      ? Number(balanceSheet.getRange(balanceRow, balanceHeaders.Quantity).getValue()) || 0
+    let existingBalanceRowValues = null;
+    if (balanceRow) {
+      existingBalanceRowValues = balanceSheet.getRange(balanceRow, 1, 1, balanceSheet.getLastColumn()).getValues()[0];
+    }
+    const oldBalance = existingBalanceRowValues
+      ? Number(existingBalanceRowValues[balanceHeaders.Quantity - 1]) || 0
       : 0;
-    const oldReserved = balanceRow && balanceHeaders.Reserved_Quantity
-      ? Number(balanceSheet.getRange(balanceRow, balanceHeaders.Reserved_Quantity).getValue()) || 0
+    const oldReserved = existingBalanceRowValues && balanceHeaders.Reserved_Quantity
+      ? Number(existingBalanceRowValues[balanceHeaders.Reserved_Quantity - 1]) || 0
       : 0;
     const delta = quantity * direction;
     const reservedDelta = transactionType === 'SALE_RESERVATION' ? quantity
@@ -1144,11 +1187,12 @@ function postInventoryMovement(payload) {
 
     const now = new Date();
     const transactionId = Utilities.getUuid();
+    const actorEmployeeId = getEmployeeId_(identity.email);
     const transaction = {
       ID: transactionId,
       Created_At: now,
       Updated_At: now,
-      Employee_ID: getEmployeeId_(identity.email),
+      Employee_ID: actorEmployeeId,
       Item_Type: itemType,
       Item_ID: itemId,
       Batch_ID: batchId,
@@ -1166,14 +1210,17 @@ function postInventoryMovement(payload) {
     };
 
     if (balanceRow) {
-      previousBalance = balanceSheet.getRange(balanceRow, 1, 1, balanceSheet.getLastColumn()).getValues()[0];
-      const balance = getRowObject_(balanceSheet, balanceRow, balanceHeaders);
+      previousBalance = existingBalanceRowValues.slice();
+      const balance = {};
+      Object.keys(balanceHeaders).forEach(function (field) {
+        balance[field] = existingBalanceRowValues[balanceHeaders[field] - 1];
+      });
       balance.Quantity = nextBalance;
       if (balanceHeaders.Reserved_Quantity) balance.Reserved_Quantity = nextReserved;
       balance.Last_Transaction_ID = transactionId;
       balance.Status = 'ACTIVE';
       balance.Updated_At = now;
-      balance.Employee_ID = getEmployeeId_(identity.email);
+      balance.Employee_ID = actorEmployeeId;
       balanceSheet.getRange(balanceRow, 1, 1, Object.keys(balanceHeaders).length)
         .setValues([Object.keys(balanceHeaders).map(function (field) {
           return balance[field] === undefined || balance[field] === null ? '' : balance[field];
@@ -1183,7 +1230,7 @@ function postInventoryMovement(payload) {
         ID: Utilities.getUuid(),
         Created_At: now,
         Updated_At: now,
-        Employee_ID: getEmployeeId_(identity.email),
+        Employee_ID: actorEmployeeId,
         Item_Type: itemType,
         Item_ID: itemId,
         Location: location,
@@ -1307,11 +1354,32 @@ function sumQcReleasedQuantity_(inspectionId) {
   }, 0);
 }
 
+function readTransactionRowsForSourceId_(sheet, headers, sourceId) {
+  if (sheet.getLastRow() < 2) return [];
+  const sourceRange = sheet.getRange(2, headers.Source_ID, sheet.getLastRow() - 1, 1);
+  if (typeof sourceRange.createTextFinder === 'function') {
+    const rowNumbers = sourceRange
+      .createTextFinder(String(sourceId))
+      .matchEntireCell(true)
+      .findAll()
+      .map(function (match) { return match.getRow(); })
+      .sort(function (a, b) { return a - b; });
+    if (!rowNumbers.length) return [];
+    if (typeof readRowsByIndexes_ === 'function') {
+      return readRowsByIndexes_(sheet, rowNumbers, headers);
+    }
+    return rowNumbers.map(function (rowNumber) {
+      return sheet.getRange(rowNumber, 1, 1, sheet.getLastColumn()).getValues()[0];
+    });
+  }
+  return sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+}
+
 function sumOrderReservedQuantity_(sourceModule, sourceId, itemId) {
   const sheet = getDataSheet_('Inventory_Transactions');
   const headers = getHeaderMap_(sheet);
   if (sheet.getLastRow() < 2) return 0;
-  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+  const rows = readTransactionRowsForSourceId_(sheet, headers, sourceId);
   return rows.reduce(function (sum, row) {
     if (String(row[headers.Source_Module - 1]) !== sourceModule
       || String(row[headers.Source_ID - 1]) !== sourceId
@@ -1328,7 +1396,7 @@ function sumTransferQuantity_(transferId, transactionType) {
   const sheet = getDataSheet_('Inventory_Transactions');
   const headers = getHeaderMap_(sheet);
   if (sheet.getLastRow() < 2) return 0;
-  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+  const rows = readTransactionRowsForSourceId_(sheet, headers, transferId);
   return rows.reduce(function (sum, row) {
     return String(row[headers.Source_Module - 1]) === 'Stock_Transfers'
       && String(row[headers.Source_ID - 1]) === transferId
@@ -1340,17 +1408,28 @@ function sumTransferQuantity_(transferId, transactionType) {
 
 function findInventoryBalanceRow_(sheet, headers, itemType, itemId, location) {
   if (sheet.getLastRow() < 2) return null;
-  const matches = sheet.getRange(2, headers.Item_ID, sheet.getLastRow() - 1, 1)
+  const rowNumbers = sheet.getRange(2, headers.Item_ID, sheet.getLastRow() - 1, 1)
     .createTextFinder(String(itemId))
     .matchEntireCell(true)
-    .findAll();
-  const rows = matches.filter(function (match) {
-    const values = sheet.getRange(match.getRow(), 1, 1, sheet.getLastColumn()).getValues()[0];
-    return String(values[headers.Item_Type - 1]) === itemType
-      && String(values[headers.Location - 1]) === location;
+    .findAll()
+    .map(function (match) { return match.getRow(); })
+    .sort(function (a, b) { return a - b; });
+  if (!rowNumbers.length) return null;
+  const rowValues = (typeof readRowsByIndexes_ === 'function')
+    ? readRowsByIndexes_(sheet, rowNumbers, headers)
+    : rowNumbers.map(function (rowNumber) {
+      return sheet.getRange(rowNumber, 1, 1, sheet.getLastColumn()).getValues()[0];
+    });
+  const matching = [];
+  rowNumbers.forEach(function (rowNumber, index) {
+    const values = rowValues[index];
+    if (String(values[headers.Item_Type - 1]) === itemType
+      && String(values[headers.Location - 1]) === location) {
+      matching.push(rowNumber);
+    }
   });
-  if (rows.length > 1) return { duplicate: true };
-  return rows.length ? { row: rows[0].getRow() } : null;
+  if (matching.length > 1) return { duplicate: true };
+  return matching.length ? { row: matching[0] } : null;
 }
 
 function findUniqueValueRow_(sheet, column, value) {
@@ -1385,4 +1464,496 @@ function releaseQcStock(qcInspectionId, location, idempotencyKey) {
     sourceId: String(qcInspectionId),
     idempotencyKey: String(idempotencyKey || Utilities.getUuid()),
   });
+}
+
+function getBusinessAlerts() {
+  const email = getIdentity_();
+  const profile = getRoleProfile_(email);
+  const access = getPermissionSnapshot_(profile);
+  const spreadsheet = getSpreadsheet_();
+  const today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  return computeBusinessAlerts_(spreadsheet, access, today);
+}
+
+function computeBusinessAlerts_(spreadsheet, access, today) {
+  const canRead = function (moduleName) { return access && Array.isArray(access.read) && access.read.indexOf(moduleName) !== -1; };
+  const alerts = {
+    lowStockCount: null,
+    lowStockItems: [],
+    pendingOrdersCount: null,
+    pendingDispatchCount: null,
+    pendingProductionCount: null,
+    activeBundlesCount: null,
+    machineAlertsCount: null,
+    machineAlerts: [],
+    estimatedStockValue: null,
+  };
+
+  // Ledger-backed balances map (used for both low-stock and valuation)
+  let balanceByKey = null;
+  if (canRead('Inventory')) {
+    const invSheet = spreadsheet.getSheetByName('Inventory');
+    if (invSheet && invSheet.getLastRow() > 1) {
+      const invHeaders = getHeaderMap_(invSheet);
+      if (invHeaders.Item_Type && invHeaders.Item_ID && invHeaders.Quantity) {
+        balanceByKey = {};
+        invSheet.getRange(2, 1, invSheet.getLastRow() - 1, invSheet.getLastColumn()).getValues().forEach(function (row) {
+          const key = String(row[invHeaders.Item_Type - 1] || '').toUpperCase() + ':' + String(row[invHeaders.Item_ID - 1] || '');
+          balanceByKey[key] = (balanceByKey[key] || 0) + (Number(row[invHeaders.Quantity - 1]) || 0);
+        });
+      }
+    } else if (invSheet) {
+      balanceByKey = {};
+    }
+  }
+
+  let totalValue = 0;
+  let hasValuationSource = false;
+
+  if (canRead('Raw_Materials') && balanceByKey !== null) {
+    const matSheet = spreadsheet.getSheetByName('Raw_Materials');
+    if (matSheet && matSheet.getLastRow() > 1) {
+      const matHeaders = getHeaderMap_(matSheet);
+      const lowItems = [];
+      matSheet.getRange(2, 1, matSheet.getLastRow() - 1, matSheet.getLastColumn()).getValues().forEach(function (row) {
+        const status = matHeaders.Status ? String(row[matHeaders.Status - 1] || '').toUpperCase() : 'ACTIVE';
+        if (status === 'INACTIVE' || status === 'ARCHIVED') return;
+        const id = String(row[matHeaders.ID - 1] || '');
+        const qty = balanceByKey['RAW_MATERIAL:' + id] || 0;
+        const reorder = matHeaders.Reorder_Level ? Number(row[matHeaders.Reorder_Level - 1]) : NaN;
+        if (isFinite(reorder) && reorder > 0 && qty <= reorder) {
+          lowItems.push({
+            id: id,
+            code: matHeaders.Material_Code ? String(row[matHeaders.Material_Code - 1] || '') : '',
+            name: matHeaders.Material_Name ? String(row[matHeaders.Material_Name - 1] || id) : id,
+            available: qty,
+            reorderLevel: reorder,
+            unit: matHeaders.Unit ? String(row[matHeaders.Unit - 1] || '') : '',
+          });
+        }
+        if (matHeaders.Unit_Cost) {
+          const unitCost = Number(row[matHeaders.Unit_Cost - 1]);
+          if (isFinite(unitCost) && unitCost > 0 && qty > 0) {
+            totalValue += qty * unitCost;
+            hasValuationSource = true;
+          }
+        }
+      });
+      alerts.lowStockCount = lowItems.length;
+      alerts.lowStockItems = lowItems.slice(0, 10);
+    } else if (matSheet) {
+      alerts.lowStockCount = 0;
+    }
+  }
+
+  if (canRead('Products') && balanceByKey !== null) {
+    const prodSheet = spreadsheet.getSheetByName('Products');
+    if (prodSheet && prodSheet.getLastRow() > 1) {
+      const prodHeaders = getHeaderMap_(prodSheet);
+      if (prodHeaders.Cost_Price) {
+        prodSheet.getRange(2, 1, prodSheet.getLastRow() - 1, prodSheet.getLastColumn()).getValues().forEach(function (row) {
+          const id = String(row[prodHeaders.ID - 1] || '');
+          const qty = balanceByKey['PRODUCT:' + id] || 0;
+          const cost = Number(row[prodHeaders.Cost_Price - 1]);
+          if (isFinite(cost) && cost > 0 && qty > 0) {
+            totalValue += qty * cost;
+            hasValuationSource = true;
+          }
+        });
+      }
+    }
+  }
+  if (hasValuationSource) alerts.estimatedStockValue = Math.round(totalValue * 100) / 100;
+
+  // Pending orders across readable order tabs
+  const readableOrderTabs = ORDER_SHEETS.filter(canRead);
+  if (readableOrderTabs.length) {
+    let pendingOrders = 0;
+    readableOrderTabs.forEach(function (tabName) {
+      const sheet = spreadsheet.getSheetByName(tabName);
+      if (!sheet || sheet.getLastRow() < 2) return;
+      const headers = getHeaderMap_(sheet);
+      if (!headers.Status) return;
+      sheet.getRange(2, headers.Status, sheet.getLastRow() - 1, 1).getValues().forEach(function (row) {
+        const status = String(row[0] || '').trim().toUpperCase();
+        if (['DELIVERED', 'COMPLETED', 'FULFILLED', 'CANCELLED', 'CLOSED', 'RETURNED', 'DISPATCHED', 'SHIPPED'].indexOf(status) === -1) {
+          pendingOrders += 1;
+        }
+      });
+    });
+    alerts.pendingOrdersCount = pendingOrders;
+  }
+
+  // Pending dispatch
+  if (canRead('Dispatch')) {
+    const dispatchSheet = spreadsheet.getSheetByName('Dispatch');
+    if (dispatchSheet) {
+      let pendingDispatch = 0;
+      if (dispatchSheet.getLastRow() > 1) {
+        const dHeaders = getHeaderMap_(dispatchSheet);
+        dispatchSheet.getRange(2, 1, dispatchSheet.getLastRow() - 1, dispatchSheet.getLastColumn()).getValues().forEach(function (row) {
+          const status = dHeaders.Status ? String(row[dHeaders.Status - 1] || '').toUpperCase() : '';
+          const pendingQty = dHeaders.Pending_Qty ? Number(row[dHeaders.Pending_Qty - 1]) || 0 : 0;
+          if (pendingQty > 0 || ['PENDING', 'READY', 'PACKED', 'PARTIAL', 'HOLD'].indexOf(status) !== -1) {
+            pendingDispatch += 1;
+          }
+        });
+      }
+      alerts.pendingDispatchCount = pendingDispatch;
+    }
+  }
+
+  // Pending production batches
+  if (canRead('Production_Batches')) {
+    const batchSheet = spreadsheet.getSheetByName('Production_Batches');
+    if (batchSheet) {
+      let pendingBatches = 0;
+      if (batchSheet.getLastRow() > 1) {
+        const bHeaders = getHeaderMap_(batchSheet);
+        batchSheet.getRange(2, 1, batchSheet.getLastRow() - 1, batchSheet.getLastColumn()).getValues().forEach(function (row) {
+          const status = bHeaders.Status ? String(row[bHeaders.Status - 1] || '').toUpperCase() : '';
+          const target = bHeaders.Target_Qty ? Number(row[bHeaders.Target_Qty - 1]) || 0 : 0;
+          const actual = bHeaders.Actual_Qty ? Number(row[bHeaders.Actual_Qty - 1]) || 0 : 0;
+          if (['COMPLETED', 'CANCELLED', 'CLOSED'].indexOf(status) === -1 && (target === 0 || actual < target)) {
+            pendingBatches += 1;
+          }
+        });
+      }
+      alerts.pendingProductionCount = pendingBatches;
+    }
+  }
+
+  // Active production bundles
+  if (canRead('Production_Bundles')) {
+    const bundleSheet = spreadsheet.getSheetByName('Production_Bundles');
+    if (bundleSheet) {
+      let activeBundles = 0;
+      if (bundleSheet.getLastRow() > 1) {
+        const bnHeaders = getHeaderMap_(bundleSheet);
+        bundleSheet.getRange(2, 1, bundleSheet.getLastRow() - 1, bundleSheet.getLastColumn()).getValues().forEach(function (row) {
+          const status = bnHeaders.Status ? String(row[bnHeaders.Status - 1] || '').toUpperCase() : '';
+          const pendingQty = bnHeaders.Pending_Qty ? Number(row[bnHeaders.Pending_Qty - 1]) || 0 : 0;
+          if (['COMPLETED', 'CANCELLED', 'CLOSED'].indexOf(status) === -1 || pendingQty > 0) {
+            activeBundles += 1;
+          }
+        });
+      }
+      alerts.activeBundlesCount = activeBundles;
+    }
+  }
+
+  // Machine maintenance & downtime alerts
+  if (canRead('Machines')) {
+    const mSheet = spreadsheet.getSheetByName('Machines');
+    if (mSheet) {
+      const mAlerts = [];
+      if (mSheet.getLastRow() > 1) {
+        const mHeaders = getHeaderMap_(mSheet);
+        mSheet.getRange(2, 1, mSheet.getLastRow() - 1, mSheet.getLastColumn()).getValues().forEach(function (row) {
+          const status = mHeaders.Status ? String(row[mHeaders.Status - 1] || '').toUpperCase() : '';
+          const nextMaintRaw = mHeaders.Next_Maintenance_Date ? row[mHeaders.Next_Maintenance_Date - 1] : '';
+          const nextMaint = nextMaintRaw instanceof Date
+            ? Utilities.formatDate(nextMaintRaw, Session.getScriptTimeZone(), 'yyyy-MM-dd')
+            : String(nextMaintRaw || '').substring(0, 10);
+          const isDown = ['MAINTENANCE', 'DOWN', 'BREAKDOWN', 'REPAIR', 'OUT_OF_SERVICE'].indexOf(status) !== -1;
+          const isOverdue = Boolean(nextMaint && /^\d{4}-\d{2}-\d{2}$/.test(nextMaint) && nextMaint <= today);
+          if (isDown || isOverdue) {
+            mAlerts.push({
+              id: String(row[mHeaders.ID - 1] || ''),
+              code: mHeaders.Machine_Code ? String(row[mHeaders.Machine_Code - 1] || '') : '',
+              name: mHeaders.Machine_Name ? String(row[mHeaders.Machine_Name - 1] || '') : '',
+              reason: isDown ? status : 'MAINTENANCE_DUE',
+              dueDate: isOverdue ? nextMaint : '',
+            });
+          }
+        });
+      }
+      alerts.machineAlertsCount = mAlerts.length;
+      alerts.machineAlerts = mAlerts.slice(0, 10);
+    }
+  }
+
+  return alerts;
+}
+
+function getWorkerEarningsReport(startDate, endDate) {
+  requireModuleAccess_('Production_Entries', 'read');
+  const start = String(startDate || '').trim();
+  const end = String(endDate || '').trim();
+  if (start) validateCalendarDate_(start, 'Period_Start');
+  if (end) validateCalendarDate_(end, 'Period_End');
+  if (start && end && start > end) throw new Error('Period_Start must be on or before Period_End.');
+
+  const spreadsheet = getSpreadsheet_();
+  const entrySheet = getDashboardSheet_(spreadsheet, 'Production_Entries');
+  const entryHeaders = getHeaderMap_(entrySheet);
+  const entryRows = entrySheet.getLastRow() > 1
+    ? entrySheet.getRange(2, 1, entrySheet.getLastRow() - 1, entrySheet.getLastColumn()).getValues()
+    : [];
+
+  const productSheet = spreadsheet.getSheetByName('Products');
+  const productsById = {};
+  if (productSheet && productSheet.getLastRow() > 1) {
+    const pHeaders = getHeaderMap_(productSheet);
+    productSheet.getRange(2, 1, productSheet.getLastRow() - 1, productSheet.getLastColumn()).getValues().forEach(function (row) {
+      productsById[String(row[pHeaders.ID - 1] || '')] = {
+        sku: pHeaders.SKU ? String(row[pHeaders.SKU - 1] || '') : '',
+        name: pHeaders.Product_Name ? String(row[pHeaders.Product_Name - 1] || '') : '',
+      };
+    });
+  }
+
+  const rateSheet = spreadsheet.getSheetByName('Piece_Rates');
+  const rateRows = [];
+  if (rateSheet && rateSheet.getLastRow() > 1) {
+    const rHeaders = getHeaderMap_(rateSheet);
+    rateSheet.getRange(2, 1, rateSheet.getLastRow() - 1, rateSheet.getLastColumn()).getValues().forEach(function (row) {
+      if (rHeaders.Status && String(row[rHeaders.Status - 1] || '').toUpperCase() !== 'ACTIVE') return;
+      const rate = rHeaders.Rate_Per_Piece ? Number(row[rHeaders.Rate_Per_Piece - 1]) : NaN;
+      if (!isFinite(rate) || rate < 0) return;
+      const effectiveRaw = rHeaders.Effective_From ? row[rHeaders.Effective_From - 1] : '';
+      const effectiveKey = effectiveRaw instanceof Date && !isNaN(effectiveRaw.getTime())
+        ? Utilities.formatDate(effectiveRaw, Session.getScriptTimeZone(), 'yyyy-MM-dd')
+        : String(effectiveRaw || '').substring(0, 10);
+      rateRows.push({
+        productId: rHeaders.Product_ID ? String(row[rHeaders.Product_ID - 1] || '') : '',
+        operation: rHeaders.Operation ? String(row[rHeaders.Operation - 1] || '').trim().toLowerCase() : '',
+        rate: rate,
+        effectiveKey: effectiveKey,
+      });
+    });
+  }
+
+  const findRate = function (productId, operation, entryDate) {
+    const opKey = String(operation || '').trim().toLowerCase();
+    let best = null;
+    rateRows.forEach(function (item) {
+      if (item.productId !== productId) return;
+      if (item.operation && item.operation !== opKey) return;
+      if (item.effectiveKey && entryDate && item.effectiveKey > entryDate) return;
+      const score = (item.operation === opKey && opKey ? 2 : 0) + (item.effectiveKey ? 1 : 0);
+      if (!best || score > best.score || (score === best.score && item.effectiveKey > best.effectiveKey)) {
+        best = { rate: item.rate, score: score, effectiveKey: item.effectiveKey };
+      }
+    });
+    return best ? best.rate : null;
+  };
+
+  const workers = {};
+  let totalPieces = 0;
+  let totalEarned = 0;
+  let entryCount = 0;
+  let unratedCount = 0;
+
+  entryRows.forEach(function (row) {
+    const dateVal = entryHeaders.Entry_Date ? row[entryHeaders.Entry_Date - 1] : '';
+    const dateKey = dateVal instanceof Date && !isNaN(dateVal.getTime())
+      ? Utilities.formatDate(dateVal, Session.getScriptTimeZone(), 'yyyy-MM-dd')
+      : String(dateVal || '').substring(0, 10);
+    if (!dateKey || (start && dateKey < start) || (end && dateKey > end)) return;
+    const operator = entryHeaders.Operator_Name
+      ? String(row[entryHeaders.Operator_Name - 1] || '').trim() || 'Unassigned'
+      : 'Unassigned';
+    const productId = entryHeaders.Product_ID ? String(row[entryHeaders.Product_ID - 1] || '') : '';
+    const operation = entryHeaders.Operation ? String(row[entryHeaders.Operation - 1] || '').trim() : '';
+    const qty = entryHeaders.Quantity ? Number(row[entryHeaders.Quantity - 1]) || 0 : 0;
+    if (qty <= 0) return;
+
+    const savedEarned = entryHeaders.Earned_Amount && row[entryHeaders.Earned_Amount - 1] !== ''
+      ? Number(row[entryHeaders.Earned_Amount - 1])
+      : NaN;
+    const savedRate = entryHeaders.Piece_Rate_Applied && row[entryHeaders.Piece_Rate_Applied - 1] !== ''
+      ? Number(row[entryHeaders.Piece_Rate_Applied - 1])
+      : NaN;
+    const rate = isFinite(savedRate) && savedRate >= 0 ? savedRate : findRate(productId, operation, dateKey);
+    const earned = isFinite(savedEarned) && savedEarned >= 0
+      ? savedEarned
+      : (rate !== null ? Math.round(qty * rate * 100) / 100 : null);
+
+    if (!workers[operator]) {
+      workers[operator] = {
+        operatorName: operator,
+        pieces: 0,
+        entries: 0,
+        earned: 0,
+        unratedEntries: 0,
+        lastWorkDate: dateKey,
+      };
+    }
+    workers[operator].pieces += qty;
+    workers[operator].entries += 1;
+    if (earned === null) {
+      workers[operator].unratedEntries += 1;
+      unratedCount += 1;
+    } else {
+      workers[operator].earned += earned;
+      totalEarned += earned;
+    }
+    if (dateKey > workers[operator].lastWorkDate) workers[operator].lastWorkDate = dateKey;
+    totalPieces += qty;
+    entryCount += 1;
+  });
+
+  return {
+    startDate: start,
+    endDate: end,
+    entryCount: entryCount,
+    totalPieces: Math.round(totalPieces * 100) / 100,
+    totalEarned: Math.round(totalEarned * 100) / 100,
+    unratedEntries: unratedCount,
+    pieceRatesConfigured: Boolean(rateSheet),
+    workers: Object.keys(workers).map(function (name) {
+      const w = workers[name];
+      return {
+        operatorName: w.operatorName,
+        pieces: Math.round(w.pieces * 100) / 100,
+        entries: w.entries,
+        earned: Math.round(w.earned * 100) / 100,
+        unratedEntries: w.unratedEntries,
+        lastWorkDate: w.lastWorkDate,
+      };
+    }).sort(function (a, b) {
+      return b.earned - a.earned || b.pieces - a.pieces || a.operatorName.localeCompare(b.operatorName);
+    }),
+  };
+}
+
+function getGstSummary(month) {
+  const monthKey = String(month || '');
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthKey)) {
+    throw new Error('Select a valid accounting month in YYYY-MM format.');
+  }
+  const profile = getRoleProfile_(getIdentity_());
+  if (profile.role !== 'ADMIN') {
+    throw new Error('GST summary reports are available to administrators only.');
+  }
+  const spreadsheet = getSpreadsheet_();
+  const recognizedOrderKeys = {};
+  const recognizedStatuses = ['DELIVERED', 'COMPLETED', 'FULFILLED'];
+  ORDER_SHEETS.forEach(function (moduleName) {
+    const sheet = spreadsheet.getSheetByName(moduleName);
+    if (!sheet || sheet.getLastRow() < 2) return;
+    const headers = getHeaderMap_(sheet);
+    if (!headers.ID || !headers.Order_Date || !headers.Status) return;
+    sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues().forEach(function (row) {
+      const dateKey = getAccountingDateKey_(row[headers.Order_Date - 1]);
+      const status = String(row[headers.Status - 1] || '').trim().toUpperCase();
+      if (dateKey.substring(0, 7) === monthKey && recognizedStatuses.indexOf(status) !== -1) {
+        recognizedOrderKeys[moduleName + ':' + String(row[headers.ID - 1] || '')] = true;
+      }
+    });
+  });
+
+  let outputGst = 0;
+  let taxableSales = 0;
+  const lineSheet = spreadsheet.getSheetByName('Sales_Order_Items');
+  if (lineSheet && lineSheet.getLastRow() > 1) {
+    const headers = getHeaderMap_(lineSheet);
+    if (headers.Order_Module && headers.Order_ID && headers.Tax_Amount) {
+      lineSheet.getRange(2, 1, lineSheet.getLastRow() - 1, lineSheet.getLastColumn()).getValues().forEach(function (row) {
+        const key = String(row[headers.Order_Module - 1] || '') + ':' + String(row[headers.Order_ID - 1] || '');
+        if (!recognizedOrderKeys[key]) return;
+        const tax = Number(row[headers.Tax_Amount - 1]) || 0;
+        const qty = headers.Quantity ? Number(row[headers.Quantity - 1]) || 0 : 0;
+        const price = headers.Unit_Sale_Price ? Number(row[headers.Unit_Sale_Price - 1]) || 0 : 0;
+        const disc = headers.Discount_Amount ? Number(row[headers.Discount_Amount - 1]) || 0 : 0;
+        const refund = headers.Refund_Amount ? Number(row[headers.Refund_Amount - 1]) || 0 : 0;
+        outputGst += Math.max(0, tax);
+        taxableSales += Math.max(0, qty * price - disc - refund - tax);
+      });
+    }
+  }
+
+  let inputGst = 0;
+  let pendingPayables = 0;
+  let purchaseTotal = 0;
+  const poSheet = spreadsheet.getSheetByName('Purchase_Orders');
+  if (poSheet && poSheet.getLastRow() > 1) {
+    const poHeaders = getHeaderMap_(poSheet);
+    poSheet.getRange(2, 1, poSheet.getLastRow() - 1, poSheet.getLastColumn()).getValues().forEach(function (row) {
+      const status = poHeaders.Status ? String(row[poHeaders.Status - 1] || '').toUpperCase() : '';
+      if (status === 'CANCELLED') return;
+      const total = poHeaders.Total_Amount ? Number(row[poHeaders.Total_Amount - 1]) || 0 : 0;
+      const paid = poHeaders.Paid_Amount ? Number(row[poHeaders.Paid_Amount - 1]) || 0 : 0;
+      const payStatus = poHeaders.Payment_Status ? String(row[poHeaders.Payment_Status - 1] || '').toUpperCase() : '';
+      if (payStatus !== 'PAID' && total > paid) {
+        pendingPayables += total - paid;
+      }
+      const orderDate = poHeaders.Order_Date ? getAccountingDateKey_(row[poHeaders.Order_Date - 1]) : '';
+      if (orderDate.substring(0, 7) !== monthKey) return;
+      purchaseTotal += total;
+      if (poHeaders.Tax_Amount) inputGst += Math.max(0, Number(row[poHeaders.Tax_Amount - 1]) || 0);
+    });
+  }
+
+  return {
+    month: monthKey,
+    taxableSales: Math.round(taxableSales * 100) / 100,
+    outputGst: Math.round(outputGst * 100) / 100,
+    inputGst: Math.round(inputGst * 100) / 100,
+    netGstPayable: Math.round((outputGst - inputGst) * 100) / 100,
+    purchaseTotal: Math.round(purchaseTotal * 100) / 100,
+    pendingPayables: Math.round(pendingPayables * 100) / 100,
+  };
+}
+
+function lookupBundleByCode(bundleCode) {
+  requireModuleAccess_('Production_Bundles', 'read');
+  const raw = String(bundleCode || '').trim();
+  if (!raw) throw new Error('Enter or scan a bundle code or QR payload.');
+  const normalizedCode = raw.replace(/^MLX-BUNDLE:/i, '').trim();
+  const sheet = getDataSheet_('Production_Bundles');
+  const headers = getHeaderMap_(sheet);
+  if (sheet.getLastRow() < 2) return null;
+
+  const findInColumn = function (col, needle) {
+    if (!col) return 0;
+    const range = sheet.getRange(2, col, sheet.getLastRow() - 1, 1);
+    if (typeof range.createTextFinder === 'function') {
+      const match = range.createTextFinder(needle).matchEntireCell(true).matchCase(false).findNext();
+      return match ? match.getRow() : 0;
+    }
+    const vals = range.getValues();
+    for (let i = 0; i < vals.length; i += 1) {
+      if (String(vals[i][0] || '').trim().toLowerCase() === needle.toLowerCase()) return i + 2;
+    }
+    return 0;
+  };
+
+  let rowNum = findInColumn(headers.Bundle_Code, normalizedCode);
+  if (!rowNum) rowNum = findInColumn(headers.QR_Payload, raw);
+  if (!rowNum) return null;
+  const bundle = serializeRecord_(getRowObject_(sheet, rowNum, headers));
+
+  const spreadsheet = getSpreadsheet_();
+  let productName = '';
+  let productSku = '';
+  if (bundle.Product_ID) {
+    const products = readLookupRows_(spreadsheet, 'Products', ['SKU', 'Product_Name']);
+    if (products[String(bundle.Product_ID)]) {
+      productName = String(products[String(bundle.Product_ID)].Product_Name || '');
+      productSku = String(products[String(bundle.Product_ID)].SKU || '');
+    }
+  }
+  let machineName = '';
+  if (bundle.Machine_ID) {
+    const machines = readLookupRows_(spreadsheet, 'Machines', ['Machine_Code', 'Machine_Name']);
+    if (machines[String(bundle.Machine_ID)]) {
+      machineName = String(machines[String(bundle.Machine_ID)].Machine_Name || machines[String(bundle.Machine_ID)].Machine_Code || '');
+    }
+  }
+  let workerName = '';
+  if (bundle.Worker_ID) {
+    const workers = readLookupRows_(spreadsheet, 'Employees', ['Employee_Code', 'Employee_Name']);
+    if (workers[String(bundle.Worker_ID)]) {
+      workerName = String(workers[String(bundle.Worker_ID)].Employee_Name || workers[String(bundle.Worker_ID)].Employee_Code || '');
+    }
+  }
+  return {
+    bundle: bundle,
+    productName: productName,
+    productSku: productSku,
+    machineName: machineName,
+    workerName: workerName,
+  };
 }

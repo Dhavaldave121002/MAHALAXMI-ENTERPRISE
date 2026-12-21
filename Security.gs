@@ -1,4 +1,14 @@
 var ERP_PROXY_IDENTITY = '';
+var REQUEST_MEMO_ = null;
+
+function resetRequestMemo_() {
+  REQUEST_MEMO_ = {
+    spreadsheet: null,
+    roleProfiles: {},
+    employeeIds: {},
+    headerMaps: {},
+  };
+}
 
 function getIdentity_() {
   if (ERP_PROXY_IDENTITY) return String(ERP_PROXY_IDENTITY).toLowerCase();
@@ -10,21 +20,28 @@ function getIdentity_() {
 }
 
 function getRoleProfile_(email) {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  if (REQUEST_MEMO_ && REQUEST_MEMO_.roleProfiles[normalizedEmail]) {
+    return REQUEST_MEMO_.roleProfiles[normalizedEmail];
+  }
   const properties = PropertiesService.getScriptProperties();
-  if (getEmailList_(properties.getProperty('ADMIN_EMAILS')).indexOf(email) !== -1) {
-    return { role: 'ADMIN', roleId: '' };
+  if (getEmailList_(properties.getProperty('ADMIN_EMAILS')).indexOf(normalizedEmail) !== -1) {
+    const adminProfile = { role: 'ADMIN', roleId: '' };
+    if (REQUEST_MEMO_) REQUEST_MEMO_.roleProfiles[normalizedEmail] = adminProfile;
+    return adminProfile;
   }
 
   const spreadsheetId = properties.getProperty('MASTER_SPREADSHEET_ID');
   if (spreadsheetId) {
-    const spreadsheet = SpreadsheetApp.openById(spreadsheetId);
+    const spreadsheet = (REQUEST_MEMO_ && REQUEST_MEMO_.spreadsheet) || SpreadsheetApp.openById(spreadsheetId);
+    if (REQUEST_MEMO_) REQUEST_MEMO_.spreadsheet = spreadsheet;
     const users = spreadsheet.getSheetByName('Users');
     const roles = spreadsheet.getSheetByName('Roles');
     if (users && roles && users.getLastRow() > 1 && roles.getLastRow() > 1) {
       const userHeaders = getHeaderMap_(users);
       const userRows = users.getRange(2, 1, users.getLastRow() - 1, users.getLastColumn()).getValues();
       const user = userRows.filter(function (row) {
-        return String(row[userHeaders.Email - 1]).trim().toLowerCase() === email;
+        return String(row[userHeaders.Email - 1]).trim().toLowerCase() === normalizedEmail;
       })[0];
       if (user) {
         const status = String(user[userHeaders.Status - 1] || '').toUpperCase();
@@ -37,19 +54,25 @@ function getRoleProfile_(email) {
             && String(row[roleHeaders.Status - 1] || '').toUpperCase() === 'ACTIVE';
         })[0];
         if (!role) throw new Error('This ERP user is assigned to a missing or inactive role.');
-        return {
+        const profile = {
           role: String(role[roleHeaders.Role_Name - 1]).trim().toUpperCase().replace(/[\s-]+/g, '_'),
           roleId: roleId,
         };
+        if (REQUEST_MEMO_) REQUEST_MEMO_.roleProfiles[normalizedEmail] = profile;
+        return profile;
       }
     }
   }
 
-  if (getEmailList_(properties.getProperty('SUPERVISOR_EMAILS')).indexOf(email) !== -1) {
-    return { role: 'SUPERVISOR', roleId: '' };
+  if (getEmailList_(properties.getProperty('SUPERVISOR_EMAILS')).indexOf(normalizedEmail) !== -1) {
+    const profile = { role: 'SUPERVISOR', roleId: '' };
+    if (REQUEST_MEMO_) REQUEST_MEMO_.roleProfiles[normalizedEmail] = profile;
+    return profile;
   }
-  if (getEmailList_(properties.getProperty('EMPLOYEE_EMAILS')).indexOf(email) !== -1) {
-    return { role: 'EMPLOYEE', roleId: '' };
+  if (getEmailList_(properties.getProperty('EMPLOYEE_EMAILS')).indexOf(normalizedEmail) !== -1) {
+    const profile = { role: 'EMPLOYEE', roleId: '' };
+    if (REQUEST_MEMO_) REQUEST_MEMO_.roleProfiles[normalizedEmail] = profile;
+    return profile;
   }
   throw new Error('This email is not assigned to an active ERP user.');
 }
@@ -324,23 +347,32 @@ function isPermissionEnabled_(row, column) {
 }
 
 function getEmployeeId_(email) {
-  const spreadsheetId = PropertiesService.getScriptProperties().getProperty('MASTER_SPREADSHEET_ID');
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  if (REQUEST_MEMO_ && REQUEST_MEMO_.employeeIds[normalizedEmail]) {
+    return REQUEST_MEMO_.employeeIds[normalizedEmail];
+  }
+  const properties = PropertiesService.getScriptProperties();
+  const spreadsheetId = properties.getProperty('MASTER_SPREADSHEET_ID');
   if (spreadsheetId) {
-    const spreadsheet = SpreadsheetApp.openById(spreadsheetId);
+    const spreadsheet = (REQUEST_MEMO_ && REQUEST_MEMO_.spreadsheet) || SpreadsheetApp.openById(spreadsheetId);
+    if (REQUEST_MEMO_) REQUEST_MEMO_.spreadsheet = spreadsheet;
     const sheet = spreadsheet.getSheetByName('Employees');
     if (sheet && sheet.getLastRow() > 1) {
       const columns = getHeaderMap_(sheet);
       if (columns.Email && columns.ID) {
         const values = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
         for (let index = 0; index < values.length; index += 1) {
-          if (String(values[index][columns.Email - 1]).toLowerCase() === email) {
-            return String(values[index][columns.ID - 1]);
+          if (String(values[index][columns.Email - 1]).trim().toLowerCase() === normalizedEmail) {
+            const employeeId = String(values[index][columns.ID - 1]);
+            if (REQUEST_MEMO_) REQUEST_MEMO_.employeeIds[normalizedEmail] = employeeId;
+            return employeeId;
           }
         }
       }
     }
   }
-  return email;
+  if (REQUEST_MEMO_) REQUEST_MEMO_.employeeIds[normalizedEmail] = normalizedEmail;
+  return normalizedEmail;
 }
 
 function requireRecordExists_(sheetName, recordId) {

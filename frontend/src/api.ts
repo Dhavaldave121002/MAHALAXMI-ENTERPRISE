@@ -1,7 +1,11 @@
 export type ApiAction =
   | 'getErpBootstrap'
   | 'getDashboardSnapshot'
+  | 'getBusinessAlerts'
   | 'getCuttingReport'
+  | 'getWorkerEarningsReport'
+  | 'getGstSummary'
+  | 'lookupBundleByCode'
   | 'getMonthlyAccountingRecords'
   | 'getMonthlyProfitAndLoss'
   | 'getSalesOrderItemOptions'

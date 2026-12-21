@@ -17,9 +17,14 @@ function doPost(event) {
   } catch (error) {
     return jsonOutput_({ ok: false, error: 'Request body must be valid JSON.' });
   }
-  if (!request.proxyToken || request.proxyToken !== expectedToken) {
+  const proxyTokenValid = Boolean(request.proxyToken) && (typeof constantTimeEqual_ === 'function'
+    ? constantTimeEqual_(String(request.proxyToken), String(expectedToken))
+    : request.proxyToken === expectedToken);
+  if (!proxyTokenValid) {
     return jsonOutput_({ ok: false, code: 'PROXY_UNAUTHORIZED', error: 'The ERP proxy is not authorized.' });
   }
+
+  if (typeof resetRequestMemo_ === 'function') resetRequestMemo_();
 
   const action = String(request.action || '');
   const authHandlers = {
@@ -54,7 +59,11 @@ function doPost(event) {
   const handlers = {
     getErpBootstrap: function () { return getErpBootstrap(); },
     getDashboardSnapshot: function () { return getDashboardSnapshot(); },
+    getBusinessAlerts: function () { return getBusinessAlerts(); },
     getCuttingReport: function (args) { return getCuttingReport(args[0], args[1]); },
+    getWorkerEarningsReport: function (args) { return getWorkerEarningsReport(args[0], args[1]); },
+    getGstSummary: function (args) { return getGstSummary(args[0]); },
+    lookupBundleByCode: function (args) { return lookupBundleByCode(args[0]); },
     getMonthlyAccountingRecords: function (args) { return getMonthlyAccountingRecords(args[0], args[1], args[2]); },
     getMonthlyProfitAndLoss: function (args) { return getMonthlyProfitAndLoss(args[0]); },
     getSalesOrderItemOptions: function () { return getSalesOrderItemOptions(); },
@@ -86,6 +95,7 @@ function doPost(event) {
     return jsonOutput_({ ok: false, error: error && error.message ? error.message : String(error) });
   } finally {
     ERP_PROXY_IDENTITY = '';
+    if (typeof resetRequestMemo_ === 'function') resetRequestMemo_();
   }
 }
 

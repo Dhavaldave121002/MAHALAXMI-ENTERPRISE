@@ -46,8 +46,7 @@ export default function AuthorizedImagePreview({
     queryKey: ['authorized-image-preview', cacheScope, fileId],
     queryFn: async ({ signal }) => {
       const preview = await callErp<AuthorizedFilePreview>(accessToken, 'getAuthorizedFilePreview', [fileId], signal);
-      decodeAuthorizedImagePreview(preview);
-      return preview;
+      return decodeAuthorizedImagePreview(preview);
     },
     enabled: Boolean(fileId) && isVisible,
     staleTime: 5 * 60 * 1000,
@@ -59,7 +58,7 @@ export default function AuthorizedImagePreview({
     setPreviewUrl('');
     setFailed(false);
     if (!imageQuery.data) return;
-    const objectUrl = URL.createObjectURL(decodeAuthorizedImagePreview(imageQuery.data));
+    const objectUrl = URL.createObjectURL(imageQuery.data);
     setPreviewUrl(objectUrl);
     return () => URL.revokeObjectURL(objectUrl);
   }, [imageQuery.data]);

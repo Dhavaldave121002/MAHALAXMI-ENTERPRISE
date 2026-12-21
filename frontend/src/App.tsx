@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -44,7 +44,7 @@ import { DELIVERY_PARTNERS } from './deliveryPartners';
 import HelpGuide from './HelpGuide';
 import LanguagePicker from './LanguagePicker';
 import { guideSteps, savedLanguage, translate, type UiLanguage } from './i18n';
-import type { Bootstrap, ConnectionItem, DashboardSnapshot, MonthlyAccountingPage, MonthlyProfitAndLoss, ProductionSummary, ProductCard as ProductRecord } from './types';
+import type { Bootstrap, ConnectionItem, DashboardSnapshot, GstSummary, MonthlyAccountingPage, MonthlyProfitAndLoss, ProductionSummary, ProductCard as ProductRecord } from './types';
 
 const ModuleScreen = lazy(() => import('./ModuleScreen'));
 const ProductLabelsPanel = lazy(() => import('./ProductLabelsPanel'));
@@ -76,7 +76,7 @@ const DEPARTMENTS = [
     description: 'Plans, shifts, machines and quality',
     icon: Factory,
     color: 'orange',
-    modules: ['Production_Plans', 'Production_Batches', 'Production_Entries', 'Cutting_Entries', 'Machines', 'QC_Inspections', 'QC_Rejections'],
+    modules: ['Production_Plans', 'Production_Batches', 'Production_Bundles', 'Production_Entries', 'Cutting_Entries', 'Machines', 'Machine_Maintenance', 'Piece_Rates', 'QC_Inspections', 'QC_Rejections'],
     metrics: ['Production_Plans', 'QC_Inspections'],
   },
   {
@@ -108,7 +108,7 @@ const DEPARTMENTS = [
     description: 'Supplier records, orders and receiving',
     icon: PackageSearch,
     color: 'orange',
-    modules: ['Suppliers', 'Purchase_Orders', 'GRN', 'Raw_Materials'],
+    modules: ['Suppliers', 'Purchase_Orders', 'GRN', 'Purchase_Returns', 'Raw_Materials'],
     metrics: ['Purchase_Orders', 'GRN'],
   },
   {
@@ -231,7 +231,8 @@ export default function App() {
   useEffect(() => {
     if (!accessToken) return;
     let active = true;
-    const timer = window.setTimeout(() => {
+    let retryTimer: number | undefined;
+    const attemptRefresh = (allowRetry: boolean) => {
       refreshErpSession().then((session) => {
         if (!active) return;
         if (session) {
@@ -243,14 +244,20 @@ export default function App() {
         queryClient.clear();
       }).catch((error: unknown) => {
         if (!active) return;
+        if (allowRetry) {
+          retryTimer = window.setTimeout(() => attemptRefresh(false), 5000);
+          return;
+        }
         setAuthError(error instanceof Error ? error.message : 'Your ERP session could not be refreshed. Please sign in again.');
         setAccessToken('');
         queryClient.clear();
       });
-    }, 10 * 60 * 1000);
+    };
+    const timer = window.setTimeout(() => attemptRefresh(true), 10 * 60 * 1000);
     return () => {
       active = false;
       window.clearTimeout(timer);
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
     };
   }, [accessToken, queryClient]);
 
@@ -369,11 +376,18 @@ export default function App() {
         )}
         {bootstrap && (
           <>
-            <nav className="breadcrumbs" aria-label="Breadcrumb">
-              <button onClick={() => setPage('overview')}>{translate(language, 'Overview')}</button>
-              {page !== 'overview' && <><ArrowRight size={13} /><button onClick={() => setPage('department')}>{page === 'module' ? department || 'Dashboard' : department}</button></>}
-              {page === 'module' && <><ArrowRight size={13} /><span>{translate(language, moduleName.replace(/_/g, ' '))}</span></>}
-            </nav>
+            <div className="nav-strip">
+              <nav className="breadcrumbs" aria-label="Breadcrumb">
+                <button onClick={() => setPage('overview')}>{translate(language, 'Overview')}</button>
+                {page !== 'overview' && <><ArrowRight size={13} /><button onClick={() => setPage('department')}>{page === 'module' ? department || 'Dashboard' : department}</button></>}
+                {page === 'module' && <><ArrowRight size={13} /><span>{translate(language, moduleName.replace(/_/g, ' '))}</span></>}
+              </nav>
+              <QuickJump
+                modules={bootstrap.modules}
+                language={language}
+                onSelectModule={(name) => showModule(name)}
+              />
+            </div>
 
             {page === 'overview' && <>
               {snapshotQuery.isError && <div className="setup-notice" role="alert">
@@ -527,17 +541,32 @@ function Overview({ bootstrap, snapshot, snapshotLoading, snapshotError, accessT
     enabled: bootstrap.role === 'ADMIN' && Boolean(accountingMonth),
     retry: false,
   });
+  const gstQuery = useQuery({
+    queryKey: ['monthly-gst-summary', accountingMonth],
+    queryFn: ({ signal }) => callErp<GstSummary>(
+      accessToken,
+      'getGstSummary',
+      [accountingMonth],
+      signal,
+    ),
+    enabled: bootstrap.role === 'ADMIN' && Boolean(accountingMonth) && !snapshotLoading,
+    retry: false,
+  });
   const kpis = snapshot?.kpis;
-  const stats = [
-    { module: 'Marketplace_Orders', title: 'Total orders', value: formatNumber(kpis?.totalOrders), note: 'D2C · Marketplace · B2B', icon: ShoppingBag, color: 'blue' },
-    { module: 'Products', title: 'Products', value: formatNumber(kpis?.totalProducts), note: 'Master catalog', icon: PackageSearch, color: 'teal' },
-    { module: 'Production_Entries', title: "Today's production", value: formatNumber(kpis?.todayProduction), note: snapshot?.today || 'From production entries', icon: Factory, color: 'orange' },
-    { module: 'Inventory', title: 'Inventory units', value: formatNumber(kpis?.totalInventory), note: 'Current balance snapshots', icon: Boxes, color: 'violet' },
-    { module: 'Finance', title: 'Recorded receipts', value: kpis?.settledReceipts == null ? '—' : `₹${formatNumber(kpis.settledReceipts)}`, note: 'Finance receipt transactions', icon: Wallet, color: 'green' },
-    { module: 'Employees', title: 'Team members', value: formatNumber(kpis?.totalTeam), note: 'Employee records', icon: Users, color: 'blue' },
-    { module: 'Tasks', title: 'Overdue tasks', value: formatNumber(kpis?.overdueTasks), note: 'Open tasks past due date', icon: Clock3, color: 'red' },
-  ].filter((item) => bootstrap.modules.includes(item.module));
-  const supervisorProcessCards = [
+  const stats = useMemo(() => {
+    const hasAnyOrderModule = ['D2C_Orders', 'Marketplace_Orders', 'B2B_Orders'].some((m) => bootstrap.modules.includes(m));
+    const hasAnyTaskModule = bootstrap.modules.includes('Tasks') || bootstrap.modules.includes('Design_Tasks');
+    return [
+      { visible: hasAnyOrderModule, title: 'Total orders', value: formatNumber(kpis?.totalOrders), note: 'D2C · Marketplace · B2B', icon: ShoppingBag, color: 'blue' },
+      { visible: bootstrap.modules.includes('Products'), title: 'Products', value: formatNumber(kpis?.totalProducts), note: 'Master catalog', icon: PackageSearch, color: 'teal' },
+      { visible: bootstrap.modules.includes('Production_Entries'), title: "Today's production", value: formatNumber(kpis?.todayProduction), note: snapshot?.today || 'From production entries', icon: Factory, color: 'orange' },
+      { visible: bootstrap.modules.includes('Inventory'), title: 'Inventory units', value: formatNumber(kpis?.totalInventory), note: 'Current balance snapshots', icon: Boxes, color: 'violet' },
+      { visible: bootstrap.modules.includes('Finance'), title: 'Recorded receipts', value: kpis?.settledReceipts == null ? '—' : `₹${formatNumber(kpis.settledReceipts)}`, note: 'Finance receipt transactions', icon: Wallet, color: 'green' },
+      { visible: bootstrap.modules.includes('Employees'), title: 'Team members', value: formatNumber(kpis?.totalTeam), note: 'Employee records', icon: Users, color: 'blue' },
+      { visible: hasAnyTaskModule, title: 'Overdue tasks', value: formatNumber(kpis?.overdueTasks), note: 'Open tasks past due date', icon: Clock3, color: 'red' },
+    ].filter((item) => item.visible);
+  }, [bootstrap.modules, kpis, snapshot?.today]);
+  const supervisorProcessCards = useMemo(() => [
     { module: 'Production_Plans', description: 'View production targets and schedules.' },
     { module: 'Production_Batches', description: 'Review active production batches.' },
     { module: 'Production_Entries', description: 'Record actual production output.' },
@@ -551,7 +580,7 @@ function Overview({ bootstrap, snapshot, snapshotLoading, snapshotError, accessT
     { module: 'QC_Rejections', description: 'Review rejected and rework quantities.' },
     { module: 'Dispatch', description: 'Process outgoing orders.' },
     { module: 'Returns', description: 'Process returned orders.' },
-  ].filter((item) => bootstrap.modules.includes(item.module));
+  ].filter((item) => bootstrap.modules.includes(item.module)), [bootstrap.modules]);
   const productLabelsPanel = !snapshotLoading && canViewProductLabels && (
     <DeferredProductLabelsPanel
       accessToken={accessToken}
@@ -582,6 +611,14 @@ function Overview({ bootstrap, snapshot, snapshotLoading, snapshotError, accessT
         {stats.map((item) => <StatCard key={item.title} title={translate(language, item.title)} value={item.value} note={translate(language, item.note)} icon={item.icon} color={item.color} />)}
       </section>
 
+      {snapshot?.alerts && (
+        <BusinessAlertsStrip
+          alerts={snapshot.alerts}
+          modules={bootstrap.modules}
+          onOpenModule={onOpenModule}
+        />
+      )}
+
       {bootstrap.role === 'ADMIN' && <section className="accounting-panel">
         <SectionHeading icon={ChartNoAxesCombined} title={`${translate(language, 'Monthly profit & loss')} · ${accountingMonth}`} description={translate(language, 'Delivered orders only. Enter items and fees manually until marketplace APIs are connected. Excludes GST and settlements; subtracts product cost, marketplace/courier fees and recorded expenses.')} />
         {profitAndLossQuery.isPending ? <div className="table-state">{translate(language, 'Loading profit and loss…')}</div>
@@ -599,6 +636,14 @@ function Overview({ bootstrap, snapshot, snapshotLoading, snapshotError, accessT
                 <span>{translate(language, 'Profit is hidden when order item or expense data is incomplete or invalid.')} {profitAndLossQuery.data.unitemizedOrders > 0 && `${profitAndLossQuery.data.unitemizedOrders} ${translate(language, 'delivered orders need item details')}.`} {profitAndLossQuery.data.linesMissingCost > 0 && `${profitAndLossQuery.data.linesMissingCost} ${translate(language, 'order items need cost data')}.`} {profitAndLossQuery.data.invalidLines > 0 && `${profitAndLossQuery.data.invalidLines} ${translate(language, 'order item rows have invalid amounts')}.`} {profitAndLossQuery.data.invalidExpenses > 0 && `${profitAndLossQuery.data.invalidExpenses} ${translate(language, 'expense rows have invalid amounts')}.`}</span>
                 {bootstrap.modules.includes('Sales_Order_Items') && <button className="button secondary compact" onClick={() => onOpenModule('Sales_Order_Items')}>{translate(language, 'Add order items')}</button>}
               </div>}
+              {gstQuery.data && (
+                <div className="gst-summary-strip" aria-label="GST and payables summary">
+                  <article><span>Output GST ({accountingMonth})</span><b>₹{formatNumber(gstQuery.data.outputGst)}</b><small>Taxable sales: ₹{formatNumber(gstQuery.data.taxableSales)}</small></article>
+                  <article><span>Input GST ({accountingMonth})</span><b>₹{formatNumber(gstQuery.data.inputGst)}</b><small>Purchases: ₹{formatNumber(gstQuery.data.purchaseTotal)}</small></article>
+                  <article className={gstQuery.data.netGstPayable > 0 ? 'warn' : 'ok'}><span>Net GST payable</span><b>₹{formatNumber(gstQuery.data.netGstPayable)}</b><small>Output GST − Input GST</small></article>
+                  <article className={gstQuery.data.pendingPayables > 0 ? 'warn' : 'ok'}><span>Pending supplier payables</span><b>₹{formatNumber(gstQuery.data.pendingPayables)}</b><small>Unpaid purchase orders</small></article>
+                </div>
+              )}
             </>}
       </section>}
 
@@ -924,7 +969,7 @@ function DepartmentView({ name, department, bootstrap, snapshot, language, onOpe
   );
 }
 
-function StatCard({ title, value, note, icon: Icon, color }: {
+const StatCard = memo(function StatCard({ title, value, note, icon: Icon, color }: {
   title: string; value: string; note: string; icon: LucideIcon; color: string;
 }) {
   return <article className={`stat-card ${color}`}>
@@ -932,7 +977,7 @@ function StatCard({ title, value, note, icon: Icon, color }: {
     <b className="stat-value">{value}</b>
     <small>{note}</small>
   </article>;
-}
+});
 
 function SectionHeading({ icon: Icon, title, description, action }: { icon: LucideIcon; title: string; description: string; action?: ReactNode }) {
   return <div className="section-heading">
@@ -941,7 +986,7 @@ function SectionHeading({ icon: Icon, title, description, action }: { icon: Luci
   </div>;
 }
 
-function DepartmentCard({ department, language, onOpen }: {
+const DepartmentCard = memo(function DepartmentCard({ department, language, onOpen }: {
   department: (typeof DEPARTMENTS)[number] & { visibleModules: string[] };
   language: UiLanguage;
   onOpen: () => void;
@@ -955,9 +1000,9 @@ function DepartmentCard({ department, language, onOpen }: {
     <span className="department-card-copy"><b>{translate(language, department.name)}</b><small>{translate(language, department.description)}</small></span>
     <span className="department-card-count"><b>{department.visibleModules.length}</b><small>{translate(language, 'modules available')}</small></span>
   </button>;
-}
+});
 
-function ProductCard({ product, accessToken, cacheScope, canOpen, showStock, onOpen }: {
+const ProductCard = memo(function ProductCard({ product, accessToken, cacheScope, canOpen, showStock, onOpen }: {
   product: ProductRecord;
   accessToken: string;
   cacheScope: string;
@@ -982,6 +1027,129 @@ function ProductCard({ product, accessToken, cacheScope, canOpen, showStock, onO
   return canOpen
     ? <button className="product-card" onClick={onOpen}>{card}</button>
     : <article className="product-card">{card}</article>;
+});
+
+function QuickJump({ modules, language, onSelectModule }: {
+  modules: string[];
+  language: UiLanguage;
+  onSelectModule: (moduleName: string) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        inputRef.current?.focus();
+        setOpen(true);
+      } else if (event.key === 'Escape') {
+        setOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const matches = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return modules.slice(0, 8);
+    return modules.filter((name) => {
+      const label = name.replace(/_/g, ' ').toLowerCase();
+      const translated = translate(language, name.replace(/_/g, ' ')).toLowerCase();
+      return label.includes(q) || translated.includes(q);
+    }).slice(0, 8);
+  }, [modules, query, language]);
+
+  return (
+    <div className="quick-jump">
+      <Search size={14} aria-hidden="true" />
+      <input
+        ref={inputRef}
+        type="search"
+        value={query}
+        onFocus={() => setOpen(true)}
+        onBlur={() => window.setTimeout(() => setOpen(false), 160)}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          setOpen(true);
+        }}
+        placeholder={translate(language, 'Quick open module (Ctrl+K)')}
+        aria-label={translate(language, 'Quick open module')}
+      />
+      {open && matches.length > 0 && (
+        <div className="quick-jump-menu" role="listbox">
+          {matches.map((name) => (
+            <button
+              key={name}
+              type="button"
+              role="option"
+              aria-selected={false}
+              onMouseDown={(event) => {
+                event.preventDefault();
+                onSelectModule(name);
+                setQuery('');
+                setOpen(false);
+              }}
+            >
+              <ModuleIcon name={name} />
+              <span>{translate(language, name.replace(/_/g, ' '))}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BusinessAlertsStrip({ alerts, modules, onOpenModule }: {
+  alerts: NonNullable<DashboardSnapshot['alerts']>;
+  modules: string[];
+  onOpenModule: (moduleName: string) => void;
+}) {
+  const chips: Array<{ key: string; label: string; value: string; tone: 'warn' | 'info' | 'ok'; target: string }> = [];
+  if (alerts.lowStockCount !== null && modules.includes('Raw_Materials')) {
+    chips.push({ key: 'low-stock', label: 'Low raw material', value: formatNumber(alerts.lowStockCount), tone: alerts.lowStockCount > 0 ? 'warn' : 'ok', target: 'Raw_Materials' });
+  }
+  const firstOrderModule = ['Marketplace_Orders', 'D2C_Orders', 'B2B_Orders', 'Sales_Orders'].find((m) => modules.includes(m));
+  if (alerts.pendingOrdersCount !== null && firstOrderModule) {
+    chips.push({ key: 'pending-orders', label: 'Pending orders', value: formatNumber(alerts.pendingOrdersCount), tone: alerts.pendingOrdersCount > 0 ? 'info' : 'ok', target: firstOrderModule });
+  }
+  if (alerts.pendingDispatchCount !== null && modules.includes('Dispatch')) {
+    chips.push({ key: 'pending-dispatch', label: 'Pending dispatch', value: formatNumber(alerts.pendingDispatchCount), tone: alerts.pendingDispatchCount > 0 ? 'warn' : 'ok', target: 'Dispatch' });
+  }
+  if (alerts.pendingProductionCount !== null && modules.includes('Production_Batches')) {
+    chips.push({ key: 'pending-production', label: 'Pending batches', value: formatNumber(alerts.pendingProductionCount), tone: alerts.pendingProductionCount > 0 ? 'info' : 'ok', target: 'Production_Batches' });
+  }
+  if (alerts.activeBundlesCount !== null && modules.includes('Production_Bundles')) {
+    chips.push({ key: 'active-bundles', label: 'Active bundles', value: formatNumber(alerts.activeBundlesCount), tone: alerts.activeBundlesCount > 0 ? 'info' : 'ok', target: 'Production_Bundles' });
+  }
+  if (alerts.machineAlertsCount !== null && modules.includes('Machines')) {
+    chips.push({ key: 'machine-alerts', label: 'Machine alerts', value: formatNumber(alerts.machineAlertsCount), tone: alerts.machineAlertsCount > 0 ? 'warn' : 'ok', target: 'Machines' });
+  }
+  if (alerts.estimatedStockValue !== null && modules.includes('Inventory')) {
+    chips.push({ key: 'stock-value', label: 'Est. stock value', value: `₹${formatNumber(alerts.estimatedStockValue)}`, tone: 'info', target: 'Inventory' });
+  }
+  if (!chips.length) return null;
+
+  return (
+    <section className="alerts-strip" aria-label="Operational alerts and stock summary">
+      {chips.map((chip) => (
+        <button
+          key={chip.key}
+          type="button"
+          className={`alert-chip ${chip.tone}`}
+          onClick={() => {
+            if (modules.includes(chip.target)) onOpenModule(chip.target);
+          }}
+        >
+          <span>{chip.label}</span>
+          <b>{chip.value}</b>
+        </button>
+      ))}
+    </section>
+  );
 }
 
 function ProductCatalogSkeleton({ language }: { language: UiLanguage }) {

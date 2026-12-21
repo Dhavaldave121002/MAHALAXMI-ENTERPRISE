@@ -25,7 +25,7 @@ import AuthorizedImagePreview from './AuthorizedImagePreview';
 import { DELIVERY_PARTNERS } from './deliveryPartners';
 import HelpGuide from './HelpGuide';
 import { guideSteps, translate, type UiLanguage } from './i18n';
-import type { Bootstrap, CuttingReport, ErpRecord, FileMetadata, RecordPage } from './types';
+import type { Bootstrap, BundleLookupResult, CuttingReport, ErpRecord, FileMetadata, RecordPage, WorkerEarningsReport } from './types';
 
 const PAGE_SIZE = 25;
 const MACHINE_OPERATION_OPTIONS = ['Production Machine', 'Stitching'];
@@ -68,7 +68,7 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
   const cacheScope = `${bootstrap.user}:${bootstrap.role}`;
   const [page, setPage] = useState(0);
   const [searchText, setSearchText] = useState(initialSearch);
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState(() => initialSearch.trim());
   const [categoryFilter, setCategoryFilter] = useState('');
   const [editing, setEditing] = useState<ErpRecord | null>(null);
   const [showEditor, setShowEditor] = useState(false);
@@ -79,13 +79,17 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
   const [viewing, setViewing] = useState<ErpRecord | null>(null);
   const [reportStartDate, setReportStartDate] = useState(getCurrentMonthStart);
   const [reportEndDate, setReportEndDate] = useState(getLocalDateString);
+  const [exportingAll, setExportingAll] = useState(false);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const queryClient = useQueryClient();
 
   const schema = bootstrap.schemas[moduleName] || [];
   const required = (bootstrap.requiredFields[moduleName] || [])
-    .filter((field) => !(moduleName === 'Products' && ['Cost_Price', 'SKU'].includes(field)));
+    .filter((field) => !(moduleName === 'Products' && ['Cost_Price', 'SKU'].includes(field))
+      && !(moduleName === 'Production_Bundles' && ['Bundle_Code', 'Idempotency_Key'].includes(field)));
   const isCuttingModule = moduleName === 'Cutting_Entries';
+  const isProductionEntriesModule = moduleName === 'Production_Entries';
+  const isBundlesModule = moduleName === 'Production_Bundles';
   const canWrite = bootstrap.writableModules.includes(moduleName);
   const canCreate = bootstrap.creatableModules.includes(moduleName);
   const canUpdate = bootstrap.updatableModules.includes(moduleName);
@@ -103,6 +107,7 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
 
   useEffect(() => {
     setSearchText(initialSearch);
+    setDebouncedSearch(initialSearch.trim());
   }, [moduleName, initialSearch]);
 
   useEffect(() => {
@@ -131,6 +136,12 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
     queryKey: ['cutting-report', `${bootstrap.user}:${bootstrap.role}`, reportStartDate, reportEndDate],
     queryFn: ({ signal }) => callErp<CuttingReport>(accessToken, 'getCuttingReport', [reportStartDate, reportEndDate], signal),
     enabled: isCuttingModule && Boolean(reportStartDate && reportEndDate && reportStartDate <= reportEndDate),
+    retry: false,
+  });
+  const workerEarningsQuery = useQuery({
+    queryKey: ['worker-earnings-report', cacheScope, reportStartDate, reportEndDate],
+    queryFn: ({ signal }) => callErp<WorkerEarningsReport>(accessToken, 'getWorkerEarningsReport', [reportStartDate, reportEndDate], signal),
+    enabled: isProductionEntriesModule && Boolean(reportStartDate && reportEndDate && reportStartDate <= reportEndDate),
     retry: false,
   });
   const productFilters = moduleName === 'Products' && categoryFilter ? { Category_ID: categoryFilter } : undefined;
@@ -189,7 +200,11 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
     mutationFn: async (input: SaveInput) => {
       const files: File[] = [];
       for (const file of input.files) files.push(await prepareFileForUpload(file));
-      const saved = await callErp<{ id: string; record: ErpRecord }>(accessToken, 'saveRecord', [{ sheetName: moduleName, record: input.record }]);
+      const saved = await callErp<{ id: string; record: ErpRecord }>(accessToken, 'saveRecord', [{
+        sheetName: moduleName,
+        record: input.record,
+        ...(editing?.Updated_At ? { expectedUpdatedAt: String(editing.Updated_At) } : {}),
+      }]);
       let uploaded = 0;
       let uploadFailure: string | undefined;
       for (const file of files) {
@@ -220,7 +235,13 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
         : { type: 'success', text: `${moduleName.replace(/_/g, ' ')} record saved${result.uploaded ? `; ${result.uploaded} file(s) uploaded` : ''}.` });
       await invalidateModuleQueries(queryClient, moduleName);
       if (moduleName === 'Products') {
-        await queryClient.invalidateQueries({ queryKey: ['products-by-category'] });
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['products-by-category'] }),
+          queryClient.invalidateQueries({ queryKey: ['production-product-options'] }),
+          queryClient.invalidateQueries({ queryKey: ['inventory-item-options'] }),
+          queryClient.invalidateQueries({ queryKey: ['sales-order-item-options'] }),
+          queryClient.invalidateQueries({ queryKey: ['cutting-report'] }),
+        ]);
       }
       if (moduleName === 'Product_Categories') {
         await Promise.all([
@@ -228,8 +249,17 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
           queryClient.invalidateQueries({ queryKey: ['product-category-options'] }),
         ]);
       }
-      if (['Sales_Order_Items', 'D2C_Orders', 'Marketplace_Orders', 'B2B_Orders', 'Expenses'].includes(moduleName)) {
-        await queryClient.invalidateQueries({ queryKey: ['monthly-profit-and-loss'] });
+      if (moduleName === 'Cutting_Entries') {
+        await queryClient.invalidateQueries({ queryKey: ['cutting-report'] });
+      }
+      if (moduleName === 'Production_Entries' || moduleName === 'Piece_Rates') {
+        await queryClient.invalidateQueries({ queryKey: ['worker-earnings-report'] });
+      }
+      if (['Sales_Order_Items', 'D2C_Orders', 'Marketplace_Orders', 'B2B_Orders', 'Expenses', 'Purchase_Orders'].includes(moduleName)) {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['monthly-profit-and-loss'] }),
+          queryClient.invalidateQueries({ queryKey: ['monthly-gst-summary'] }),
+        ]);
       }
       if (moduleName === 'Finance' || moduleName === 'Expenses') {
         await queryClient.invalidateQueries({ queryKey: ['monthly-accounting'] });
@@ -256,7 +286,33 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
       setNotice({ type: 'success', text: 'Record deleted successfully.' });
       await invalidateModuleQueries(queryClient, moduleName);
       if (moduleName === 'Products') {
-        await queryClient.invalidateQueries({ queryKey: ['products-by-category'] });
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['products-by-category'] }),
+          queryClient.invalidateQueries({ queryKey: ['production-product-options'] }),
+          queryClient.invalidateQueries({ queryKey: ['inventory-item-options'] }),
+          queryClient.invalidateQueries({ queryKey: ['sales-order-item-options'] }),
+        ]);
+      }
+      if (moduleName === 'Product_Categories') {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['product-category-images'] }),
+          queryClient.invalidateQueries({ queryKey: ['product-category-options'] }),
+        ]);
+      }
+      if (moduleName === 'Cutting_Entries') {
+        await queryClient.invalidateQueries({ queryKey: ['cutting-report'] });
+      }
+      if (moduleName === 'Production_Entries' || moduleName === 'Piece_Rates') {
+        await queryClient.invalidateQueries({ queryKey: ['worker-earnings-report'] });
+      }
+      if (['Sales_Order_Items', 'D2C_Orders', 'Marketplace_Orders', 'B2B_Orders', 'Expenses', 'Purchase_Orders'].includes(moduleName)) {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['monthly-profit-and-loss'] }),
+          queryClient.invalidateQueries({ queryKey: ['monthly-gst-summary'] }),
+        ]);
+      }
+      if (moduleName === 'Finance' || moduleName === 'Expenses') {
+        await queryClient.invalidateQueries({ queryKey: ['monthly-accounting'] });
       }
     },
     onError: (error) => setNotice({
@@ -281,8 +337,11 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
     onSuccess: async () => {
       setShowMovement(false);
       setNotice({ type: 'success', text: 'Inventory movement posted to the central ledger.' });
-      await invalidateModuleQueries(queryClient, moduleName);
-      await queryClient.invalidateQueries({ queryKey: ['dashboard-snapshot'] });
+      await Promise.all([
+        invalidateModuleQueries(queryClient, moduleName),
+        queryClient.invalidateQueries({ queryKey: ['records', 'Inventory'] }),
+        queryClient.invalidateQueries({ queryKey: ['records', 'Inventory_Transactions'] }),
+      ]);
     },
     onError: (error) => setNotice({ type: 'error', text: error instanceof Error ? error.message : 'Inventory movement was rejected.' }),
   });
@@ -347,8 +406,11 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
     onSuccess: async (transferId) => {
       setShowTransfer(false);
       setNotice({ type: 'success', text: `Stock transfer ${transferId} completed through the inventory ledger.` });
-      await invalidateModuleQueries(queryClient, moduleName);
-      await queryClient.invalidateQueries({ queryKey: ['dashboard-snapshot'] });
+      await Promise.all([
+        invalidateModuleQueries(queryClient, moduleName),
+        queryClient.invalidateQueries({ queryKey: ['records', 'Inventory'] }),
+        queryClient.invalidateQueries({ queryKey: ['records', 'Inventory_Transactions'] }),
+      ]);
     },
     onError: (error) => setNotice({ type: 'error', text: error instanceof Error ? error.message : 'Stock transfer was rejected.' }),
   });
@@ -357,8 +419,11 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
     mutationFn: (id: string) => callErp(accessToken, 'releaseQcStock', [id, 'RAW_PRODUCTION', newIdempotencyKey()]),
     onSuccess: async () => {
       setNotice({ type: 'success', text: 'QC-passed quantity was released to approved inventory.' });
-      await invalidateModuleQueries(queryClient, moduleName);
-      await queryClient.invalidateQueries({ queryKey: ['dashboard-snapshot'] });
+      await Promise.all([
+        invalidateModuleQueries(queryClient, moduleName),
+        queryClient.invalidateQueries({ queryKey: ['records', 'Inventory'] }),
+        queryClient.invalidateQueries({ queryKey: ['records', 'Inventory_Transactions'] }),
+      ]);
     },
     onError: (error) => setNotice({ type: 'error', text: error instanceof Error ? error.message : 'QC stock release was rejected.' }),
   });
@@ -372,16 +437,54 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
     saveMutation.mutate({ record, files, purpose });
   }
 
-  function exportCurrentPage() {
-    const csvRows = [columns, ...records.map((record) => columns.map((field) => record[field] ?? ''))];
+  function downloadCsv(exportRecords: ErpRecord[], filename: string) {
+    const exportColumns = ['ID', ...schema.filter((field) => field !== 'ID')];
+    const csvRows = [exportColumns, ...exportRecords.map((record) => exportColumns.map((field) => record[field] ?? ''))];
     const csv = csvRows.map((row) => row.map(csvEscape).join(',')).join('\r\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `${moduleName.toLowerCase()}-page-${page + 1}.csv`;
+    link.download = filename;
     link.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function exportCurrentPage() {
+    downloadCsv(records, `${moduleName.toLowerCase()}-page-${page + 1}.csv`);
+  }
+
+  async function exportAllRecords() {
+    setExportingAll(true);
+    try {
+      const collected: ErpRecord[] = [];
+      const limit = 200;
+      const maxRows = 1000;
+      if (hasLocalCategorySearch) {
+        collected.push(...filteredCategoryProducts.slice(0, maxRows));
+      } else {
+        for (let currentOffset = 0; currentOffset < maxRows; currentOffset += limit) {
+          const options = { offset: currentOffset, limit, ...(productFilters ? { filters: productFilters } : {}) };
+          const pageResult = debouncedSearch
+            ? await callErp<RecordPage>(accessToken, 'searchRecords', [moduleName, debouncedSearch, options])
+            : await callErp<RecordPage>(accessToken, 'listRecords', [moduleName, options]);
+          collected.push(...pageResult.records);
+          if (collected.length >= pageResult.total || pageResult.records.length < limit) break;
+        }
+      }
+      downloadCsv(collected, `${moduleName.toLowerCase()}-export-${getLocalDateString()}.csv`);
+      setNotice({
+        type: 'success',
+        text: `Exported ${collected.length} record(s) to CSV${total > maxRows ? ` (capped at ${maxRows})` : ''}.`,
+      });
+    } catch (error) {
+      setNotice({
+        type: 'error',
+        text: error instanceof Error ? error.message : 'Export failed.',
+      });
+    } finally {
+      setExportingAll(false);
+    }
   }
 
   const showCreate = canCreate && !isReadOnly && !isBalance;
@@ -404,6 +507,7 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
         <div className="heading-actions">
           <button className="button secondary" onClick={onBack}><ArrowLeft size={14} /> {translate(language, 'Back')}</button>
           <button className="button secondary" onClick={exportCurrentPage} disabled={!records.length}><Download size={15} /> {translate(language, 'Export page')}</button>
+          {total > records.length && <button className="button secondary" onClick={exportAllRecords} disabled={exportingAll || !total}><Download size={15} /> {translate(language, exportingAll ? 'Exporting…' : 'Export all')}</button>}
           {showMovementAction && <button className="button secondary" onClick={() => setShowMovement(true)}><BoxesIcon /> {translate(language, 'Post stock movement')}</button>}
           {showTransferAction && <button className="button secondary" onClick={() => setShowTransfer(true)}>{translate(language, 'Transfer stock')}</button>}
           {showCreate && <button className="button primary" onClick={() => {
@@ -485,6 +589,85 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
                 </div>
               ) : (
                 <div className="cutting-empty">{translate(language, 'No cutting entries found for this date range.')}</div>
+              )}
+            </>
+          ) : null}
+        </section>
+      )}
+
+      {isBundlesModule && (
+        <BundleScannerPanel
+          accessToken={accessToken}
+          language={language}
+          onSelectBundle={(bundle) => setViewing(bundle)}
+        />
+      )}
+
+      {isProductionEntriesModule && (
+        <section className="cutting-report" aria-label={translate(language, 'Worker earnings report')}>
+          <div className="cutting-report-head">
+            <div>
+              <p className="eyebrow">{translate(language, 'PIECE-RATE EARNINGS')}</p>
+              <h2>{translate(language, 'Worker-wise production & earnings')}</h2>
+            </div>
+            <div className="cutting-report-controls">
+              <label>
+                <span>{translate(language, 'From')}</span>
+                <input type="date" value={reportStartDate} max={reportEndDate || getLocalDateString()} onChange={(event) => setReportStartDate(event.target.value)} />
+              </label>
+              <label>
+                <span>{translate(language, 'To')}</span>
+                <input type="date" value={reportEndDate} min={reportStartDate || undefined} max={getLocalDateString()} onChange={(event) => setReportEndDate(event.target.value)} />
+              </label>
+              <button type="button" className="button secondary compact" onClick={() => { setReportStartDate(getLocalDateString()); setReportEndDate(getLocalDateString()); }}>
+                {translate(language, 'Today')}
+              </button>
+            </div>
+          </div>
+          {workerEarningsQuery.isPending ? (
+            <div className="table-state"><LoaderCircle className="spin-icon" size={18} /> {translate(language, 'Loading worker earnings…')}</div>
+          ) : workerEarningsQuery.isError ? (
+            <div className="table-error compact-error"><span>{workerEarningsQuery.error instanceof Error ? workerEarningsQuery.error.message : translate(language, 'Worker earnings report could not be loaded.')}</span></div>
+          ) : workerEarningsQuery.data ? (
+            <>
+              <div className="cutting-kpis">
+                <article><b>{formatCount(workerEarningsQuery.data.entryCount)}</b><span>{translate(language, 'Entries')}</span></article>
+                <article><b>{formatCount(workerEarningsQuery.data.totalPieces)}</b><span>{translate(language, 'Total pieces')}</span></article>
+                <article><b>₹{formatCount(workerEarningsQuery.data.totalEarned)}</b><span>{translate(language, 'Calculated earnings')}</span></article>
+                <article><b>{formatCount(workerEarningsQuery.data.unratedEntries)}</b><span>{translate(language, 'Unrated entries')}</span></article>
+              </div>
+              {workerEarningsQuery.data.workers.length ? (
+                <div className="cutting-product-table">
+                  <table>
+                    <thead><tr>
+                      <th>{translate(language, 'Worker / Operator')}</th>
+                      <th>{translate(language, 'Entries')}</th>
+                      <th>{translate(language, 'Pieces')}</th>
+                      <th>{translate(language, 'Earned (₹)')}</th>
+                      <th>{translate(language, 'Unrated')}</th>
+                      <th>{translate(language, 'Last work date')}</th>
+                    </tr></thead>
+                    <tbody>
+                      {workerEarningsQuery.data.workers.map((worker) => (
+                        <tr key={worker.operatorName}>
+                          <td data-label="Worker / Operator"><b>{worker.operatorName}</b></td>
+                          <td data-label="Entries">{formatCount(worker.entries)}</td>
+                          <td data-label="Pieces">{formatCount(worker.pieces)}</td>
+                          <td data-label="Earned (₹)"><b>₹{formatCount(worker.earned)}</b></td>
+                          <td data-label="Unrated">{formatCount(worker.unratedEntries)}</td>
+                          <td data-label="Last work date">{worker.lastWorkDate || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="cutting-empty">{translate(language, 'No production entries found for this date range.')}</div>
+              )}
+              {!workerEarningsQuery.data.pieceRatesConfigured && (
+                <div className="workflow-banner" style={{ margin: '10px 12px' }}>
+                  <span>{translate(language, 'Configure rates in the Piece Rates module and run setupDatabaseSheets() to automatically calculate karigar earnings.')}</span>
+                </div>
               )}
             </>
           ) : null}
@@ -588,6 +771,7 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
                       ><Trash2 size={13} /><span>{translate(language, 'Delete')}</span></button>}
                       {canUpload && !isReadOnly && record.ID && <button className="table-action" onClick={() => setFilesFor(record)} title={translate(language, 'Files')}><Paperclip size={13} /><span>{translate(language, 'Files')}</span></button>}
                       {moduleName === 'QC_Inspections' && canWrite && canMoveStock && isQcPassed(record) && <button className="table-action good" onClick={() => releaseMutation.mutate(String(record.ID))} disabled={releaseMutation.isPending} title={translate(language, 'Release passed stock')}><Check size={13} /><span>{translate(language, 'Release stock')}</span></button>}
+                      {isBundlesModule && Boolean(record.Bundle_Code) && <button className="table-action" onClick={() => { void printBundleTicket(record); }} title={translate(language, 'Download bundle ticket PDF')}><Download size={13} /><span>{translate(language, 'Ticket')}</span></button>}
                     </div>
                   </td>
                 </tr>)}
@@ -622,7 +806,7 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
         onCreate={(user) => createUserMutation.mutate(user)}
       />}
       {showMovement && <MovementEditor accessToken={accessToken} cacheScope={cacheScope} language={language} role={bootstrap.role} busy={movementMutation.isPending} onClose={() => { if (!movementMutation.isPending) setShowMovement(false); }} onSave={(payload) => movementMutation.mutate(payload)} />}
-      {showTransfer && <TransferEditor accessToken={accessToken} cacheScope={cacheScope} language={language} role={bootstrap.role} busy={transferMutation.isPending} onClose={() => { if (!movementMutation.isPending) setShowTransfer(false); }} onSave={(payload) => movementMutation.mutate(payload)} />}
+      {showTransfer && <TransferEditor accessToken={accessToken} cacheScope={cacheScope} language={language} role={bootstrap.role} busy={transferMutation.isPending} onClose={() => { if (!transferMutation.isPending) setShowTransfer(false); }} onSave={(payload) => transferMutation.mutate(payload)} />}
       {viewing && <RecordView
         language={language}
         accessToken={accessToken}
@@ -862,7 +1046,7 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
   const productionProductOptionsQuery = useQuery({
     queryKey: ['production-product-options', cacheScope],
     queryFn: ({ signal }) => loadProductionProductOptions(accessToken, signal),
-    enabled: ['Production_Entries', 'Cutting_Entries', 'Product_Listings'].includes(moduleName),
+    enabled: ['Production_Entries', 'Cutting_Entries', 'Product_Listings', 'Production_Bundles', 'Production_Batches', 'Production_Plans', 'Piece_Rates', 'QC_Inspections'].includes(moduleName),
     retry: false,
   });
   const categoryOptions = (categoryOptionsQuery.data || []).filter(
@@ -885,6 +1069,7 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
     && !(moduleName === 'Products' && field === 'SKU')
     && !(moduleName === 'Production_Entries' && field === 'Idempotency_Key')
     && !(moduleName === 'Cutting_Entries' && field === 'Idempotency_Key')
+    && !(moduleName === 'Production_Bundles' && ['Idempotency_Key', 'QR_Payload', 'Pending_Qty'].includes(field))
     && !(moduleName === 'Sales_Order_Items' && field === 'Idempotency_Key'));
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -914,6 +1099,7 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
     if (moduleName === 'Sales_Order_Items' && !record) clean.Idempotency_Key = values.Idempotency_Key || newIdempotencyKey();
     if (moduleName === 'Production_Entries' && !record) clean.Idempotency_Key = values.Idempotency_Key || newIdempotencyKey();
     if (moduleName === 'Cutting_Entries' && !record) clean.Idempotency_Key = values.Idempotency_Key || newIdempotencyKey();
+    if (moduleName === 'Production_Bundles' && !record) clean.Idempotency_Key = values.Idempotency_Key || newIdempotencyKey();
     if (record?.ID) clean.ID = record.ID;
     onSave(clean, files, purpose);
   }
@@ -942,6 +1128,7 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
           {productionProductOptionsQuery.isError && <span className="dialog-error">{productionProductOptionsQuery.error instanceof Error ? productionProductOptionsQuery.error.message : translate(language, 'Products could not be loaded.')}</span>}
           {productionProductOptionsQuery.isSuccess && productionProductOptions.length === 0 && <span className="helper-text">{translate(language, 'No products found. Add the product first.')}</span>}
         </div>}
+        {moduleName === 'Production_Bundles' && <div className="field full"><span className="helper-text">{translate(language, 'Leave Bundle Code blank to auto-generate a unique bundle code and QR payload. Pending quantity is calculated automatically.')}</span></div>}
         {moduleName === 'Product_Listings' && <div className="field full">
           <span className="helper-text">{translate(language, 'Choose an existing ERP product to link this marketplace listing. This does not create a duplicate product or move stock.')}</span>
           {productionProductOptionsQuery.isError && <span className="dialog-error">{productionProductOptionsQuery.error instanceof Error ? productionProductOptionsQuery.error.message : translate(language, 'Products could not be loaded.')}</span>}
@@ -1073,6 +1260,13 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
               <option value="yd">yd</option>
               <option value="kg">kg</option>
             </select>
+          ) : ['Production_Bundles', 'Production_Batches', 'Production_Plans', 'Piece_Rates', 'QC_Inspections'].includes(moduleName) && field === 'Product_ID' ? (
+            <ProductPicker
+              id={`field-${field}`} value={values[field] || ''} options={productionProductOptions}
+              required={required.includes(field)} disabled={productionProductOptionsQuery.isPending || productionProductOptionsQuery.isError || productionProductOptions.length === 0}
+              language={language} accessToken={accessToken} cacheScope={cacheScope} placeholder={productionProductOptionsQuery.isPending ? 'Loading products…' : 'Select product by SKU and name'}
+              onChange={(value) => setValues((current) => ({ ...current, [field]: value }))}
+            />
           ) : moduleName === 'Product_Listings' && field === 'Product_ID' ? (
             <ProductPicker
               id={`field-${field}`} value={values[field] || ''} options={productionProductOptions}
@@ -1390,12 +1584,18 @@ function isLedgerStockField(moduleName: string, field: string) {
 }
 
 function isNumericField(field: string) {
-  return /(qty|quantity|price|amount|total|count|level|number|size|version|stock|adjustment|target|actual|passed|rejected|rate|percent)/i.test(field);
+  if (/(email|month|date|code|name|status|number|notes|details|id|url|phone|gstin|hsn|payload|terms|reason|operation|type|location|shift|department)/i.test(field)) {
+    return false;
+  }
+  return /(qty|quantity|price|amount|total|count|level|size|version|stock|adjustment|rate|percent|minutes|cost|gst|fee|discount|refund)/i.test(field);
 }
 
 function inputType(field: string) {
   if (field === 'Target_Month') return 'month';
-  if (/(date)$/i.test(field) || /_Date$/i.test(field)) return 'date';
+  if (/email$/i.test(field)) return 'email';
+  if (/phone$/i.test(field)) return 'tel';
+  if (/url$/i.test(field)) return 'url';
+  if (/(date)$/i.test(field) || /_Date$/i.test(field) || /_From$/i.test(field)) return 'date';
   if (/(check_in|check_out|time)$/i.test(field)) return 'time';
   return isNumericField(field) ? 'number' : 'text';
 }
@@ -1522,8 +1722,123 @@ function ProductTableSkeleton({ columns, language }: { columns: string[]; langua
 }
 
 function csvEscape(value: unknown) {
-  const text = String(value ?? '');
-  return `"${text.replace(/"/g, '""')}"`;
+  const raw = String(value ?? '');
+  const safe = /^[=+\-@\t\r]/.test(raw) && !/^-?\d+(\.\d+)?$/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+async function printBundleTicket(record: ErpRecord) {
+  const bundleCode = String(record.Bundle_Code || '').trim();
+  if (!bundleCode) return;
+  const qrPayload = String(record.QR_Payload || `MLX-BUNDLE:${bundleCode}`);
+  const [{ jsPDF }, { default: JsBarcode }] = await Promise.all([
+    import('jspdf'),
+    import('jsbarcode'),
+  ]);
+  const canvas = document.createElement('canvas');
+  JsBarcode(canvas, bundleCode, {
+    format: 'CODE128',
+    displayValue: true,
+    margin: 2,
+    width: 2,
+    height: 54,
+    fontSize: 13,
+  });
+  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a6' });
+  const w = pdf.internal.pageSize.getWidth();
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(14);
+  pdf.text('MAHALAXMI ENTERPRISE', w / 2, 13, { align: 'center' });
+  pdf.setFontSize(11);
+  pdf.text('PRODUCTION BUNDLE TICKET', w / 2, 20, { align: 'center' });
+  pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 9, 26, w - 18, 28);
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(9);
+  const lines = [
+    `Bundle Code: ${bundleCode}`,
+    `QR Payload: ${qrPayload}`,
+    `Lot: ${String(record.Lot_Number || '—')}`,
+    `Department: ${String(record.Department || '—')}`,
+    `Operation: ${String(record.Operation || '—')}`,
+    `Quantity: ${String(record.Quantity ?? '—')}  |  Pending: ${String(record.Pending_Qty ?? '—')}`,
+    `Status: ${String(record.Status || '—')}`,
+  ];
+  let y = 64;
+  lines.forEach((line) => {
+    pdf.text(line, 10, y, { maxWidth: w - 20 });
+    y += 7;
+  });
+  pdf.save(`${bundleCode.replace(/[^a-z0-9_-]/gi, '-')}-ticket.pdf`);
+}
+
+function BundleScannerPanel({ accessToken, language, onSelectBundle }: {
+  accessToken: string;
+  language: UiLanguage;
+  onSelectBundle: (bundle: ErpRecord) => void;
+}) {
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState<BundleLookupResult | null>(null);
+
+  async function lookup(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmed = code.trim();
+    if (!trimmed) return;
+    setBusy(true);
+    setError('');
+    setResult(null);
+    try {
+      const found = await callErp<BundleLookupResult | null>(accessToken, 'lookupBundleByCode', [trimmed]);
+      if (!found) setError('No bundle found for that code or QR payload.');
+      else setResult(found);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Bundle lookup failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="cutting-report" aria-label="Bundle QR lookup">
+      <div className="cutting-report-head">
+        <div>
+          <p className="eyebrow">{translate(language, 'BUNDLE & QR TRACKING')}</p>
+          <h2>{translate(language, 'Scan or lookup bundle ticket')}</h2>
+        </div>
+        <form className="bundle-scan-form" onSubmit={lookup}>
+          <input
+            type="search"
+            value={code}
+            onChange={(event) => setCode(event.target.value)}
+            placeholder={translate(language, 'Scan QR or enter BND-…')}
+            aria-label={translate(language, 'Bundle code or QR payload')}
+          />
+          <button type="submit" className="button primary compact" disabled={busy || !code.trim()}>
+            <Search size={13} /> {busy ? translate(language, 'Searching…') : translate(language, 'Find bundle')}
+          </button>
+        </form>
+      </div>
+      {error && <div className="table-error compact-error"><span>{error}</span></div>}
+      {result && (
+        <div className="bundle-lookup-result">
+          <div>
+            <b>{String(result.bundle.Bundle_Code || '—')}</b>
+            <small>{result.productName || String(result.bundle.Product_ID || '—')}{result.productSku ? ` · ${result.productSku}` : ''}</small>
+          </div>
+          <span>Qty: <b>{formatCount(Number(result.bundle.Quantity) || 0)}</b></span>
+          <span>Done: <b>{formatCount(Number(result.bundle.Completed_Qty) || 0)}</b></span>
+          <span>Pending: <b>{formatCount(Number(result.bundle.Pending_Qty) || 0)}</b></span>
+          <span>Machine: <b>{result.machineName || '—'}</b></span>
+          <span>Worker: <b>{result.workerName || '—'}</b></span>
+          <div className="bundle-lookup-actions">
+            <button type="button" className="button secondary compact" onClick={() => onSelectBundle(result.bundle)}>{translate(language, 'View details')}</button>
+            <button type="button" className="button secondary compact" onClick={() => { void printBundleTicket(result.bundle); }}><Download size={13} /> {translate(language, 'Ticket PDF')}</button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
 }
 
 async function invalidateModuleQueries(queryClient: ReturnType<typeof useQueryClient>, moduleName: string) {
