@@ -115,10 +115,33 @@ function getConnectionStatus_() {
 
 const OPTIONAL_NEW_TABS_ = ['Sales_Targets', 'Production_Bundles', 'Machine_Maintenance', 'Piece_Rates', 'Purchase_Returns'];
 
+function readSheetRowsMemo_(sheet, sheetName) {
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  const memoKey = sheetName || (typeof sheet.getName === 'function' ? sheet.getName() : '');
+  const canMemo = typeof REQUEST_MEMO_ !== 'undefined' && REQUEST_MEMO_ && REQUEST_MEMO_.sheetRows && memoKey;
+  if (canMemo && REQUEST_MEMO_.sheetRows[memoKey]) {
+    return REQUEST_MEMO_.sheetRows[memoKey];
+  }
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+  if (canMemo) REQUEST_MEMO_.sheetRows[memoKey] = rows;
+  return rows;
+}
+
 function getDashboardSnapshot() {
   const email = getIdentity_();
   const profile = getRoleProfile_(email);
   profile.email = email;
+  const cache = (typeof CacheService !== 'undefined' && typeof CacheService.getScriptCache === 'function')
+    ? CacheService.getScriptCache()
+    : null;
+  const epoch = typeof getDataEpoch_ === 'function' ? getDataEpoch_() : '0';
+  const cacheKey = 'erp-dash:' + profile.role + ':' + email + ':' + epoch;
+  if (cache) {
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      try { return JSON.parse(cached); } catch (error) { /* ignore malformed cache */ }
+    }
+  }
   const access = getPermissionSnapshot_(profile);
   const spreadsheet = getSpreadsheet_();
   const today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
@@ -142,7 +165,7 @@ function getDashboardSnapshot() {
     return sum + (count || 0);
   }, 0) : null;
 
-  return {
+  const snapshot = {
     today: today,
     kpis: {
       totalOrders: totalOrders,
@@ -167,6 +190,11 @@ function getDashboardSnapshot() {
       : null,
     alerts: computeBusinessAlerts_(spreadsheet, access, today),
   };
+  if (cache) {
+    const serialized = JSON.stringify(snapshot);
+    if (serialized.length <= 90000) cache.put(cacheKey, serialized, 20);
+  }
+  return snapshot;
 }
 
 function getProductLabelDownloads(options) {
@@ -415,7 +443,7 @@ function readProductCards_(spreadsheet, canReadInventory, canReadProductImages) 
     const inventorySheet = getDashboardSheet_(spreadsheet, 'Inventory');
     const inventoryHeaders = getHeaderMap_(inventorySheet);
     if (inventorySheet.getLastRow() > 1 && inventoryHeaders.Item_ID && inventoryHeaders.Item_Type && inventoryHeaders.Quantity) {
-      const inventoryRows = inventorySheet.getRange(2, 1, inventorySheet.getLastRow() - 1, inventorySheet.getLastColumn()).getValues();
+      const inventoryRows = readSheetRowsMemo_(inventorySheet, 'Inventory');
       inventoryRows.forEach(function (invRow) {
         const pid = String(invRow[inventoryHeaders.Item_ID - 1]);
         if (!productIds[pid]) return;
@@ -459,7 +487,7 @@ function sumInventoryBalances_(spreadsheet) {
   const sheet = getDashboardSheet_(spreadsheet, 'Inventory');
   const headers = getHeaderMap_(sheet);
   if (!headers.Quantity || sheet.getLastRow() < 2) return 0;
-  const values = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+  const values = readSheetRowsMemo_(sheet, 'Inventory');
   return values.reduce(function (sum, row) {
     return sum
       + (Number(row[headers.Quantity - 1]) || 0)
@@ -471,7 +499,7 @@ function sumTodayProduction_(today, spreadsheet) {
   const sheet = getDashboardSheet_(spreadsheet, 'Production_Entries');
   const headers = getHeaderMap_(sheet);
   if (!headers.Entry_Date || !headers.Quantity || sheet.getLastRow() < 2) return 0;
-  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+  const rows = readSheetRowsMemo_(sheet, 'Production_Entries');
   return rows.reduce(function (sum, row) {
     const date = row[headers.Entry_Date - 1];
     const dateKey = date instanceof Date
@@ -486,12 +514,8 @@ function getProductionSummary_(today, spreadsheet) {
   const batchSheet = getDashboardSheet_(spreadsheet, 'Production_Batches');
   const entryHeaders = getHeaderMap_(entrySheet);
   const batchHeaders = getHeaderMap_(batchSheet);
-  const entryRows = entrySheet.getLastRow() > 1
-    ? entrySheet.getRange(2, 1, entrySheet.getLastRow() - 1, entrySheet.getLastColumn()).getValues()
-    : [];
-  const batchRows = batchSheet.getLastRow() > 1
-    ? batchSheet.getRange(2, 1, batchSheet.getLastRow() - 1, batchSheet.getLastColumn()).getValues()
-    : [];
+  const entryRows = readSheetRowsMemo_(entrySheet, 'Production_Entries');
+  const batchRows = readSheetRowsMemo_(batchSheet, 'Production_Batches');
 
   const todayEntries = entryRows.filter(function (row) {
     const date = row[entryHeaders.Entry_Date - 1];
@@ -664,7 +688,7 @@ function readLookupRows_(spreadsheet, sheetName, fields) {
   const sheet = spreadsheet.getSheetByName(sheetName);
   if (!sheet || sheet.getLastRow() < 2) return {};
   const headers = getHeaderMap_(sheet);
-  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+  const rows = readSheetRowsMemo_(sheet, sheetName);
   const lookup = {};
   rows.forEach(function (row) {
     const id = String(row[headers.ID - 1] || '');
@@ -1037,7 +1061,7 @@ function getPlatformCounts_(spreadsheet) {
     return { name: name, orders: 0, pending: 0, ready: 0, dispatched: 0, returns: 0 };
   });
   if (!headers.Marketplace || sheet.getLastRow() < 2) return result;
-  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+  const rows = readSheetRowsMemo_(sheet, 'Marketplace_Orders');
   rows.forEach(function (row) {
     const platform = result.filter(function (item) {
       return item.name.toLowerCase() === String(row[headers.Marketplace - 1]).toLowerCase();
@@ -1065,7 +1089,9 @@ function searchRecords(sheetName, query, options) {
   const settings = options || {};
   const offset = Math.max(0, Number(settings.offset) || 0);
   const limit = Math.min(200, Math.max(1, Number(settings.limit) || 100));
-  const revision = PropertiesService.getScriptProperties().getProperty('DATA_REVISION_' + moduleName) || '0';
+  const revision = typeof getDataRevision_ === 'function'
+    ? getDataRevision_(moduleName)
+    : (PropertiesService.getScriptProperties().getProperty('DATA_REVISION_' + moduleName) || '0');
   const cache = CacheService.getScriptCache();
   const cacheKey = getListCacheKey_(moduleName, revision, { _search: search }, offset, limit);
   const cached = cache.get(cacheKey);
@@ -1497,7 +1523,7 @@ function computeBusinessAlerts_(spreadsheet, access, today) {
       const invHeaders = getHeaderMap_(invSheet);
       if (invHeaders.Item_Type && invHeaders.Item_ID && invHeaders.Quantity) {
         balanceByKey = {};
-        invSheet.getRange(2, 1, invSheet.getLastRow() - 1, invSheet.getLastColumn()).getValues().forEach(function (row) {
+        readSheetRowsMemo_(invSheet, 'Inventory').forEach(function (row) {
           const key = String(row[invHeaders.Item_Type - 1] || '').toUpperCase() + ':' + String(row[invHeaders.Item_ID - 1] || '');
           balanceByKey[key] = (balanceByKey[key] || 0) + (Number(row[invHeaders.Quantity - 1]) || 0);
         });
@@ -1551,7 +1577,7 @@ function computeBusinessAlerts_(spreadsheet, access, today) {
     if (prodSheet && prodSheet.getLastRow() > 1) {
       const prodHeaders = getHeaderMap_(prodSheet);
       if (prodHeaders.Cost_Price) {
-        prodSheet.getRange(2, 1, prodSheet.getLastRow() - 1, prodSheet.getLastColumn()).getValues().forEach(function (row) {
+        readSheetRowsMemo_(prodSheet, 'Products').forEach(function (row) {
           const id = String(row[prodHeaders.ID - 1] || '');
           const qty = balanceByKey['PRODUCT:' + id] || 0;
           const cost = Number(row[prodHeaders.Cost_Price - 1]);
@@ -1610,7 +1636,7 @@ function computeBusinessAlerts_(spreadsheet, access, today) {
       let pendingBatches = 0;
       if (batchSheet.getLastRow() > 1) {
         const bHeaders = getHeaderMap_(batchSheet);
-        batchSheet.getRange(2, 1, batchSheet.getLastRow() - 1, batchSheet.getLastColumn()).getValues().forEach(function (row) {
+        readSheetRowsMemo_(batchSheet, 'Production_Batches').forEach(function (row) {
           const status = bHeaders.Status ? String(row[bHeaders.Status - 1] || '').toUpperCase() : '';
           const target = bHeaders.Target_Qty ? Number(row[bHeaders.Target_Qty - 1]) || 0 : 0;
           const actual = bHeaders.Actual_Qty ? Number(row[bHeaders.Actual_Qty - 1]) || 0 : 0;
@@ -1649,7 +1675,7 @@ function computeBusinessAlerts_(spreadsheet, access, today) {
       const mAlerts = [];
       if (mSheet.getLastRow() > 1) {
         const mHeaders = getHeaderMap_(mSheet);
-        mSheet.getRange(2, 1, mSheet.getLastRow() - 1, mSheet.getLastColumn()).getValues().forEach(function (row) {
+        readSheetRowsMemo_(mSheet, 'Machines').forEach(function (row) {
           const status = mHeaders.Status ? String(row[mHeaders.Status - 1] || '').toUpperCase() : '';
           const nextMaintRaw = mHeaders.Next_Maintenance_Date ? row[mHeaders.Next_Maintenance_Date - 1] : '';
           const nextMaint = nextMaintRaw instanceof Date

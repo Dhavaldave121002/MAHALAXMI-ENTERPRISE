@@ -49,7 +49,8 @@ export default function AuthorizedImagePreview({
       return decodeAuthorizedImagePreview(preview);
     },
     enabled: Boolean(fileId) && isVisible,
-    staleTime: 5 * 60 * 1000,
+    staleTime: 15 * 60 * 1000,
+    gcTime: 30 * 60 * 1000,
     retry: false,
   });
   const [previewUrl, setPreviewUrl] = useState('');

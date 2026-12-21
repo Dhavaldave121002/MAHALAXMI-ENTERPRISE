@@ -62,6 +62,7 @@ type SaveInput = {
   record: ErpRecord;
   files: File[];
   purpose: string;
+  keepOpen?: boolean;
 };
 
 export default function ModuleScreen({ moduleName, initialSearch = '', accessToken, bootstrap, language, onBack }: Props) {
@@ -169,8 +170,23 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
         : callErp<RecordPage>(accessToken, 'listRecords', [moduleName, options], signal);
     },
     enabled: !hasLocalCategorySearch,
-    placeholderData: (previous) => moduleName === 'Products' ? undefined : previous,
+    placeholderData: (previous) => previous,
   });
+
+  // Prefetch next page in background so clicking Next is instant
+  useEffect(() => {
+    if (hasLocalCategorySearch || !recordsQuery.data) return;
+    const nextOffset = (page + 1) * PAGE_SIZE;
+    if (nextOffset >= recordsQuery.data.total) return;
+    const nextOptions = { offset: nextOffset, limit: PAGE_SIZE, ...(productFilters ? { filters: productFilters } : {}) };
+    void queryClient.prefetchQuery({
+      queryKey: ['records', moduleName, debouncedSearch, categoryFilter, page + 1],
+      queryFn: ({ signal }) => debouncedSearch
+        ? callErp<RecordPage>(accessToken, 'searchRecords', [moduleName, debouncedSearch, nextOptions], signal)
+        : callErp<RecordPage>(accessToken, 'listRecords', [moduleName, nextOptions], signal),
+      staleTime: 45_000,
+    });
+  }, [accessToken, categoryFilter, debouncedSearch, hasLocalCategorySearch, moduleName, page, productFilters, queryClient, recordsQuery.data]);
   const categoryImagesQuery = useQuery({
     queryKey: ['product-category-images', cacheScope],
     queryFn: ({ signal }) => loadCategoryImages(accessToken, signal),
@@ -196,11 +212,14 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
   const visibleEnd = Math.min(offset + records.length, total);
   const hasProductFilters = moduleName === 'Products' && Boolean(searchText.trim() || categoryFilter);
 
+  const [editorResetKey, setEditorResetKey] = useState(0);
+  const [stickyDefaults, setStickyDefaults] = useState<Record<string, string>>({});
+
   const saveMutation = useMutation({
     mutationFn: async (input: SaveInput) => {
       const files: File[] = [];
       for (const file of input.files) files.push(await prepareFileForUpload(file));
-      const saved = await callErp<{ id: string; record: ErpRecord }>(accessToken, 'saveRecord', [{
+      const saved = await callErp<{ id: string; record: ErpRecord; action?: string }>(accessToken, 'saveRecord', [{
         sheetName: moduleName,
         record: input.record,
         ...(editing?.Updated_At ? { expectedUpdatedAt: String(editing.Updated_At) } : {}),
@@ -225,44 +244,78 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
           break;
         }
       }
-      return { ...saved, uploaded, uploadFailure };
+      return { ...saved, uploaded, uploadFailure, keepOpen: Boolean(input.keepOpen), submitted: input.record };
     },
-    onSuccess: async (result) => {
-      setShowEditor(false);
-      setEditing(null);
+    onSuccess: (result) => {
+      // Update cached table pages immediately after server confirmation (0ms visual update)
+      if (result.record && result.id) {
+        const isUpdate = result.action === 'UPDATE' || Boolean(editing?.ID);
+        queryClient.setQueriesData<RecordPage>({ queryKey: ['records', moduleName] }, (current) => {
+          if (!current) return current;
+          if (isUpdate) {
+            return {
+              ...current,
+              records: current.records.map((row) => String(row.ID) === String(result.id) ? result.record : row),
+            };
+          }
+          const alreadyPresent = current.records.some((row) => String(row.ID) === String(result.id));
+          if (alreadyPresent) return current;
+          return {
+            ...current,
+            total: current.total + 1,
+            records: current.offset === 0
+              ? [result.record, ...current.records].slice(0, current.limit)
+              : current.records,
+          };
+        });
+      }
+
+      if (result.keepOpen && !editing?.ID) {
+        const nextSticky: Record<string, string> = {};
+        ['Entry_Date', 'Operator_Name', 'Department', 'Shift', 'Product_ID', 'Unit', 'Order_Module', 'Order_Date', 'Platform', 'Machine_ID', 'Batch_ID', 'Status']
+          .forEach((field) => {
+            const value = result.submitted[field];
+            if (value !== undefined && value !== null && String(value) !== '') {
+              nextSticky[field] = String(value);
+            }
+          });
+        setStickyDefaults(nextSticky);
+        setEditorResetKey((value) => value + 1);
+      } else {
+        setShowEditor(false);
+        setEditing(null);
+        setStickyDefaults({});
+      }
+
       setNotice(result.uploadFailure
         ? { type: 'error', text: `${moduleName.replace(/_/g, ' ')} record saved, but an attachment failed to upload (${result.uploadFailure}). Edit the record to retry.` }
-        : { type: 'success', text: `${moduleName.replace(/_/g, ' ')} record saved${result.uploaded ? `; ${result.uploaded} file(s) uploaded` : ''}.` });
-      await invalidateModuleQueries(queryClient, moduleName);
+        : { type: 'success', text: `${moduleName.replace(/_/g, ' ')} record saved${result.uploaded ? `; ${result.uploaded} file(s) uploaded` : ''}${result.keepOpen && !editing?.ID ? ' — ready for next entry.' : '.'}` });
+
+      // Refresh dependent queries in the background without blocking UI
+      void invalidateModuleQueries(queryClient, moduleName);
       if (moduleName === 'Products') {
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: ['products-by-category'] }),
-          queryClient.invalidateQueries({ queryKey: ['production-product-options'] }),
-          queryClient.invalidateQueries({ queryKey: ['inventory-item-options'] }),
-          queryClient.invalidateQueries({ queryKey: ['sales-order-item-options'] }),
-          queryClient.invalidateQueries({ queryKey: ['cutting-report'] }),
-        ]);
+        void queryClient.invalidateQueries({ queryKey: ['products-by-category'] });
+        void queryClient.invalidateQueries({ queryKey: ['production-product-options'] });
+        void queryClient.invalidateQueries({ queryKey: ['inventory-item-options'] });
+        void queryClient.invalidateQueries({ queryKey: ['sales-order-item-options'] });
+        void queryClient.invalidateQueries({ queryKey: ['cutting-report'] });
       }
       if (moduleName === 'Product_Categories') {
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: ['product-category-images'] }),
-          queryClient.invalidateQueries({ queryKey: ['product-category-options'] }),
-        ]);
+        void queryClient.invalidateQueries({ queryKey: ['product-category-images'] });
+        void queryClient.invalidateQueries({ queryKey: ['product-category-options'] });
       }
       if (moduleName === 'Cutting_Entries') {
-        await queryClient.invalidateQueries({ queryKey: ['cutting-report'] });
+        void queryClient.invalidateQueries({ queryKey: ['cutting-report'] });
       }
       if (moduleName === 'Production_Entries' || moduleName === 'Piece_Rates') {
-        await queryClient.invalidateQueries({ queryKey: ['worker-earnings-report'] });
+        void queryClient.invalidateQueries({ queryKey: ['worker-earnings-report'] });
       }
       if (['Sales_Order_Items', 'D2C_Orders', 'Marketplace_Orders', 'B2B_Orders', 'Expenses', 'Purchase_Orders'].includes(moduleName)) {
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: ['monthly-profit-and-loss'] }),
-          queryClient.invalidateQueries({ queryKey: ['monthly-gst-summary'] }),
-        ]);
+        void queryClient.invalidateQueries({ queryKey: ['monthly-profit-and-loss'] });
+        void queryClient.invalidateQueries({ queryKey: ['monthly-gst-summary'] });
       }
       if (moduleName === 'Finance' || moduleName === 'Expenses') {
-        await queryClient.invalidateQueries({ queryKey: ['monthly-accounting'] });
+        void queryClient.invalidateQueries({ queryKey: ['monthly-accounting'] });
       }
     },
     onError: (error) => {
@@ -282,37 +335,38 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
       sheetName: moduleName,
       recordId: String(record.ID),
     }]),
-    onSuccess: async () => {
+    onSuccess: (result) => {
+      // Remove row from cached table immediately after server confirms deletion
+      queryClient.setQueriesData<RecordPage>({ queryKey: ['records', moduleName] }, (current) => {
+        if (!current) return current;
+        const nextRecords = current.records.filter((row) => String(row.ID) !== String(result.id));
+        if (nextRecords.length === current.records.length) return current;
+        return { ...current, total: Math.max(0, current.total - 1), records: nextRecords };
+      });
       setNotice({ type: 'success', text: 'Record deleted successfully.' });
-      await invalidateModuleQueries(queryClient, moduleName);
+      void invalidateModuleQueries(queryClient, moduleName);
       if (moduleName === 'Products') {
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: ['products-by-category'] }),
-          queryClient.invalidateQueries({ queryKey: ['production-product-options'] }),
-          queryClient.invalidateQueries({ queryKey: ['inventory-item-options'] }),
-          queryClient.invalidateQueries({ queryKey: ['sales-order-item-options'] }),
-        ]);
+        void queryClient.invalidateQueries({ queryKey: ['products-by-category'] });
+        void queryClient.invalidateQueries({ queryKey: ['production-product-options'] });
+        void queryClient.invalidateQueries({ queryKey: ['inventory-item-options'] });
+        void queryClient.invalidateQueries({ queryKey: ['sales-order-item-options'] });
       }
       if (moduleName === 'Product_Categories') {
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: ['product-category-images'] }),
-          queryClient.invalidateQueries({ queryKey: ['product-category-options'] }),
-        ]);
+        void queryClient.invalidateQueries({ queryKey: ['product-category-images'] });
+        void queryClient.invalidateQueries({ queryKey: ['product-category-options'] });
       }
       if (moduleName === 'Cutting_Entries') {
-        await queryClient.invalidateQueries({ queryKey: ['cutting-report'] });
+        void queryClient.invalidateQueries({ queryKey: ['cutting-report'] });
       }
       if (moduleName === 'Production_Entries' || moduleName === 'Piece_Rates') {
-        await queryClient.invalidateQueries({ queryKey: ['worker-earnings-report'] });
+        void queryClient.invalidateQueries({ queryKey: ['worker-earnings-report'] });
       }
       if (['Sales_Order_Items', 'D2C_Orders', 'Marketplace_Orders', 'B2B_Orders', 'Expenses', 'Purchase_Orders'].includes(moduleName)) {
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: ['monthly-profit-and-loss'] }),
-          queryClient.invalidateQueries({ queryKey: ['monthly-gst-summary'] }),
-        ]);
+        void queryClient.invalidateQueries({ queryKey: ['monthly-profit-and-loss'] });
+        void queryClient.invalidateQueries({ queryKey: ['monthly-gst-summary'] });
       }
       if (moduleName === 'Finance' || moduleName === 'Expenses') {
-        await queryClient.invalidateQueries({ queryKey: ['monthly-accounting'] });
+        void queryClient.invalidateQueries({ queryKey: ['monthly-accounting'] });
       }
     },
     onError: (error) => setNotice({
@@ -433,8 +487,8 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
     return ['ID', ...preferred.slice(0, 5)];
   }, [schema]);
 
-  function saveRecord(record: ErpRecord, files: File[], purpose: string) {
-    saveMutation.mutate({ record, files, purpose });
+  function saveRecord(record: ErpRecord, files: File[], purpose: string, keepOpen = false) {
+    saveMutation.mutate({ record, files, purpose, keepOpen });
   }
 
   function downloadCsv(exportRecords: ErpRecord[], filename: string) {
@@ -786,6 +840,7 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
       </section>
 
       {showEditor && <RecordEditor
+        key={`${moduleName}-${String(editing?.ID || 'new')}-${editorResetKey}`}
         accessToken={accessToken}
         cacheScope={`${bootstrap.user}:${bootstrap.role}`}
         moduleName={moduleName}
@@ -793,9 +848,10 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
         schema={schema}
         required={required}
         record={editing}
+        initialDefaults={editing ? undefined : stickyDefaults}
         allowUploads={canUpload}
         busy={saveMutation.isPending}
-        onClose={() => { if (!saveMutation.isPending) { setShowEditor(false); setEditing(null); } }}
+        onClose={() => { if (!saveMutation.isPending) { setShowEditor(false); setEditing(null); setStickyDefaults({}); } }}
         onSave={saveRecord}
       />}
       {showUserProvisionEditor && <UserProvisionEditor
@@ -992,7 +1048,7 @@ function ProductPicker({ id, value, options, required, disabled, language, acces
   );
 }
 
-function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, required, record, allowUploads, busy, onClose, onSave }: {
+function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, required, record, initialDefaults, allowUploads, busy, onClose, onSave }: {
   accessToken: string;
   cacheScope: string;
   moduleName: string;
@@ -1000,17 +1056,18 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
   schema: string[];
   required: string[];
   record: ErpRecord | null;
+  initialDefaults?: Record<string, string>;
   allowUploads: boolean;
   busy: boolean;
   onClose: () => void;
-  onSave: (record: ErpRecord, files: File[], purpose: string) => void;
+  onSave: (record: ErpRecord, files: File[], purpose: string, keepOpen?: boolean) => void;
 }) {
   const [values, setValues] = useState<Record<string, string>>(() => {
     const result: Record<string, string> = {};
     schema.forEach((field) => {
       if (!SERVER_FIELDS.has(field) && !isLedgerStockField(moduleName, field)) {
         const value = record?.[field];
-        result[field] = value == null ? '' : String(value);
+        result[field] = value == null ? (initialDefaults?.[field] || '') : String(value);
       }
     });
     if (!record && moduleName === 'Sales_Order_Items') {
@@ -1018,13 +1075,14 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
         .forEach((field) => { result[field] = '0'; });
     }
     if (!record && moduleName === 'Cutting_Entries') {
-      result.Unit = 'pcs';
-      result.Entry_Date = getLocalDateString();
+      if (!result.Unit) result.Unit = 'pcs';
+      if (!result.Entry_Date) result.Entry_Date = getLocalDateString();
     }
     if (!record && schema.includes('Status') && !result.Status) result.Status = 'ACTIVE';
-    if (!record && schema.includes('Idempotency_Key') && !result.Idempotency_Key) result.Idempotency_Key = newIdempotencyKey();
+    if (!record && schema.includes('Idempotency_Key')) result.Idempotency_Key = newIdempotencyKey();
     return result;
   });
+  const [keepOpenOnSubmit, setKeepOpenOnSubmit] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   const [validationError, setValidationError] = useState('');
   const [purpose, setPurpose] = useState(moduleName === 'Product_Categories' ? 'category' : 'product');
@@ -1035,18 +1093,21 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
     queryKey: ['sales-order-item-options', cacheScope, moduleName],
     queryFn: ({ signal }) => callErp<SalesOrderItemOptions>(accessToken, 'getSalesOrderItemOptions', [], signal),
     enabled: moduleName === 'Sales_Order_Items',
+    staleTime: 2 * 60_000,
     retry: false,
   });
   const categoryOptionsQuery = useQuery({
     queryKey: ['product-category-options', cacheScope],
     queryFn: ({ signal }) => loadProductCategoryOptions(accessToken, signal),
     enabled: moduleName === 'Products',
+    staleTime: 2 * 60_000,
     retry: false,
   });
   const productionProductOptionsQuery = useQuery({
     queryKey: ['production-product-options', cacheScope],
     queryFn: ({ signal }) => loadProductionProductOptions(accessToken, signal),
     enabled: ['Production_Entries', 'Cutting_Entries', 'Product_Listings', 'Production_Bundles', 'Production_Batches', 'Production_Plans', 'Piece_Rates', 'QC_Inspections'].includes(moduleName),
+    staleTime: 2 * 60_000,
     retry: false,
   });
   const categoryOptions = (categoryOptionsQuery.data || []).filter(
@@ -1101,7 +1162,7 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
     if (moduleName === 'Cutting_Entries' && !record) clean.Idempotency_Key = values.Idempotency_Key || newIdempotencyKey();
     if (moduleName === 'Production_Bundles' && !record) clean.Idempotency_Key = values.Idempotency_Key || newIdempotencyKey();
     if (record?.ID) clean.ID = record.ID;
-    onSave(clean, files, purpose);
+    onSave(clean, files, purpose, !record && keepOpenOnSubmit);
   }
 
   return <Modal language={language} title={`${translate(language, record ? 'Edit record' : 'New record')} · ${translate(language, moduleName.replace(/_/g, ' '))}`} onClose={onClose} wide>
@@ -1302,7 +1363,11 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
         {isLedgerStockField(moduleName, 'Stock_Qty') && <div className="field full"><span className="helper-text">{translate(language, 'Stock is written only through the centralized inventory ledger.')}</span></div>}
         {moduleName === 'Design_Tasks' && <div className="field full"><span className="helper-text">{translate(language, 'Each design upload is versioned and linked to this task. Approval actions remain in the Approvals module.')}</span></div>}
       </div>
-      <footer className="modal-actions"><button type="button" className="button secondary" onClick={onClose} disabled={busy}>{translate(language, 'Cancel')}</button><button type="submit" className="button primary" disabled={busy}><Check size={14} />{translate(language, busy ? 'Saving…' : 'Save record')}</button></footer>
+      <footer className="modal-actions">
+        <button type="button" className="button secondary" onClick={onClose} disabled={busy}>{translate(language, 'Cancel')}</button>
+        {!record && <button type="submit" className="button secondary" disabled={busy} onClick={() => setKeepOpenOnSubmit(true)}>{translate(language, busy && keepOpenOnSubmit ? 'Saving…' : 'Save & add another')}</button>}
+        <button type="submit" className="button primary" disabled={busy} onClick={() => setKeepOpenOnSubmit(false)}><Check size={14} />{translate(language, busy && !keepOpenOnSubmit ? 'Saving…' : 'Save record')}</button>
+      </footer>
     </form>
   </Modal>;
 }
@@ -1453,6 +1518,7 @@ function InventoryItemPicker({ accessToken, cacheScope, language, itemType, valu
   const query = useQuery({
     queryKey: ['inventory-item-options', accessToken, itemType],
     queryFn: ({ signal }) => callErp<InventoryItemOption[]>(accessToken, 'getInventoryItemOptions', [itemType], signal),
+    staleTime: 2 * 60_000,
   });
   const label = products ? 'Select product by SKU and name' : 'Select raw material by code and name';
   const placeholder = products ? 'Choose a product' : 'Choose a raw material';

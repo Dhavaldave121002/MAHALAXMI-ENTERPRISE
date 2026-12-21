@@ -44,7 +44,7 @@ import { DELIVERY_PARTNERS } from './deliveryPartners';
 import HelpGuide from './HelpGuide';
 import LanguagePicker from './LanguagePicker';
 import { guideSteps, savedLanguage, translate, type UiLanguage } from './i18n';
-import type { Bootstrap, ConnectionItem, DashboardSnapshot, GstSummary, MonthlyAccountingPage, MonthlyProfitAndLoss, ProductionSummary, ProductCard as ProductRecord } from './types';
+import type { Bootstrap, ConnectionItem, DashboardSnapshot, GstSummary, MonthlyAccountingPage, MonthlyProfitAndLoss, ProductionSummary, ProductCard as ProductRecord, RecordPage } from './types';
 
 const ModuleScreen = lazy(() => import('./ModuleScreen'));
 const ProductLabelsPanel = lazy(() => import('./ProductLabelsPanel'));
@@ -303,6 +303,16 @@ export default function App() {
     setPage('module');
   }
 
+  function prefetchModule(name: string) {
+    if (!accessToken || !bootstrap?.modules.includes(name)) return;
+    void import('./ModuleScreen');
+    void queryClient.prefetchQuery({
+      queryKey: ['records', name, '', '', 0],
+      queryFn: ({ signal }) => callErp<RecordPage>(accessToken, 'listRecords', [name, { offset: 0, limit: 25 }], signal),
+      staleTime: 45_000,
+    });
+  }
+
   async function onSignIn(email: string, password: string) {
     const session = await signInWithEmail(email, password);
     setAccessToken(session.accessToken);
@@ -405,6 +415,7 @@ export default function App() {
                 departments={accessibleDepartments}
                 onOpenDepartment={(name) => { setDepartment(name); setPage('department'); }}
                 onOpenModule={showModule}
+                onPrefetchModule={prefetchModule}
               />
             </>}
 
@@ -416,6 +427,7 @@ export default function App() {
                 snapshot={snapshot}
                 language={language}
                 onOpenModule={showModule}
+                onPrefetchModule={prefetchModule}
               />
             )}
 
@@ -500,7 +512,7 @@ function SignInScreen({ onSignIn, configurationMissing, serviceError, language, 
   );
 }
 
-function Overview({ bootstrap, snapshot, snapshotLoading, snapshotError, accessToken, language, departments, onOpenDepartment, onOpenModule }: {
+function Overview({ bootstrap, snapshot, snapshotLoading, snapshotError, accessToken, language, departments, onOpenDepartment, onOpenModule, onPrefetchModule }: {
   bootstrap: Bootstrap;
   snapshot?: DashboardSnapshot;
   snapshotLoading: boolean;
@@ -510,6 +522,7 @@ function Overview({ bootstrap, snapshot, snapshotLoading, snapshotError, accessT
   departments: Array<(typeof DEPARTMENTS)[number] & { visibleModules: string[] }>;
   onOpenDepartment: (name: string) => void;
   onOpenModule: (name: string, initialSearch?: string) => void;
+  onPrefetchModule: (name: string) => void;
 }) {
   const [accountingMonth, setAccountingMonth] = useState(getCurrentMonth);
   const [accountingPage, setAccountingPage] = useState(0);
@@ -718,7 +731,7 @@ function Overview({ bootstrap, snapshot, snapshotLoading, snapshotError, accessT
             const accessLabel = item.module === 'Inventory_Transactions'
               ? 'Create only'
               : canCreate && canUpdate ? 'Create / update' : canCreate ? 'Create only' : canUpdate ? 'Update only' : 'View only';
-            return <button className="module-card" key={item.module} onClick={() => onOpenModule(item.module)}>
+            return <button className="module-card" key={item.module} onMouseEnter={() => onPrefetchModule(item.module)} onFocus={() => onPrefetchModule(item.module)} onClick={() => onOpenModule(item.module)}>
               <span className="module-icon"><ModuleIcon name={item.module} /></span>
               <span><b>{item.module.replace(/_/g, ' ')}</b><small>{item.description} {accessLabel}</small></span>
               <span className="module-count">{formatNumber(snapshot?.counts[item.module])}</span>
@@ -928,13 +941,14 @@ function DeferredProductLabelsPanel({ accessToken, cacheScope, language, canUplo
   );
 }
 
-function DepartmentView({ name, department, bootstrap, snapshot, language, onOpenModule }: {
+function DepartmentView({ name, department, bootstrap, snapshot, language, onOpenModule, onPrefetchModule }: {
   name: string;
   department?: (typeof DEPARTMENTS)[number] & { visibleModules: string[] };
   bootstrap: Bootstrap;
   snapshot?: DashboardSnapshot;
   language: UiLanguage;
   onOpenModule: (name: string, initialSearch?: string) => void;
+  onPrefetchModule: (name: string) => void;
 }) {
   if (!department) return <ErrorState message="This dashboard is not available for your role." />;
   const metrics = department.metrics.map((module) => ({
@@ -955,7 +969,7 @@ function DepartmentView({ name, department, bootstrap, snapshot, language, onOpe
       <SectionHeading icon={LayoutDashboard} title={translate(language, 'Modules')} description={translate(language, 'Open a record list to search, create, update or review authorized records.')} />
       <div className="module-grid department-module-grid">
         {department.visibleModules.map((module) => (
-          <button className="module-card department-module-card" key={module} onClick={() => onOpenModule(module)}>
+          <button className="module-card department-module-card" key={module} onMouseEnter={() => onPrefetchModule(module)} onFocus={() => onPrefetchModule(module)} onClick={() => onOpenModule(module)}>
             <span className="department-module-top">
               <span className="module-icon"><ModuleIcon name={module} /></span>
               <span className="module-count"><b>{formatNumber(snapshot?.counts[module])}</b><small>{translate(language, 'records')}</small></span>

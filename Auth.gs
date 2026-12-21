@@ -183,6 +183,17 @@ function authenticateErpUser_(email, password) {
   }
 }
 
+function getAuthSessionCache_() {
+  return (typeof CacheService !== 'undefined' && typeof CacheService.getScriptCache === 'function')
+    ? CacheService.getScriptCache()
+    : null;
+}
+
+function invalidateSessionCache_(sessionId) {
+  const cache = getAuthSessionCache_();
+  if (cache && sessionId) cache.remove('erp-sid:' + String(sessionId));
+}
+
 function refreshErpSession_(refreshToken) {
   if (typeof refreshToken !== 'string' || refreshToken.length < 32 || refreshToken.length > 256) {
     return { authenticated: false };
@@ -198,23 +209,34 @@ function refreshErpSession_(refreshToken) {
     const status = String(values[columns.Status - 1] || '').toUpperCase();
     const expiresAt = values[columns.Expires_At - 1];
     const email = normalizeAuthEmail_(values[columns.Email - 1]);
+    const sessionId = String(values[columns.Session_ID - 1] || '');
     if (status !== 'ACTIVE' || !(expiresAt instanceof Date) || expiresAt.getTime() <= Date.now()) {
       sheet.getRange(row, columns.Status).setValue('EXPIRED');
+      invalidateSessionCache_(sessionId);
       return { authenticated: false };
     }
     try {
       getRoleProfile_(email);
     } catch (error) {
       sheet.getRange(row, columns.Status).setValue('REVOKED');
+      invalidateSessionCache_(sessionId);
       return { authenticated: false };
     }
     const nextRefreshToken = createRandomToken_();
     const nextExpiry = new Date(Date.now() + REFRESH_TOKEN_TTL_DAYS_ * 24 * 60 * 60 * 1000);
     sheet.getRange(row, columns.Refresh_Token_Hash).setValue(hashRefreshToken_(nextRefreshToken));
     sheet.getRange(row, columns.Expires_At).setValue(nextExpiry);
+    const cache = getAuthSessionCache_();
+    if (cache && sessionId) {
+      cache.put('erp-sid:' + sessionId, JSON.stringify({
+        email: email,
+        status: 'ACTIVE',
+        expiresAt: nextExpiry.getTime(),
+      }), 25);
+    }
     return {
       authenticated: true,
-      accessToken: createAccessToken_(email, String(values[columns.Session_ID - 1])),
+      accessToken: createAccessToken_(email, sessionId),
       refreshToken: nextRefreshToken,
       email: email,
     };
@@ -231,7 +253,11 @@ function revokeErpSession_(refreshToken) {
     const sheet = getPrivateAuthSheet_('Auth_Sessions');
     const columns = getHeaderMap_(sheet);
     const row = findSheetRowByValue_(sheet, 'Refresh_Token_Hash', hashRefreshToken_(refreshToken), true);
-    if (row) sheet.getRange(row, columns.Status).setValue('REVOKED');
+    if (row) {
+      const sessionId = String(sheet.getRange(row, columns.Session_ID).getValue() || '');
+      sheet.getRange(row, columns.Status).setValue('REVOKED');
+      invalidateSessionCache_(sessionId);
+    }
     return { signedOut: true };
   } finally {
     lock.releaseLock();
@@ -276,9 +302,23 @@ function verifyErpAccessToken_(token) {
   }
 
   const email = normalizeAuthEmail_(claims.sub);
+  const sid = String(claims.sid);
+  const cache = getAuthSessionCache_();
+  const cacheKey = 'erp-sid:' + sid;
+  if (cache) {
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      try {
+        const entry = JSON.parse(cached);
+        if (entry.email === email && entry.status === 'ACTIVE' && Number(entry.expiresAt) > Date.now()) {
+          return { email: email };
+        }
+      } catch (error) { /* fall through to sheet */ }
+    }
+  }
   const sheet = getPrivateAuthSheet_('Auth_Sessions');
   const columns = getHeaderMap_(sheet);
-  const row = findSheetRowByValue_(sheet, 'Session_ID', String(claims.sid), true);
+  const row = findSheetRowByValue_(sheet, 'Session_ID', sid, true);
   if (!row) throw authError_('Your ERP session is no longer active. Please sign in again.', 'UNAUTHENTICATED');
   const values = sheet.getRange(row, 1, 1, sheet.getLastColumn()).getValues()[0];
   const expiresAt = values[columns.Expires_At - 1];
@@ -287,6 +327,13 @@ function verifyErpAccessToken_(token) {
     || !(expiresAt instanceof Date)
     || expiresAt.getTime() <= Date.now()) {
     throw authError_('Your ERP session is no longer active. Please sign in again.', 'UNAUTHENTICATED');
+  }
+  if (cache) {
+    cache.put(cacheKey, JSON.stringify({
+      email: email,
+      status: 'ACTIVE',
+      expiresAt: expiresAt.getTime(),
+    }), 25);
   }
   return { email: email };
 }
@@ -433,6 +480,7 @@ function revokeAllErpSessions_(email) {
     if (normalizeAuthEmail_(row[columns.Email - 1]) === email
       && String(row[columns.Status - 1]).toUpperCase() === 'ACTIVE') {
       sheet.getRange(index + 2, columns.Status).setValue('REVOKED');
+      invalidateSessionCache_(row[columns.Session_ID - 1]);
     }
   });
 }

@@ -361,11 +361,16 @@ function saveRecord(payload) {
     }
   }
   const id = record.ID ? String(record.ID) : Utilities.getUuid();
-  const existingRow = findRowById_(sheet, id);
-  if (record.ID && !existingRow) throw new Error('Record ID does not exist; omit ID to create a record.');
+  const isUpdate = Boolean(record.ID);
+  const existingRow = isUpdate ? findRowById_(sheet, id) : 0;
+  if (isUpdate && !existingRow) throw new Error('Record ID does not exist; omit ID to create a record.');
   if (existingRow && APPEND_ONLY_SHEETS.indexOf(sheetName) !== -1) {
     throw new Error(sheetName + ' is append-only.');
   }
+  const existingRecord = existingRow ? getRowObject_(sheet, existingRow, headers) : null;
+  const existingValueOf = function (field) {
+    return existingRecord ? existingRecord[field] : undefined;
+  };
   const allowedFields = Object.keys(headers);
   const protectedFields = ['Created_At', 'Updated_At', 'Employee_ID', 'Unit_Cost_Price'];
   Object.keys(record).forEach(function (field) {
@@ -385,11 +390,11 @@ function saveRecord(payload) {
     cleanRecord.Bundle_Code = generateBundleCode_(id);
   }
   if (sheetName === 'Production_Bundles' && !String(cleanRecord.QR_Payload || '').trim() && (cleanRecord.Bundle_Code || existingRow)) {
-    const bundleCode = cleanRecord.Bundle_Code || getCurrentRecordValue_(sheet, existingRow, headers.Bundle_Code);
+    const bundleCode = cleanRecord.Bundle_Code || existingValueOf('Bundle_Code');
     if (bundleCode && headers.QR_Payload) cleanRecord.QR_Payload = 'MLX-BUNDLE:' + String(bundleCode).trim();
   }
   if (sheetName === 'Products') {
-    const currentCost = existingRow ? getCurrentRecordValue_(sheet, existingRow, headers.Cost_Price) : undefined;
+    const currentCost = existingRow ? existingValueOf('Cost_Price') : undefined;
     const costValue = cleanRecord.Cost_Price !== undefined ? cleanRecord.Cost_Price : currentCost;
     const hasCost = costValue !== undefined && costValue !== null && String(costValue).trim() !== '';
     const costPrice = hasCost ? Number(costValue) : null;
@@ -398,16 +403,16 @@ function saveRecord(payload) {
     }
   }
   if (sheetName === 'Expenses') {
-    const currentAmount = existingRow ? getCurrentRecordValue_(sheet, existingRow, headers.Amount) : undefined;
+    const currentAmount = existingRow ? existingValueOf('Amount') : undefined;
     const amount = Number(cleanRecord.Amount !== undefined ? cleanRecord.Amount : currentAmount);
     if (!isFinite(amount) || amount <= 0) throw new Error('Expense Amount must be greater than zero.');
     const expenseDate = cleanRecord.Expense_Date !== undefined
       ? cleanRecord.Expense_Date
-      : getCurrentRecordValue_(sheet, existingRow, headers.Expense_Date);
+      : existingValueOf('Expense_Date');
     validateCalendarDate_(expenseDate, 'Expense_Date');
   }
   REQUIRED_FIELDS[sheetName] && REQUIRED_FIELDS[sheetName].forEach(function (field) {
-    const value = existingRow ? getCurrentRecordValue_(sheet, existingRow, headers[field]) : undefined;
+    const value = existingRow ? existingValueOf(field) : undefined;
     const nextValue = cleanRecord[field] !== undefined ? cleanRecord[field] : value;
     if (sheetName === 'Production_Entries' && existingRow
       && ['Operator_Name', 'Start_Time', 'End_Time', 'Entry_Date'].indexOf(field) !== -1
@@ -419,7 +424,7 @@ function saveRecord(payload) {
     }
   });
   if (sheetName === 'Production_Entries') {
-    const entry = Object.assign({}, existingRow ? getRowObject_(sheet, existingRow, headers) : {}, cleanRecord);
+    const entry = Object.assign({}, existingRecord || {}, cleanRecord);
     const isLegacyEntry = existingRow && ['Operator_Name', 'Start_Time', 'End_Time', 'Entry_Date']
       .every(function (field) { return !String(entry[field] || '').trim(); });
     if (!isLegacyEntry) validateProductionEntryRecord_(entry);
@@ -436,11 +441,11 @@ function saveRecord(payload) {
     }
   }
   if (sheetName === 'Cutting_Entries') {
-    const entry = Object.assign({}, existingRow ? getRowObject_(sheet, existingRow, headers) : {}, cleanRecord);
+    const entry = Object.assign({}, existingRecord || {}, cleanRecord);
     validateCuttingEntryRecord_(entry);
   }
   if (sheetName === 'Production_Bundles') {
-    const bundle = Object.assign({}, existingRow ? getRowObject_(sheet, existingRow, headers) : {}, cleanRecord);
+    const bundle = Object.assign({}, existingRecord || {}, cleanRecord);
     validateProductionBundleRecord_(bundle);
     if (headers.Pending_Qty) {
       const bQty = Number(bundle.Quantity) || 0;
@@ -450,19 +455,19 @@ function saveRecord(payload) {
     }
   }
   if (sheetName === 'Machine_Maintenance') {
-    const maintenance = Object.assign({}, existingRow ? getRowObject_(sheet, existingRow, headers) : {}, cleanRecord);
+    const maintenance = Object.assign({}, existingRecord || {}, cleanRecord);
     validateMachineMaintenanceRecord_(maintenance);
   }
   if (sheetName === 'Piece_Rates') {
-    const pieceRate = Object.assign({}, existingRow ? getRowObject_(sheet, existingRow, headers) : {}, cleanRecord);
+    const pieceRate = Object.assign({}, existingRecord || {}, cleanRecord);
     validatePieceRateRecord_(pieceRate);
   }
   if (sheetName === 'Purchase_Returns') {
-    const purchaseReturn = Object.assign({}, existingRow ? getRowObject_(sheet, existingRow, headers) : {}, cleanRecord);
+    const purchaseReturn = Object.assign({}, existingRecord || {}, cleanRecord);
     validatePurchaseReturnRecord_(purchaseReturn);
   }
   if (sheetName === 'Dispatch' && headers.Pending_Qty) {
-    const dispatchRec = Object.assign({}, existingRow ? getRowObject_(sheet, existingRow, headers) : {}, cleanRecord);
+    const dispatchRec = Object.assign({}, existingRecord || {}, cleanRecord);
     const orderQty = dispatchRec.Order_Qty !== undefined && dispatchRec.Order_Qty !== '' ? Number(dispatchRec.Order_Qty) : null;
     const dispatchedQty = dispatchRec.Dispatched_Qty !== undefined && dispatchRec.Dispatched_Qty !== '' ? Number(dispatchRec.Dispatched_Qty) : 0;
     if (orderQty !== null && isFinite(orderQty) && orderQty >= 0 && isFinite(dispatchedQty) && dispatchedQty >= 0) {
@@ -471,12 +476,12 @@ function saveRecord(payload) {
     }
   }
   if (sheetName === 'Sales_Order_Items') {
-    prepareSalesOrderItemRecord_(cleanRecord, existingRow, sheet, headers);
+    prepareSalesOrderItemRecord_(cleanRecord, existingRow, sheet, headers, existingRecord);
   }
   if (ORDER_SHEETS.concat(['B2B_Orders']).indexOf(sheetName) !== -1) {
     const orderDate = cleanRecord.Order_Date !== undefined
       ? cleanRecord.Order_Date
-      : getCurrentRecordValue_(sheet, existingRow, headers.Order_Date);
+      : existingValueOf('Order_Date');
     validateSalesOrderDate_(orderDate);
   }
   if (sheetName === 'Sales_Targets') {
@@ -484,7 +489,7 @@ function saveRecord(payload) {
     ['Target_Email', 'Target_Month', 'Target_Order_Count'].forEach(function (field) {
       targetRecord[field] = cleanRecord[field] !== undefined
         ? cleanRecord[field]
-        : getCurrentRecordValue_(sheet, existingRow, headers[field]);
+        : existingValueOf(field);
     });
     const validatedTarget = validateSalesTargetRecord_(targetRecord);
     Object.keys(validatedTarget).forEach(function (field) { cleanRecord[field] = validatedTarget[field]; });
@@ -498,8 +503,8 @@ function saveRecord(payload) {
   let savedRow = 0;
   let rowBeforeWrite = null;
   try {
-    const currentRow = findRowById_(sheet, id);
-    if (record.ID && !currentRow) throw new Error('Record ID no longer exists.');
+    const currentRow = isUpdate ? findRowById_(sheet, id) : 0;
+    if (isUpdate && !currentRow) throw new Error('Record ID no longer exists.');
     const previous = currentRow ? getRowObject_(sheet, currentRow, headers) : {};
     if (currentRow && expectedUpdatedAt && previous.Updated_At) {
       const storedUpdatedAt = previous.Updated_At instanceof Date
@@ -565,8 +570,8 @@ function generateProductSku_(recordId) {
   return 'MLX-' + compactId.substring(0, 16);
 }
 
-function prepareSalesOrderItemRecord_(record, existingRow, sheet, headers) {
-  const previous = existingRow ? getRowObject_(sheet, existingRow, headers) : {};
+function prepareSalesOrderItemRecord_(record, existingRow, sheet, headers, existingRecord) {
+  const previous = existingRecord || (existingRow ? getRowObject_(sheet, existingRow, headers) : {});
   function valueOf(field) {
     return record[field] !== undefined ? record[field] : previous[field];
   }
@@ -690,19 +695,37 @@ function normalizeCellValue_(value, fieldName) {
 }
 
 function validateUniqueFields_(sheet, sheetName, record, recordId, headers) {
-  const uniqueFields = UNIQUE_FIELDS[sheetName] || [];
+  const uniqueFields = (UNIQUE_FIELDS[sheetName] || []).filter(function (field) {
+    const value = record[field];
+    return value !== undefined && value !== null && String(value).trim() !== '' && Boolean(headers[field]);
+  });
+  if (!uniqueFields.length) return;
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return;
+  const rowCount = lastRow - 1;
+  // Batch read all columns ONCE when checking multiple unique fields
+  if (uniqueFields.length > 1 && typeof sheet.getLastColumn === 'function') {
+    const rows = sheet.getRange(2, 1, rowCount, sheet.getLastColumn()).getValues();
+    const idCol = headers.ID - 1;
+    uniqueFields.forEach(function (field) {
+      const col = headers[field] - 1;
+      const normalizedValue = String(record[field]).trim().toLowerCase();
+      const duplicate = rows.some(function (row) {
+        return String(row[col]).trim().toLowerCase() === normalizedValue
+          && String(row[idCol]) !== String(recordId);
+      });
+      if (duplicate) throw new Error(field + ' must be unique in ' + sheetName + ': ' + record[field]);
+    });
+    return;
+  }
   uniqueFields.forEach(function (field) {
     const value = record[field];
-    if (value === undefined || value === null || String(value).trim() === '' || !headers[field]) return;
-    const lastRow = sheet.getLastRow();
-    if (lastRow < 2) return;
-    const values = sheet.getRange(2, headers[field], lastRow - 1, 1).getValues();
-    const ids = sheet.getRange(2, headers.ID, lastRow - 1, 1).getValues();
+    const values = sheet.getRange(2, headers[field], rowCount, 1).getValues();
+    const ids = sheet.getRange(2, headers.ID, rowCount, 1).getValues();
     const normalizedValue = String(value).trim().toLowerCase();
     const duplicate = values.some(function (row, index) {
       if (String(row[0]).trim().toLowerCase() !== normalizedValue) return false;
-      const existingId = ids[index][0];
-      return String(existingId) !== String(recordId);
+      return String(ids[index][0]) !== String(recordId);
     });
     if (duplicate) throw new Error(field + ' must be unique in ' + sheetName + ': ' + value);
   });
@@ -746,7 +769,7 @@ function listRecords(sheetName, options) {
   });
 
   const cache = CacheService.getScriptCache();
-  const revision = PropertiesService.getScriptProperties().getProperty('DATA_REVISION_' + normalizedName) || '0';
+  const revision = getDataRevision_(normalizedName);
   const cacheKey = getListCacheKey_(normalizedName, revision, filters, offset, limit);
   const cached = cache.get(cacheKey);
   if (cached) return JSON.parse(cached);
@@ -873,8 +896,40 @@ function rowToRecord_(row, headers) {
   return record;
 }
 
+function getDataRevision_(sheetName) {
+  const key = 'erp-rev:' + sheetName;
+  const cache = (typeof CacheService !== 'undefined' && typeof CacheService.getScriptCache === 'function')
+    ? CacheService.getScriptCache()
+    : null;
+  if (cache) {
+    const cached = cache.get(key);
+    if (cached) return cached;
+  }
+  const rev = PropertiesService.getScriptProperties().getProperty('DATA_REVISION_' + sheetName) || '0';
+  if (cache) cache.put(key, rev, 300);
+  return rev;
+}
+
+function getDataEpoch_() {
+  const cache = (typeof CacheService !== 'undefined' && typeof CacheService.getScriptCache === 'function')
+    ? CacheService.getScriptCache()
+    : null;
+  return (cache && cache.get('erp-data-epoch')) || '0';
+}
+
 function bumpDataRevision_(sheetName) {
-  PropertiesService.getScriptProperties().setProperty('DATA_REVISION_' + sheetName, Utilities.getUuid());
+  const next = Utilities.getUuid();
+  PropertiesService.getScriptProperties().setProperty('DATA_REVISION_' + sheetName, next);
+  const cache = (typeof CacheService !== 'undefined' && typeof CacheService.getScriptCache === 'function')
+    ? CacheService.getScriptCache()
+    : null;
+  if (cache) {
+    cache.put('erp-rev:' + sheetName, next, 300);
+    cache.put('erp-data-epoch', next, 300);
+    if (['Users', 'Roles', 'Permissions'].indexOf(sheetName) !== -1) {
+      cache.put('erp-role-epoch', next, 300);
+    }
+  }
 }
 
 function getRecord(sheetName, recordId) {

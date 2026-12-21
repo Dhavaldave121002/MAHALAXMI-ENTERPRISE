@@ -7,6 +7,7 @@ function resetRequestMemo_() {
     roleProfiles: {},
     employeeIds: {},
     headerMaps: {},
+    sheetRows: {},
   };
 }
 
@@ -19,15 +20,37 @@ function getIdentity_() {
   return email.toLowerCase();
 }
 
+function getScriptCacheSafe_() {
+  return (typeof CacheService !== 'undefined' && typeof CacheService.getScriptCache === 'function')
+    ? CacheService.getScriptCache()
+    : null;
+}
+
 function getRoleProfile_(email) {
   const normalizedEmail = String(email || '').trim().toLowerCase();
   if (REQUEST_MEMO_ && REQUEST_MEMO_.roleProfiles[normalizedEmail]) {
     return REQUEST_MEMO_.roleProfiles[normalizedEmail];
   }
+  const cache = getScriptCacheSafe_();
+  const roleEpoch = cache ? (cache.get('erp-role-epoch') || '0') : '0';
+  const roleCacheKey = 'erp-role:' + roleEpoch + ':' + normalizedEmail;
+  if (cache) {
+    const cachedRole = cache.get(roleCacheKey);
+    if (cachedRole) {
+      try {
+        const parsed = JSON.parse(cachedRole);
+        if (parsed && parsed.role) {
+          if (REQUEST_MEMO_) REQUEST_MEMO_.roleProfiles[normalizedEmail] = parsed;
+          return parsed;
+        }
+      } catch (error) { /* ignore malformed cache */ }
+    }
+  }
   const properties = PropertiesService.getScriptProperties();
   if (getEmailList_(properties.getProperty('ADMIN_EMAILS')).indexOf(normalizedEmail) !== -1) {
     const adminProfile = { role: 'ADMIN', roleId: '' };
     if (REQUEST_MEMO_) REQUEST_MEMO_.roleProfiles[normalizedEmail] = adminProfile;
+    if (cache) cache.put(roleCacheKey, JSON.stringify(adminProfile), 30);
     return adminProfile;
   }
 
@@ -59,6 +82,7 @@ function getRoleProfile_(email) {
           roleId: roleId,
         };
         if (REQUEST_MEMO_) REQUEST_MEMO_.roleProfiles[normalizedEmail] = profile;
+        if (cache) cache.put(roleCacheKey, JSON.stringify(profile), 30);
         return profile;
       }
     }
@@ -67,11 +91,13 @@ function getRoleProfile_(email) {
   if (getEmailList_(properties.getProperty('SUPERVISOR_EMAILS')).indexOf(normalizedEmail) !== -1) {
     const profile = { role: 'SUPERVISOR', roleId: '' };
     if (REQUEST_MEMO_) REQUEST_MEMO_.roleProfiles[normalizedEmail] = profile;
+    if (cache) cache.put(roleCacheKey, JSON.stringify(profile), 30);
     return profile;
   }
   if (getEmailList_(properties.getProperty('EMPLOYEE_EMAILS')).indexOf(normalizedEmail) !== -1) {
     const profile = { role: 'EMPLOYEE', roleId: '' };
     if (REQUEST_MEMO_) REQUEST_MEMO_.roleProfiles[normalizedEmail] = profile;
+    if (cache) cache.put(roleCacheKey, JSON.stringify(profile), 30);
     return profile;
   }
   throw new Error('This email is not assigned to an active ERP user.');
