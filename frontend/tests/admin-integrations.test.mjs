@@ -230,7 +230,7 @@ test('testShopify exchanges client_credentials token, caches it, and handles inv
       await handler({ method: 'POST', headers: { authorization: 'Bearer adm' }, body: { action: 'testShopify' } }, testRes);
       assert.equal(testRes.statusCode, 200);
       assert.equal(testRes.body.data.connected, true);
-      assert.equal(testRes.body.data.readOnly, true);
+      assert.equal(testRes.body.data.readOnly, false);
       assert.equal(testRes.body.data.shopName, 'Mahalaxmi Enterprise');
 
       const ordersRes = createMockRes();
@@ -324,6 +324,159 @@ test('erp.js and integrations.js reject cross-origin requests and cache SHA-256 
       assert.equal(r1.statusCode, 200);
       assert.equal(r2.statusCode, 200);
       assert.equal(gasCalls, 1, 'SHA-256 admin session cache should avoid redundant Apps Script verification calls');
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Shopify write actions require confirmation, validate GIDs, and use @idempotent for 2026-10 inventory updates', async () => {
+  const { default: handler } = await loadFreshHandler();
+  const originalFetch = globalThis.fetch;
+  const seenQueries = [];
+  globalThis.fetch = async (url, init) => {
+    const target = String(url);
+    if (target.startsWith('https://script.google.com/')) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ ok: true, data: { role: 'ADMIN', user: 'owner@example.com' } }),
+      };
+    }
+    const payload = JSON.parse(String(init.body || '{}'));
+    seenQueries.push({ query: String(payload.query || ''), variables: payload.variables || {} });
+    if (payload.query.includes('productUpdate')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ data: { productUpdate: { product: { id: 'gid://shopify/Product/1', title: 'New Saree', status: 'ACTIVE' }, userErrors: [] } } }),
+      };
+    }
+    if (payload.query.includes('productVariantsBulkUpdate')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ data: { productVariantsBulkUpdate: { productVariants: [{ id: 'gid://shopify/ProductVariant/10', price: '1599.00' }], userErrors: [] } } }),
+      };
+    }
+    if (payload.query.includes('inventorySetQuantities')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          data: {
+            inventorySetQuantities: {
+              inventoryAdjustmentGroup: { reason: 'correction', changes: [{ name: 'available', delta: 5, quantityAfterChange: 25 }] },
+              userErrors: [],
+            },
+          },
+        }),
+      };
+    }
+    if (payload.query.includes('fulfillmentOrders')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          data: {
+            order: {
+              id: 'gid://shopify/Order/5',
+              name: '#1005',
+              fulfillmentOrders: {
+                nodes: [{ id: 'gid://shopify/FulfillmentOrder/55', status: 'OPEN', supportedActions: [{ action: 'CREATE_FULFILLMENT' }] }],
+              },
+            },
+          },
+        }),
+      };
+    }
+    if (payload.query.includes('fulfillmentCreate')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ data: { fulfillmentCreate: { fulfillment: { id: 'gid://shopify/Fulfillment/9', status: 'SUCCESS' }, userErrors: [] } } }),
+      };
+    }
+    throw new Error(`Unexpected GraphQL query: ${payload.query}`);
+  };
+  try {
+    await withEnv({
+      ...BASE_ERP_ENV,
+      SHOPIFY_STORE_DOMAIN: 'wrapzy-2.myshopify.com',
+      SHOPIFY_ADMIN_ACCESS_TOKEN: 'shpat_write_test',
+      SHOPIFY_API_VERSION: '2026-10',
+    }, async () => {
+      // Missing confirmed: true must be rejected with 400
+      const unconfirmed = createMockRes();
+      await handler({
+        method: 'POST',
+        headers: { authorization: 'Bearer adm-write' },
+        body: { action: 'updateShopifyProduct', productId: 'gid://shopify/Product/1', title: 'Nope' },
+      }, unconfirmed);
+      assert.equal(unconfirmed.statusCode, 400);
+      assert.equal(unconfirmed.body.code, 'CONFIRMATION_REQUIRED');
+
+      // Invalid GID must be rejected
+      const badGid = createMockRes();
+      await handler({
+        method: 'POST',
+        headers: { authorization: 'Bearer adm-write' },
+        body: { action: 'setShopifyInventory', confirmed: true, inventoryItemId: 'bad', locationId: 'gid://shopify/Location/1', quantity: 5 },
+      }, badGid);
+      assert.equal(badGid.statusCode, 400);
+
+      // Update product title + status + variant price
+      const updProd = createMockRes();
+      await handler({
+        method: 'POST',
+        headers: { authorization: 'Bearer adm-write' },
+        body: {
+          action: 'updateShopifyProduct',
+          confirmed: true,
+          productId: 'gid://shopify/Product/1',
+          title: 'New Saree',
+          status: 'ACTIVE',
+          variantId: 'gid://shopify/ProductVariant/10',
+          price: '1599',
+        },
+      }, updProd);
+      assert.equal(updProd.statusCode, 200);
+      assert.equal(updProd.body.data.updated, true);
+
+      // Inventory update uses @idempotent directive on 2026-10
+      const updInv = createMockRes();
+      await handler({
+        method: 'POST',
+        headers: { authorization: 'Bearer adm-write' },
+        body: {
+          action: 'setShopifyInventory',
+          confirmed: true,
+          inventoryItemId: 'gid://shopify/InventoryItem/99',
+          locationId: 'gid://shopify/Location/1',
+          quantity: 25,
+        },
+      }, updInv);
+      assert.equal(updInv.statusCode, 200);
+      const invCall = seenQueries.find((q) => q.query.includes('inventorySetQuantities'));
+      assert.match(invCall.query, /@idempotent\(key:\s*\$idempotencyKey\)/);
+      assert.ok(invCall.variables.idempotencyKey);
+
+      // Order fulfillment with tracking
+      const ful = createMockRes();
+      await handler({
+        method: 'POST',
+        headers: { authorization: 'Bearer adm-write' },
+        body: {
+          action: 'fulfillShopifyOrder',
+          confirmed: true,
+          orderId: 'gid://shopify/Order/5',
+          trackingNumber: 'DEL123456',
+          trackingCompany: 'Delhivery',
+        },
+      }, ful);
+      assert.equal(ful.statusCode, 200);
+      assert.equal(ful.body.data.fulfilled, true);
+      assert.equal(ful.body.data.orderName, '#1005');
     });
   } finally {
     globalThis.fetch = originalFetch;

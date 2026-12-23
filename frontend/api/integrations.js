@@ -1,17 +1,26 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 const REQUEST_TIMEOUT_MS = 15_000;
 const ADMIN_CACHE_TTL_MS = 15_000;
 const MAX_ADMIN_CACHE_ENTRIES = 64;
 const SHOPIFY_DOMAIN_RE = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i;
 const SHOPIFY_API_VERSION_RE = /^\d{4}-\d{2}$/;
-const DEFAULT_SHOPIFY_API_VERSION = '2026-01';
+const SHOPIFY_PRODUCT_GID_RE = /^gid:\/\/shopify\/Product\/\d+$/;
+const SHOPIFY_VARIANT_GID_RE = /^gid:\/\/shopify\/ProductVariant\/\d+$/;
+const SHOPIFY_INVENTORY_ITEM_GID_RE = /^gid:\/\/shopify\/InventoryItem\/\d+$/;
+const SHOPIFY_LOCATION_GID_RE = /^gid:\/\/shopify\/Location\/\d+$/;
+const SHOPIFY_ORDER_GID_RE = /^gid:\/\/shopify\/Order\/\d+$/;
+const ALLOWED_PRODUCT_STATUSES = new Set(['ACTIVE', 'DRAFT', 'ARCHIVED']);
+const DEFAULT_SHOPIFY_API_VERSION = '2026-10';
 
 const ALLOWED_ACTIONS = new Set([
   'getStatus',
   'testShopify',
   'listShopifyOrders',
   'listShopifyProducts',
+  'updateShopifyProduct',
+  'setShopifyInventory',
+  'fulfillShopifyOrder',
 ]);
 
 // Short-lived in-memory cache for Dev Dashboard client_credentials tokens (per warm instance).
@@ -88,6 +97,18 @@ export default async function handler(req, res) {
       const limit = clampLimit(req.body?.limit, 10, 25);
       return res.status(200).json({ data: await fetchShopifyProducts(limit) });
     }
+    if (action === 'updateShopifyProduct') {
+      requireAdminConfirmation(req.body);
+      return res.status(200).json({ data: await updateShopifyProduct(req.body, adminCheck.user) });
+    }
+    if (action === 'setShopifyInventory') {
+      requireAdminConfirmation(req.body);
+      return res.status(200).json({ data: await setShopifyInventory(req.body, adminCheck.user) });
+    }
+    if (action === 'fulfillShopifyOrder') {
+      requireAdminConfirmation(req.body);
+      return res.status(200).json({ data: await fulfillShopifyOrder(req.body, adminCheck.user) });
+    }
     return res.status(400).json({ error: 'Unsupported integration action.' });
   } catch (error) {
     const status = Number(error?.status) >= 400 && Number(error?.status) < 600 ? Number(error.status) : 502;
@@ -117,12 +138,12 @@ export function getIntegrationsStatus() {
         authMode: shopify.authMode,
         storeDomain: shopify.configured ? maskDomain(shopify.domain) : '',
         apiVersion: shopify.apiVersion,
-        readOnly: true,
+        readOnly: false,
         requiredEnvVars: shopify.configured
           ? []
           : ['SHOPIFY_STORE_DOMAIN', 'SHOPIFY_CLIENT_ID + SHOPIFY_CLIENT_SECRET (or SHOPIFY_ADMIN_ACCESS_TOKEN)'],
         note: shopify.configured
-          ? 'Server-side credentials detected. Run Test Connection to verify live access.'
+          ? 'Server-side credentials detected. Read & confirmed Admin write actions (products, inventory, fulfillments) are enabled.'
           : 'Add Shopify credentials in server-only Vercel Env Vars or frontend/.env.local (never in Sheets or Git).',
       },
       {
@@ -357,7 +378,7 @@ async function testShopifyConnection() {
   `);
   return {
     connected: true,
-    readOnly: true,
+    readOnly: false,
     apiVersion: config.apiVersion,
     authMode: config.authMode,
     shopName: String(data?.shop?.name || ''),
@@ -386,52 +407,313 @@ async function fetchShopifyOrders(limit) {
   );
   const nodes = Array.isArray(data?.orders?.nodes) ? data.orders.nodes : [];
   return {
-    readOnly: true,
-    orders: nodes.map((order) => ({
-      id: String(order?.id || ''),
-      name: String(order?.name || ''),
-      createdAt: String(order?.createdAt || '').slice(0, 10),
-      financialStatus: String(order?.displayFinancialStatus || ''),
-      fulfillmentStatus: String(order?.displayFulfillmentStatus || ''),
-      totalAmount: String(order?.totalPriceSet?.shopMoney?.amount || '0'),
-      currencyCode: String(order?.totalPriceSet?.shopMoney?.currencyCode || ''),
-      itemUnits: Array.isArray(order?.lineItems?.nodes)
-        ? order.lineItems.nodes.reduce((sum, item) => sum + (Number(item?.quantity) || 0), 0)
-        : 0,
-    })),
+    orders: nodes.map((order) => {
+      const fulfillmentStatus = String(order?.displayFulfillmentStatus || '');
+      return {
+        id: String(order?.id || ''),
+        name: String(order?.name || ''),
+        createdAt: String(order?.createdAt || '').slice(0, 10),
+        financialStatus: String(order?.displayFinancialStatus || ''),
+        fulfillmentStatus,
+        fulfillable: ['UNFULFILLED', 'PARTIALLY_FULFILLED', 'IN_PROGRESS', 'ON_HOLD'].includes(fulfillmentStatus.toUpperCase()),
+        totalAmount: String(order?.totalPriceSet?.shopMoney?.amount || '0'),
+        currencyCode: String(order?.totalPriceSet?.shopMoney?.currencyCode || ''),
+        itemUnits: Array.isArray(order?.lineItems?.nodes)
+          ? order.lineItems.nodes.reduce((sum, item) => sum + (Number(item?.quantity) || 0), 0)
+          : 0,
+      };
+    }),
   };
 }
 
 async function fetchShopifyProducts(limit) {
   const { data } = await shopifyGraphQL(
     `query ErpRecentProducts($first: Int!) {
+      locations(first: 1) {
+        nodes { id name }
+      }
       products(first: $first, sortKey: UPDATED_AT, reverse: true) {
         nodes {
           id
           title
           status
           totalInventory
-          variants(first: 5) { nodes { sku price } }
+          variants(first: 5) {
+            nodes {
+              id
+              sku
+              price
+              inventoryItem { id }
+            }
+          }
         }
       }
     }`,
     { first: limit },
   );
   const nodes = Array.isArray(data?.products?.nodes) ? data.products.nodes : [];
+  const primaryLocation = data?.locations?.nodes?.[0] || null;
+  const primaryLocationId = String(primaryLocation?.id || '');
+  const primaryLocationName = String(primaryLocation?.name || '');
   return {
-    readOnly: true,
+    primaryLocationId,
+    primaryLocationName,
     products: nodes.map((product) => {
       const variants = Array.isArray(product?.variants?.nodes) ? product.variants.nodes : [];
+      const firstVariant = variants[0] || {};
       return {
         id: String(product?.id || ''),
         title: String(product?.title || ''),
         status: String(product?.status || ''),
         totalInventory: Number(product?.totalInventory) || 0,
-        primarySku: String(variants[0]?.sku || ''),
-        primaryPrice: String(variants[0]?.price || ''),
+        primaryVariantId: String(firstVariant?.id || ''),
+        inventoryItemId: String(firstVariant?.inventoryItem?.id || ''),
+        primaryLocationId,
+        primarySku: String(firstVariant?.sku || ''),
+        primaryPrice: String(firstVariant?.price || ''),
         variantCount: variants.length,
       };
     }),
+  };
+}
+
+function requireAdminConfirmation(body) {
+  if (body?.confirmed !== true) {
+    const err = new Error('Explicit confirmation is required before modifying live Shopify store data.');
+    err.status = 400;
+    err.code = 'CONFIRMATION_REQUIRED';
+    throw err;
+  }
+}
+
+function extractUserErrors(payload) {
+  const errs = Array.isArray(payload?.userErrors) ? payload.userErrors : [];
+  if (errs.length > 0) {
+    const err = new Error(errs.map((e) => String(e?.message || e?.code || 'Shopify rejected the change.')).join(' '));
+    err.status = 400;
+    err.code = 'SHOPIFY_USER_ERROR';
+    throw err;
+  }
+}
+
+async function updateShopifyProduct(body, actorEmail) {
+  const productId = String(body?.productId || '').trim();
+  if (!SHOPIFY_PRODUCT_GID_RE.test(productId)) {
+    const err = new Error('Invalid Shopify Product ID.');
+    err.status = 400;
+    throw err;
+  }
+  const productInput = { id: productId };
+  let hasProductChange = false;
+  if (body?.title !== undefined) {
+    const title = String(body.title).trim();
+    if (!title || title.length > 255) {
+      const err = new Error('Product title must be between 1 and 255 characters.');
+      err.status = 400;
+      throw err;
+    }
+    productInput.title = title;
+    hasProductChange = true;
+  }
+  if (body?.status !== undefined && String(body.status).trim() !== '') {
+    const status = String(body.status).trim().toUpperCase();
+    if (!ALLOWED_PRODUCT_STATUSES.has(status)) {
+      const err = new Error('Product status must be ACTIVE, DRAFT, or ARCHIVED.');
+      err.status = 400;
+      throw err;
+    }
+    productInput.status = status;
+    hasProductChange = true;
+  }
+
+  let updatedProduct = null;
+  if (hasProductChange) {
+    const { data } = await shopifyGraphQL(
+      `mutation ErpUpdateProduct($product: ProductUpdateInput!) {
+        productUpdate(product: $product) {
+          product { id title status updatedAt }
+          userErrors { field message }
+        }
+      }`,
+      { product: productInput },
+    );
+    extractUserErrors(data?.productUpdate);
+    updatedProduct = data?.productUpdate?.product || null;
+  }
+
+  let updatedVariant = null;
+  if (body?.variantId !== undefined && body?.price !== undefined && String(body.price).trim() !== '') {
+    const variantId = String(body.variantId).trim();
+    const numericPrice = Number(body.price);
+    if (!SHOPIFY_VARIANT_GID_RE.test(variantId)) {
+      const err = new Error('Invalid Shopify Variant ID.');
+      err.status = 400;
+      throw err;
+    }
+    if (!Number.isFinite(numericPrice) || numericPrice < 0 || numericPrice > 10_000_000) {
+      const err = new Error('Price must be a valid non-negative number.');
+      err.status = 400;
+      throw err;
+    }
+    const { data } = await shopifyGraphQL(
+      `mutation ErpUpdateVariantPrice($productId: ID!, $variants: [ProductVariantsBulkInput!]!) {
+        productVariantsBulkUpdate(productId: $productId, variants: $variants) {
+          productVariants { id price }
+          userErrors { field message }
+        }
+      }`,
+      {
+        productId,
+        variants: [{ id: variantId, price: numericPrice.toFixed(2) }],
+      },
+    );
+    extractUserErrors(data?.productVariantsBulkUpdate);
+    updatedVariant = data?.productVariantsBulkUpdate?.productVariants?.[0] || null;
+  }
+
+  if (!hasProductChange && !updatedVariant) {
+    const err = new Error('Provide at least one field to update (title, status, or price).');
+    err.status = 400;
+    throw err;
+  }
+
+  console.info('Shopify product updated by admin:', { actorEmail, productId, updatedPrice: Boolean(updatedVariant) });
+  return { updated: true, product: updatedProduct, variant: updatedVariant };
+}
+
+async function setShopifyInventory(body, actorEmail) {
+  const inventoryItemId = String(body?.inventoryItemId || '').trim();
+  const locationId = String(body?.locationId || '').trim();
+  const quantity = Number(body?.quantity);
+  if (!SHOPIFY_INVENTORY_ITEM_GID_RE.test(inventoryItemId)) {
+    const err = new Error('Invalid Shopify Inventory Item ID.');
+    err.status = 400;
+    throw err;
+  }
+  if (!SHOPIFY_LOCATION_GID_RE.test(locationId)) {
+    const err = new Error('Invalid Shopify Location ID.');
+    err.status = 400;
+    throw err;
+  }
+  if (!Number.isInteger(quantity) || quantity < 0 || quantity > 1_000_000) {
+    const err = new Error('Stock quantity must be a whole number between 0 and 1,000,000.');
+    err.status = 400;
+    throw err;
+  }
+
+  const config = getShopifyConfig();
+  const usesModernIdempotent = config.apiVersion >= '2026-04';
+  const idempotencyKey = String(body?.idempotencyKey || randomUUID()).trim().slice(0, 128);
+  const hasChangeFrom = body?.changeFromQuantity !== undefined && body?.changeFromQuantity !== null && body?.changeFromQuantity !== '';
+  const changeFromQuantity = hasChangeFrom && Number.isInteger(Number(body.changeFromQuantity))
+    ? Number(body.changeFromQuantity)
+    : null;
+
+  const query = usesModernIdempotent
+    ? `mutation ErpSetInventory($input: InventorySetQuantitiesInput!, $idempotencyKey: String!) {
+        inventorySetQuantities(input: $input) @idempotent(key: $idempotencyKey) {
+          inventoryAdjustmentGroup {
+            reason
+            changes { name delta quantityAfterChange }
+          }
+          userErrors { code field message }
+        }
+      }`
+    : `mutation ErpSetInventoryLegacy($input: InventorySetQuantitiesInput!) {
+        inventorySetQuantities(input: $input) {
+          inventoryAdjustmentGroup {
+            reason
+            changes { name delta quantityAfterChange }
+          }
+          userErrors { code field message }
+        }
+      }`;
+
+  const quantityItem = usesModernIdempotent
+    ? { inventoryItemId, locationId, quantity, changeFromQuantity }
+    : { inventoryItemId, locationId, quantity };
+
+  const input = usesModernIdempotent
+    ? { name: 'available', reason: 'correction', quantities: [quantityItem] }
+    : { name: 'available', reason: 'correction', ignoreCompareQuantity: true, quantities: [quantityItem] };
+
+  const variables = usesModernIdempotent ? { input, idempotencyKey } : { input };
+  const { data } = await shopifyGraphQL(query, variables);
+  extractUserErrors(data?.inventorySetQuantities);
+  const change = data?.inventorySetQuantities?.inventoryAdjustmentGroup?.changes?.[0] || null;
+  console.info('Shopify inventory updated by admin:', { actorEmail, inventoryItemId, locationId, quantity });
+  return { updated: true, quantity, change };
+}
+
+async function fulfillShopifyOrder(body, actorEmail) {
+  const orderId = String(body?.orderId || '').trim();
+  if (!SHOPIFY_ORDER_GID_RE.test(orderId)) {
+    const err = new Error('Invalid Shopify Order ID.');
+    err.status = 400;
+    throw err;
+  }
+  const trackingNumber = String(body?.trackingNumber || '').trim().slice(0, 100);
+  const trackingCompany = String(body?.trackingCompany || '').trim().slice(0, 100);
+  const notifyCustomer = body?.notifyCustomer === true;
+
+  const { data: orderData } = await shopifyGraphQL(
+    `query ErpOrderFulfillmentOrders($orderId: ID!) {
+      order(id: $orderId) {
+        id
+        name
+        fulfillmentOrders(first: 10) {
+          nodes {
+            id
+            status
+            supportedActions { action }
+          }
+        }
+      }
+    }`,
+    { orderId },
+  );
+  const fulfillmentOrders = Array.isArray(orderData?.order?.fulfillmentOrders?.nodes)
+    ? orderData.order.fulfillmentOrders.nodes
+    : [];
+  const openOrders = fulfillmentOrders.filter((fo) => {
+    const status = String(fo?.status || '').toUpperCase();
+    const canFulfill = Array.isArray(fo?.supportedActions)
+      && fo.supportedActions.some((a) => String(a?.action || '').toUpperCase() === 'CREATE_FULFILLMENT');
+    return (status === 'OPEN' || status === 'IN_PROGRESS') && (canFulfill || !fo?.supportedActions?.length);
+  });
+  if (!openOrders.length) {
+    const err = new Error('No open fulfillable items found for this Shopify order.');
+    err.status = 400;
+    err.code = 'NOT_FULFILLABLE';
+    throw err;
+  }
+
+  const fulfillmentInput = {
+    lineItemsByFulfillmentOrder: openOrders.map((fo) => ({ fulfillmentOrderId: fo.id })),
+    notifyCustomer,
+  };
+  if (trackingNumber) {
+    fulfillmentInput.trackingInfo = {
+      number: trackingNumber,
+      ...(trackingCompany ? { company: trackingCompany } : {}),
+    };
+  }
+
+  const { data: fulfillData } = await shopifyGraphQL(
+    `mutation ErpFulfillOrder($fulfillment: FulfillmentInput!) {
+      fulfillmentCreate(fulfillment: $fulfillment) {
+        fulfillment { id status }
+        userErrors { field message }
+      }
+    }`,
+    { fulfillment: fulfillmentInput },
+  );
+  extractUserErrors(fulfillData?.fulfillmentCreate);
+  console.info('Shopify order fulfilled by admin:', { actorEmail, orderId, hasTracking: Boolean(trackingNumber) });
+  return {
+    fulfilled: true,
+    orderName: String(orderData?.order?.name || ''),
+    fulfillment: fulfillData?.fulfillmentCreate?.fulfillment || null,
   };
 }
 
