@@ -90,11 +90,11 @@ export default async function handler(req, res) {
       return res.status(200).json({ data: await testShopifyConnection() });
     }
     if (action === 'listShopifyOrders') {
-      const limit = clampLimit(req.body?.limit, 10, 25);
+      const limit = clampLimit(req.body?.limit, 25, 50);
       return res.status(200).json({ data: await fetchShopifyOrders(limit) });
     }
     if (action === 'listShopifyProducts') {
-      const limit = clampLimit(req.body?.limit, 10, 25);
+      const limit = clampLimit(req.body?.limit, 25, 50);
       return res.status(200).json({ data: await fetchShopifyProducts(limit) });
     }
     if (action === 'updateShopifyProduct') {
@@ -396,6 +396,7 @@ async function fetchShopifyOrders(limit) {
           id
           name
           createdAt
+          cancelledAt
           displayFinancialStatus
           displayFulfillmentStatus
           totalPriceSet { shopMoney { amount currencyCode } }
@@ -409,13 +410,16 @@ async function fetchShopifyOrders(limit) {
   return {
     orders: nodes.map((order) => {
       const fulfillmentStatus = String(order?.displayFulfillmentStatus || '');
+      const financialStatus = String(order?.displayFinancialStatus || '');
+      const cancelled = Boolean(order?.cancelledAt);
       return {
         id: String(order?.id || ''),
         name: String(order?.name || ''),
         createdAt: String(order?.createdAt || '').slice(0, 10),
-        financialStatus: String(order?.displayFinancialStatus || ''),
+        cancelled,
+        financialStatus,
         fulfillmentStatus,
-        fulfillable: ['UNFULFILLED', 'PARTIALLY_FULFILLED', 'IN_PROGRESS', 'ON_HOLD'].includes(fulfillmentStatus.toUpperCase()),
+        fulfillable: !cancelled && ['UNFULFILLED', 'PARTIALLY_FULFILLED', 'IN_PROGRESS', 'ON_HOLD'].includes(fulfillmentStatus.toUpperCase()),
         totalAmount: String(order?.totalPriceSet?.shopMoney?.amount || '0'),
         currencyCode: String(order?.totalPriceSet?.shopMoney?.currencyCode || ''),
         itemUnits: Array.isArray(order?.lineItems?.nodes)

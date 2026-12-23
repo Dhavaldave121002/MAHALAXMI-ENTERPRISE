@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
@@ -27,6 +27,8 @@ import { DELIVERY_PARTNERS } from './deliveryPartners';
 import HelpGuide from './HelpGuide';
 import { guideSteps, translate, type UiLanguage } from './i18n';
 import type { Bootstrap, BundleLookupResult, CuttingReport, ErpRecord, FileMetadata, ModuleReferenceOptions, RecordPage, ReferenceOption, WorkerEarningsReport } from './types';
+
+const ShopifyLivePanel = lazy(() => import('./AdminIntegrationsPanel').then((mod) => ({ default: mod.ShopifyLivePanel })));
 
 const PAGE_SIZE = 25;
 const MACHINE_OPERATION_OPTIONS = ['Production Machine', 'Stitching'];
@@ -106,6 +108,10 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
   const isCuttingModule = moduleName === 'Cutting_Entries';
   const isProductionEntriesModule = moduleName === 'Production_Entries';
   const isBundlesModule = moduleName === 'Production_Bundles';
+  const showShopifyPlatformPanel = bootstrap.role === 'ADMIN' && (
+    (moduleName === 'Marketplace_Orders' && debouncedSearch.toLowerCase().includes('shopify'))
+    || (moduleName === 'Product_Listings' && (!debouncedSearch || debouncedSearch.toLowerCase().includes('shopify')))
+  );
   const canWrite = bootstrap.writableModules.includes(moduleName);
   const canCreate = bootstrap.creatableModules.includes(moduleName);
   const canUpdate = bootstrap.updatableModules.includes(moduleName);
@@ -670,6 +676,17 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
           language={language}
           onSelectBundle={(bundle) => setViewing(bundle)}
         />
+      )}
+
+      {showShopifyPlatformPanel && (
+        <Suspense fallback={<div className="table-state">{translate(language, 'Loading live Shopify store…')}</div>}>
+          <ShopifyLivePanel
+            accessToken={accessToken}
+            language={language}
+            defaultTab={moduleName === 'Product_Listings' ? 'products' : 'orders'}
+            canSyncOrders={bootstrap.creatableModules.includes('Marketplace_Orders')}
+          />
+        </Suspense>
       )}
 
       {isProductionEntriesModule && (

@@ -482,3 +482,23 @@ test('Shopify write actions require confirmation, validate GIDs, and use @idempo
     globalThis.fetch = originalFetch;
   }
 });
+
+test('ModuleScreen mounts live Shopify Orders & Listings panel for ADMIN platform view with duplicate-safe sync', () => {
+  const moduleScreen = readRepo('frontend/src/ModuleScreen.tsx');
+  const panel = readRepo('frontend/src/AdminIntegrationsPanel.tsx');
+  const integrations = readRepo('frontend/api/integrations.js');
+
+  assert.match(moduleScreen, /const showShopifyPlatformPanel = bootstrap\.role === 'ADMIN'/);
+  assert.match(moduleScreen, /moduleName === 'Marketplace_Orders' && debouncedSearch\.toLowerCase\(\)\.includes\('shopify'\)/);
+  assert.match(moduleScreen, /moduleName === 'Product_Listings'/);
+  assert.match(moduleScreen, /<ShopifyLivePanel/);
+
+  assert.match(panel, /export function ShopifyLivePanel\(/);
+  assert.match(panel, /Sync Orders → ERP/);
+  assert.match(panel, /normalizeShopifyOrderNumber/);
+  assert.match(panel, /mapShopifyOrderStatus/);
+  assert.match(panel, /existingNumbers\.has/);
+
+  assert.match(integrations, /clampLimit\(req\.body\?\.limit, 25, 50\)/);
+  assert.match(integrations, /cancelledAt/);
+});

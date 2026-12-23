@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronDown, ChevronUp, KeyRound, PackageCheck, Pencil, RefreshCw, ShieldCheck, ShoppingBag, Truck, X } from 'lucide-react';
+import { callErp } from './api';
 import { translate, type UiLanguage } from './i18n';
+import type { ErpRecord, RecordPage } from './types';
 
 type ChannelStatus = {
   id: string;
@@ -32,10 +34,11 @@ type ShopifyTestResult = {
   checkedAt: string;
 };
 
-type ShopifyOrderRow = {
+export type ShopifyOrderRow = {
   id: string;
   name: string;
   createdAt: string;
+  cancelled?: boolean;
   financialStatus: string;
   fulfillmentStatus: string;
   fulfillable?: boolean;
@@ -44,7 +47,7 @@ type ShopifyOrderRow = {
   itemUnits: number;
 };
 
-type ShopifyProductRow = {
+export type ShopifyProductRow = {
   id: string;
   title: string;
   status: string;
@@ -74,17 +77,37 @@ async function callIntegrations<T>(accessToken: string, action: string, body: Re
   return payload.data as T;
 }
 
-export default function AdminIntegrationsPanel({
+export function normalizeShopifyOrderNumber(rawName: string): string {
+  const clean = String(rawName || '').trim().replace(/^#/, '');
+  return clean ? `SHP-${clean}` : '';
+}
+
+export function mapShopifyOrderStatus(order: Pick<ShopifyOrderRow, 'cancelled' | 'financialStatus' | 'fulfillmentStatus'>): string {
+  if (order.cancelled) return 'CANCELLED';
+  const fin = String(order.financialStatus || '').toUpperCase();
+  const ful = String(order.fulfillmentStatus || '').toUpperCase();
+  if (fin === 'REFUNDED') return 'RETURNED';
+  if (ful === 'FULFILLED') return 'FULFILLED';
+  if (ful === 'PARTIALLY_FULFILLED') return 'PARTIALLY_FULFILLED';
+  if (fin === 'VOIDED') return 'CANCELLED';
+  return 'PENDING';
+}
+
+export function ShopifyLivePanel({
   accessToken,
   language,
+  defaultTab = 'orders',
+  canSyncOrders = false,
+  onOrdersSynced,
 }: {
   accessToken: string;
   language: UiLanguage;
+  defaultTab?: 'orders' | 'products';
+  canSyncOrders?: boolean;
+  onOrdersSynced?: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const [shopifyTest, setShopifyTest] = useState<ShopifyTestResult | null>(null);
-  const [shopifyOrders, setShopifyOrders] = useState<ShopifyOrderRow[] | null>(null);
-  const [shopifyProducts, setShopifyProducts] = useState<ShopifyProductRow[] | null>(null);
+  const queryClient = useQueryClient();
+  const [tab, setTab] = useState<'orders' | 'products'>(defaultTab);
   const [editingProduct, setEditingProduct] = useState<ShopifyProductRow | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editStatus, setEditStatus] = useState('ACTIVE');
@@ -97,39 +120,20 @@ export default function AdminIntegrationsPanel({
   const [actionNotice, setActionNotice] = useState('');
   const [actionError, setActionError] = useState('');
 
-  const statusQuery = useQuery({
-    queryKey: ['admin-integrations-status'],
-    queryFn: () => callIntegrations<IntegrationsStatus>(accessToken, 'getStatus'),
-    enabled: open && Boolean(accessToken),
-    staleTime: 60_000,
+  const ordersQuery = useQuery({
+    queryKey: ['shopify-live-orders'],
+    queryFn: () => callIntegrations<{ orders: ShopifyOrderRow[] }>(accessToken, 'listShopifyOrders', { limit: 50 }),
+    enabled: Boolean(accessToken),
+    staleTime: 30_000,
     retry: false,
   });
 
-  const testMutation = useMutation({
-    mutationFn: () => callIntegrations<ShopifyTestResult>(accessToken, 'testShopify'),
-    onSuccess: (data) => {
-      setActionError('');
-      setShopifyTest(data);
-    },
-    onError: (err) => setActionError(err instanceof Error ? err.message : 'Shopify test failed.'),
-  });
-
-  const ordersMutation = useMutation({
-    mutationFn: () => callIntegrations<{ orders: ShopifyOrderRow[] }>(accessToken, 'listShopifyOrders', { limit: 10 }),
-    onSuccess: (data) => {
-      setActionError('');
-      setShopifyOrders(data.orders);
-    },
-    onError: (err) => setActionError(err instanceof Error ? err.message : 'Could not fetch Shopify orders.'),
-  });
-
-  const productsMutation = useMutation({
-    mutationFn: () => callIntegrations<{ products: ShopifyProductRow[] }>(accessToken, 'listShopifyProducts', { limit: 10 }),
-    onSuccess: (data) => {
-      setActionError('');
-      setShopifyProducts(data.products);
-    },
-    onError: (err) => setActionError(err instanceof Error ? err.message : 'Could not fetch Shopify products.'),
+  const productsQuery = useQuery({
+    queryKey: ['shopify-live-products'],
+    queryFn: () => callIntegrations<{ products: ShopifyProductRow[] }>(accessToken, 'listShopifyProducts', { limit: 50 }),
+    enabled: Boolean(accessToken),
+    staleTime: 30_000,
+    retry: false,
   });
 
   const saveProductMutation = useMutation({
@@ -155,9 +159,9 @@ export default function AdminIntegrationsPanel({
     },
     onSuccess: () => {
       setActionError('');
-      setActionNotice('Shopify product updated successfully.');
+      setActionNotice('Shopify product updated live.');
       setEditingProduct(null);
-      productsMutation.mutate();
+      void productsQuery.refetch();
     },
     onError: (err) => setActionError(err instanceof Error ? err.message : 'Could not update Shopify product.'),
   });
@@ -177,9 +181,64 @@ export default function AdminIntegrationsPanel({
       setTrackingNumber('');
       setTrackingCompany('');
       setNotifyCustomer(false);
-      ordersMutation.mutate();
+      void ordersQuery.refetch();
     },
     onError: (err) => setActionError(err instanceof Error ? err.message : 'Could not fulfill Shopify order.'),
+  });
+
+  const syncOrdersMutation = useMutation({
+    mutationFn: async () => {
+      const liveOrders = ordersQuery.data?.orders || [];
+      if (!liveOrders.length) return { created: 0, skipped: 0, failed: 0 };
+
+      const existing = await callErp<RecordPage>(accessToken, 'searchRecords', ['Marketplace_Orders', 'Shopify', { offset: 0, limit: 200 }]);
+      const existingNumbers = new Set<string>();
+      (existing.records || []).forEach((rec: ErpRecord) => {
+        const num = String(rec.Order_Number || '').trim().toUpperCase();
+        if (num) {
+          existingNumbers.add(num);
+          existingNumbers.add(num.replace(/^#/, ''));
+          existingNumbers.add(num.replace(/^SHP-/, ''));
+        }
+      });
+
+      let created = 0;
+      let skipped = 0;
+      let failed = 0;
+      for (const order of liveOrders) {
+        const orderNumber = normalizeShopifyOrderNumber(order.name);
+        const rawNoHash = String(order.name || '').trim().replace(/^#/, '').toUpperCase();
+        if (!orderNumber || existingNumbers.has(orderNumber.toUpperCase()) || existingNumbers.has(rawNoHash)) {
+          skipped += 1;
+          continue;
+        }
+        try {
+          await callErp(accessToken, 'saveRecord', [{
+            sheetName: 'Marketplace_Orders',
+            record: {
+              Order_Number: orderNumber,
+              Order_Date: order.createdAt,
+              Status: mapShopifyOrderStatus(order),
+              Total_Amount: Number(order.totalAmount) || 0,
+              Marketplace: 'Shopify',
+            },
+          }]);
+          existingNumbers.add(orderNumber.toUpperCase());
+          created += 1;
+        } catch {
+          failed += 1;
+        }
+      }
+      return { created, skipped, failed };
+    },
+    onSuccess: ({ created, skipped, failed }) => {
+      setActionError(failed > 0 ? `${failed} order(s) could not be imported. Retry sync to complete.` : '');
+      setActionNotice(`Shopify orders synced: ${created} added to Marketplace Orders, ${skipped} already existed.`);
+      void queryClient.invalidateQueries({ queryKey: ['records', 'Marketplace_Orders'] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard-snapshot'] });
+      onOrdersSynced?.();
+    },
+    onError: (err) => setActionError(err instanceof Error ? err.message : 'Shopify order sync failed.'),
   });
 
   function startEditProduct(product: ShopifyProductRow) {
@@ -206,8 +265,225 @@ export default function AdminIntegrationsPanel({
     fulfillMutation.mutate(fulfillingOrder);
   }
 
+  function confirmSyncOrders() {
+    const count = ordersQuery.data?.orders?.length || 0;
+    if (!count) return;
+    if (!window.confirm(`Sync up to ${count} live Shopify order(s) into ERP Marketplace Orders? Existing orders will be skipped safely.`)) return;
+    syncOrdersMutation.mutate();
+  }
+
+  const orders = ordersQuery.data?.orders || [];
+  const products = productsQuery.data?.products || [];
+  const anyBusy = ordersQuery.isFetching || productsQuery.isFetching || saveProductMutation.isPending || fulfillMutation.isPending || syncOrdersMutation.isPending;
+
+  return (
+    <section className="cutting-report integrations-panel" aria-label="Live Shopify store">
+      <div className="cutting-report-head">
+        <div>
+          <p className="eyebrow">{translate(language, 'SHOPIFY LIVE · WRAPZY')}</p>
+          <h2>{translate(language, 'Live Shopify Orders & Product Listings')}</h2>
+        </div>
+        <div className="integration-actions">
+          <button type="button" className={`button compact ${tab === 'orders' ? 'primary' : 'secondary'}`} onClick={() => setTab('orders')}>
+            <ShoppingBag size={13} /> Orders ({ordersQuery.isSuccess ? orders.length : '…'})
+          </button>
+          <button type="button" className={`button compact ${tab === 'products' ? 'primary' : 'secondary'}`} onClick={() => setTab('products')}>
+            <PackageCheck size={13} /> Products / Listings ({productsQuery.isSuccess ? products.length : '…'})
+          </button>
+          {canSyncOrders && tab === 'orders' && orders.length > 0 && (
+            <button type="button" className="button secondary compact" disabled={anyBusy} onClick={confirmSyncOrders}>
+              <RefreshCw size={13} /> {syncOrdersMutation.isPending ? 'Syncing…' : 'Sync Orders → ERP'}
+            </button>
+          )}
+          <button
+            type="button"
+            className="button secondary compact"
+            disabled={anyBusy}
+            onClick={() => {
+              setActionNotice('');
+              setActionError('');
+              void ordersQuery.refetch();
+              void productsQuery.refetch();
+            }}
+          >
+            <RefreshCw size={13} /> Refresh
+          </button>
+        </div>
+      </div>
+
+      {actionNotice && <div className="assistant-answer ok" style={{ margin: '10px 14px 0' }}><b>{actionNotice}</b></div>}
+      {actionError && <div className="table-error compact-error"><span>{actionError}</span></div>}
+
+      {tab === 'orders' && (
+        <>
+          {fulfillingOrder && (
+            <form className="assistant-answer info" style={{ margin: '10px 14px' }} onSubmit={submitFulfill}>
+              <b>Fulfill Shopify Order {fulfillingOrder.name}</b>
+              <div className="form-grid">
+                <div className="field">
+                  <label htmlFor="shopify-track-no">Tracking number (optional)</label>
+                  <input id="shopify-track-no" value={trackingNumber} onChange={(e) => setTrackingNumber(e.target.value)} maxLength={100} />
+                </div>
+                <div className="field">
+                  <label htmlFor="shopify-track-co">Courier company (optional)</label>
+                  <input id="shopify-track-co" value={trackingCompany} onChange={(e) => setTrackingCompany(e.target.value)} maxLength={100} placeholder="Delhivery, Shiprocket, Bluedart…" />
+                </div>
+                <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <input type="checkbox" checked={notifyCustomer} onChange={(e) => setNotifyCustomer(e.target.checked)} />
+                  Notify customer on Shopify
+                </label>
+              </div>
+              <div className="integration-actions">
+                <button type="submit" className="button primary compact" disabled={fulfillMutation.isPending}>
+                  <Check size={13} /> {fulfillMutation.isPending ? 'Fulfilling…' : 'Confirm Fulfill'}
+                </button>
+                <button type="button" className="button secondary compact" onClick={() => setFulfillingOrder(null)}>
+                  <X size={13} /> Cancel
+                </button>
+              </div>
+            </form>
+          )}
+          {ordersQuery.isPending ? (
+            <div className="table-state">Loading live Shopify orders…</div>
+          ) : ordersQuery.isError ? (
+            <div className="table-error compact-error">
+              <span>{ordersQuery.error instanceof Error ? ordersQuery.error.message : 'Could not load Shopify orders.'}</span>
+            </div>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Order</th><th>Date</th><th>Units</th><th>Payment</th><th>Fulfillment</th><th>Total</th><th>Action</th></tr></thead>
+                <tbody>
+                  {orders.length ? orders.map((order) => (
+                    <tr key={order.id}>
+                      <td data-label="Order">{order.name}</td>
+                      <td data-label="Date">{order.createdAt}</td>
+                      <td data-label="Units">{order.itemUnits}</td>
+                      <td data-label="Payment">{order.financialStatus || '—'}</td>
+                      <td data-label="Fulfillment">{order.fulfillmentStatus || '—'}</td>
+                      <td data-label="Total">{order.currencyCode} {order.totalAmount}</td>
+                      <td data-label="Action">
+                        {order.fulfillable ? (
+                          <button type="button" className="table-action" disabled={anyBusy} onClick={() => { setActionNotice(''); setFulfillingOrder(order); }}>
+                            <Truck size={13} /> Fulfill
+                          </button>
+                        ) : '—'}
+                      </td>
+                    </tr>
+                  )) : <tr><td colSpan={7}>No live Shopify orders found.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+
+      {tab === 'products' && (
+        <>
+          {editingProduct && (
+            <form className="assistant-answer info" style={{ margin: '10px 14px' }} onSubmit={submitProductEdit}>
+              <b>Edit Shopify Product: {editingProduct.title}</b>
+              <div className="form-grid">
+                <div className="field">
+                  <label htmlFor="shopify-prod-title">Title</label>
+                  <input id="shopify-prod-title" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} required maxLength={255} />
+                </div>
+                <div className="field">
+                  <label htmlFor="shopify-prod-status">Status</label>
+                  <select id="shopify-prod-status" value={editStatus} onChange={(e) => setEditStatus(e.target.value)}>
+                    <option value="ACTIVE">ACTIVE</option>
+                    <option value="DRAFT">DRAFT</option>
+                    <option value="ARCHIVED">ARCHIVED</option>
+                  </select>
+                </div>
+                {editingProduct.primaryVariantId && (
+                  <div className="field">
+                    <label htmlFor="shopify-prod-price">Primary Price</label>
+                    <input id="shopify-prod-price" type="number" step="0.01" min="0" value={editPrice} onChange={(e) => setEditPrice(e.target.value)} />
+                  </div>
+                )}
+                {editingProduct.inventoryItemId && editingProduct.primaryLocationId && (
+                  <div className="field">
+                    <label htmlFor="shopify-prod-stock">Primary Stock Qty</label>
+                    <input id="shopify-prod-stock" type="number" step="1" min="0" value={editStock} onChange={(e) => setEditStock(e.target.value)} />
+                  </div>
+                )}
+              </div>
+              <div className="integration-actions">
+                <button type="submit" className="button primary compact" disabled={saveProductMutation.isPending}>
+                  <Check size={13} /> {saveProductMutation.isPending ? 'Saving…' : 'Save to Shopify'}
+                </button>
+                <button type="button" className="button secondary compact" onClick={() => setEditingProduct(null)}>
+                  <X size={13} /> Cancel
+                </button>
+              </div>
+            </form>
+          )}
+          {productsQuery.isPending ? (
+            <div className="table-state">Loading live Shopify products…</div>
+          ) : productsQuery.isError ? (
+            <div className="table-error compact-error">
+              <span>{productsQuery.error instanceof Error ? productsQuery.error.message : 'Could not load Shopify products.'}</span>
+            </div>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Product</th><th>Primary SKU</th><th>Price</th><th>Stock</th><th>Status</th><th>Action</th></tr></thead>
+                <tbody>
+                  {products.length ? products.map((product) => (
+                    <tr key={product.id}>
+                      <td data-label="Product">{product.title}</td>
+                      <td data-label="Primary SKU">{product.primarySku || '—'}</td>
+                      <td data-label="Price">{product.primaryPrice || '—'}</td>
+                      <td data-label="Stock">{product.totalInventory}</td>
+                      <td data-label="Status">{product.status}</td>
+                      <td data-label="Action">
+                        <button type="button" className="table-action" disabled={anyBusy} onClick={() => startEditProduct(product)}>
+                          <Pencil size={13} /> Edit
+                        </button>
+                      </td>
+                    </tr>
+                  )) : <tr><td colSpan={6}>No live Shopify products found.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+export default function AdminIntegrationsPanel({
+  accessToken,
+  language,
+}: {
+  accessToken: string;
+  language: UiLanguage;
+}) {
+  const [open, setOpen] = useState(false);
+  const [shopifyTest, setShopifyTest] = useState<ShopifyTestResult | null>(null);
+  const [showShopifyLive, setShowShopifyLive] = useState<'orders' | 'products' | null>(null);
+  const [actionError, setActionError] = useState('');
+
+  const statusQuery = useQuery({
+    queryKey: ['admin-integrations-status'],
+    queryFn: () => callIntegrations<IntegrationsStatus>(accessToken, 'getStatus'),
+    enabled: open && Boolean(accessToken),
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  const testMutation = useMutation({
+    mutationFn: () => callIntegrations<ShopifyTestResult>(accessToken, 'testShopify'),
+    onSuccess: (data) => {
+      setActionError('');
+      setShopifyTest(data);
+    },
+    onError: (err) => setActionError(err instanceof Error ? err.message : 'Shopify test failed.'),
+  });
+
   const shopifyChannel = statusQuery.data?.channels.find((channel) => channel.id === 'shopify');
-  const anyBusy = testMutation.isPending || ordersMutation.isPending || productsMutation.isPending || saveProductMutation.isPending || fulfillMutation.isPending;
 
   return (
     <section className="assistant-panel integrations-panel" aria-label="Admin marketplace API integrations">
@@ -261,14 +537,14 @@ export default function AdminIntegrationsPanel({
                   )}
                   {channel.id === 'shopify' && channel.configured && (
                     <div className="integration-actions">
-                      <button type="button" className="button primary compact" disabled={anyBusy} onClick={() => testMutation.mutate()}>
+                      <button type="button" className="button primary compact" disabled={testMutation.isPending} onClick={() => testMutation.mutate()}>
                         <ShieldCheck size={13} /> {testMutation.isPending ? 'Testing…' : 'Test Connection'}
                       </button>
-                      <button type="button" className="button secondary compact" disabled={anyBusy} onClick={() => ordersMutation.mutate()}>
-                        <ShoppingBag size={13} /> {ordersMutation.isPending ? 'Loading…' : 'Preview Orders'}
+                      <button type="button" className="button secondary compact" onClick={() => setShowShopifyLive('orders')}>
+                        <ShoppingBag size={13} /> Live Orders
                       </button>
-                      <button type="button" className="button secondary compact" disabled={anyBusy} onClick={() => productsMutation.mutate()}>
-                        <PackageCheck size={13} /> {productsMutation.isPending ? 'Loading…' : 'Preview Products'}
+                      <button type="button" className="button secondary compact" onClick={() => setShowShopifyLive('products')}>
+                        <PackageCheck size={13} /> Live Products
                       </button>
                     </div>
                   )}
@@ -277,7 +553,6 @@ export default function AdminIntegrationsPanel({
             </div>
           )}
 
-          {actionNotice && <div className="assistant-answer ok"><b>{actionNotice}</b></div>}
           {actionError && <div className="table-error compact-error"><span>{actionError}</span></div>}
 
           {shopifyTest && (
@@ -291,123 +566,14 @@ export default function AdminIntegrationsPanel({
             </div>
           )}
 
-          {fulfillingOrder && (
-            <form className="assistant-answer info" onSubmit={submitFulfill}>
-              <b>Fulfill Shopify Order {fulfillingOrder.name}</b>
-              <div className="form-grid">
-                <div className="field">
-                  <label htmlFor="shopify-track-no">Tracking number (optional)</label>
-                  <input id="shopify-track-no" value={trackingNumber} onChange={(e) => setTrackingNumber(e.target.value)} maxLength={100} />
-                </div>
-                <div className="field">
-                  <label htmlFor="shopify-track-co">Courier company (optional)</label>
-                  <input id="shopify-track-co" value={trackingCompany} onChange={(e) => setTrackingCompany(e.target.value)} maxLength={100} placeholder="Delhivery, Shiprocket, Bluedart…" />
-                </div>
-                <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <input type="checkbox" checked={notifyCustomer} onChange={(e) => setNotifyCustomer(e.target.checked)} />
-                  Notify customer on Shopify
-                </label>
-              </div>
-              <div className="integration-actions">
-                <button type="submit" className="button primary compact" disabled={fulfillMutation.isPending}>
-                  <Check size={13} /> {fulfillMutation.isPending ? 'Fulfilling…' : 'Confirm Fulfill'}
-                </button>
-                <button type="button" className="button secondary compact" onClick={() => setFulfillingOrder(null)}>
-                  <X size={13} /> Cancel
-                </button>
-              </div>
-            </form>
-          )}
-
-          {shopifyChannel?.configured && shopifyOrders && (
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>Order</th><th>Date</th><th>Units</th><th>Payment</th><th>Fulfillment</th><th>Total</th><th>Action</th></tr></thead>
-                <tbody>
-                  {shopifyOrders.length ? shopifyOrders.map((order) => (
-                    <tr key={order.id}>
-                      <td data-label="Order">{order.name}</td>
-                      <td data-label="Date">{order.createdAt}</td>
-                      <td data-label="Units">{order.itemUnits}</td>
-                      <td data-label="Payment">{order.financialStatus || '—'}</td>
-                      <td data-label="Fulfillment">{order.fulfillmentStatus || '—'}</td>
-                      <td data-label="Total">{order.currencyCode} {order.totalAmount}</td>
-                      <td data-label="Action">
-                        {order.fulfillable ? (
-                          <button type="button" className="table-action" disabled={anyBusy} onClick={() => { setActionNotice(''); setFulfillingOrder(order); }}>
-                            <Truck size={13} /> Fulfill
-                          </button>
-                        ) : '—'}
-                      </td>
-                    </tr>
-                  )) : <tr><td colSpan={7}>No recent Shopify orders returned.</td></tr>}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {editingProduct && (
-            <form className="assistant-answer info" onSubmit={submitProductEdit}>
-              <b>Edit Shopify Product: {editingProduct.title}</b>
-              <div className="form-grid">
-                <div className="field">
-                  <label htmlFor="shopify-prod-title">Title</label>
-                  <input id="shopify-prod-title" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} required maxLength={255} />
-                </div>
-                <div className="field">
-                  <label htmlFor="shopify-prod-status">Status</label>
-                  <select id="shopify-prod-status" value={editStatus} onChange={(e) => setEditStatus(e.target.value)}>
-                    <option value="ACTIVE">ACTIVE</option>
-                    <option value="DRAFT">DRAFT</option>
-                    <option value="ARCHIVED">ARCHIVED</option>
-                  </select>
-                </div>
-                {editingProduct.primaryVariantId && (
-                  <div className="field">
-                    <label htmlFor="shopify-prod-price">Primary Price</label>
-                    <input id="shopify-prod-price" type="number" step="0.01" min="0" value={editPrice} onChange={(e) => setEditPrice(e.target.value)} />
-                  </div>
-                )}
-                {editingProduct.inventoryItemId && editingProduct.primaryLocationId && (
-                  <div className="field">
-                    <label htmlFor="shopify-prod-stock">Primary Stock Qty</label>
-                    <input id="shopify-prod-stock" type="number" step="1" min="0" value={editStock} onChange={(e) => setEditStock(e.target.value)} />
-                  </div>
-                )}
-              </div>
-              <div className="integration-actions">
-                <button type="submit" className="button primary compact" disabled={saveProductMutation.isPending}>
-                  <Check size={13} /> {saveProductMutation.isPending ? 'Saving…' : 'Save to Shopify'}
-                </button>
-                <button type="button" className="button secondary compact" onClick={() => setEditingProduct(null)}>
-                  <X size={13} /> Cancel
-                </button>
-              </div>
-            </form>
-          )}
-
-          {shopifyChannel?.configured && shopifyProducts && (
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>Product</th><th>Primary SKU</th><th>Price</th><th>Stock</th><th>Status</th><th>Action</th></tr></thead>
-                <tbody>
-                  {shopifyProducts.length ? shopifyProducts.map((product) => (
-                    <tr key={product.id}>
-                      <td data-label="Product">{product.title}</td>
-                      <td data-label="Primary SKU">{product.primarySku || '—'}</td>
-                      <td data-label="Price">{product.primaryPrice || '—'}</td>
-                      <td data-label="Stock">{product.totalInventory}</td>
-                      <td data-label="Status">{product.status}</td>
-                      <td data-label="Action">
-                        <button type="button" className="table-action" disabled={anyBusy} onClick={() => startEditProduct(product)}>
-                          <Pencil size={13} /> Edit
-                        </button>
-                      </td>
-                    </tr>
-                  )) : <tr><td colSpan={6}>No Shopify products returned.</td></tr>}
-                </tbody>
-              </table>
-            </div>
+          {shopifyChannel?.configured && showShopifyLive && (
+            <ShopifyLivePanel
+              key={showShopifyLive}
+              accessToken={accessToken}
+              language={language}
+              defaultTab={showShopifyLive}
+              canSyncOrders={true}
+            />
           )}
         </div>
       )}
