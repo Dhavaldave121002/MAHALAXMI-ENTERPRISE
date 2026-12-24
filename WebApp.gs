@@ -87,6 +87,7 @@ function doPost(event) {
     releaseQcStock: function (args) { return releaseQcStock(args[0], args[1], args[2]); },
     sendErpEmail: function (args) { return sendErpEmail(args[0]); },
     sendDailySummaryEmail: function () { return sendDailySummaryEmail(); },
+    scheduleErpMeeting: function (args) { return scheduleErpMeeting(args[0]); },
   };
   const handler = handlers[action];
   if (!handler) return jsonOutput_({ ok: false, error: 'Unsupported ERP API action.' });

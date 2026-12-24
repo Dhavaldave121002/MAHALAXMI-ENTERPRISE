@@ -647,6 +647,19 @@ tbody tr:hover { background: #fbfdff; }
 .integration-env { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; color: #526881; }
 .integration-actions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
 
+.meeting-options { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid #dfe8f3; border-radius: 9px; background: #f8fbff; }
+.meeting-checkbox { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #24405f; cursor: pointer; font-weight: 500; }
+.meeting-checkbox input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: #1762ad; }
+.meeting-confirmed-card { display: grid; gap: 12px; }
+.meeting-confirmed-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border: 1px solid #c3e4d0; border-radius: 10px; background: #f2fbf5; color: #16653c; }
+.meeting-confirmed-head b { display: block; font-size: 14px; color: #0e4a2b; }
+.meeting-confirmed-head small { display: block; font-size: 11px; color: #2c7a52; margin-top: 2px; }
+.meeting-confirmed-meta { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: #fbfcfe; font-size: 12px; color: #2c4663; }
+.meeting-link-box { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid #b9d4f2; border-radius: 9px; background: #eff6ff; color: #145da8; }
+.meeting-link-box a { flex: 1 1 180px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #145da8; font-weight: 600; font-size: 12px; }
+.meeting-note { margin: 0; padding: 9px 11px; border: 1px solid #eed8aa; border-radius: 8px; background: #fffaf0; color: #7e520e; font-size: 11px; }
+.button.small { min-height: 30px; padding: 5px 10px; font-size: 11px; }
+
 @media (max-width: 640px) {
   .quick-actions-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .assistant-form input { flex-basis: 100%; }

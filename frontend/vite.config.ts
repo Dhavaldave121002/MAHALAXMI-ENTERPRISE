@@ -59,6 +59,7 @@ function localApiPlugin(env: Record<string, string>) {
     'releaseQcStock',
     'sendErpEmail',
     'sendDailySummaryEmail',
+    'scheduleErpMeeting',
   ]);
 
   return {

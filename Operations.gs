@@ -2279,3 +2279,338 @@ function sendDailySummaryEmail() {
     message: lines.join('\n'),
   });
 }
+
+const MEETING_ALLOWED_MODULES_ = [
+  'Leads', 'Customers', 'Quotations', 'Sales_Orders', 'B2B_Orders',
+  'D2C_Orders', 'Marketplace_Orders', 'Purchase_Orders', 'Dispatch', 'Suppliers',
+];
+
+function safeHttpsUrl_(url) {
+  const value = String(url || '').trim();
+  return /^https:\/\/[^\s"'<>]+$/i.test(value) ? value : '';
+}
+
+function parseMeetingStartDate_(rawValue) {
+  const text = String(rawValue || '').trim();
+  if (!text) return null;
+  const localMatch = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(text);
+  if (localMatch) {
+    const year = Number(localMatch[1]);
+    const month = Number(localMatch[2]) - 1;
+    const day = Number(localMatch[3]);
+    const hour = Number(localMatch[4]);
+    const minute = Number(localMatch[5]);
+    const second = Number(localMatch[6] || 0);
+    const parsed = new Date(year, month, day, hour, minute, second);
+    if (isNaN(parsed.getTime()) || parsed.getMonth() !== month || parsed.getDate() !== day) return null;
+    return parsed;
+  }
+  const isoParsed = new Date(text);
+  return isNaN(isoParsed.getTime()) ? null : isoParsed;
+}
+
+function normalizeMeetingAttendees_(raw) {
+  const list = Array.isArray(raw)
+    ? raw
+    : String(raw || '').split(/[,;\n]+/);
+  const unique = [];
+  list.forEach(function (entry) {
+    const email = String(entry || '').trim().toLowerCase();
+    if (!email) return;
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new Error('Invalid attendee email address: ' + email);
+    }
+    if (unique.indexOf(email) === -1) unique.push(email);
+  });
+  if (!unique.length) throw new Error('Enter at least one valid customer or attendee email address.');
+  if (unique.length > 10) throw new Error('You can invite up to 10 attendees per meeting.');
+  return unique;
+}
+
+function buildMeetingConfirmationHtml_(details) {
+  const meetUrl = safeHttpsUrl_(details.meetLink);
+  const calUrl = safeHttpsUrl_(details.calendarLink);
+  const rows = [
+    ['Meeting', details.title],
+    ['Date & Time', details.whenLabel],
+    ['Duration', details.durationMinutes + ' minutes'],
+  ];
+  if (details.description) rows.push(['Agenda / Notes', details.description]);
+
+  const tableRows = rows.map(function (pair) {
+    return '<tr>'
+      + '<td style="padding:8px 12px;border-bottom:1px solid #e6edf5;color:#5a6e85;font-size:12px;font-weight:700;width:130px;vertical-align:top">'
+      + escapeEmailHtml_(pair[0]) + '</td>'
+      + '<td style="padding:8px 12px;border-bottom:1px solid #e6edf5;color:#172d4a;font-size:13px;white-space:pre-wrap">'
+      + escapeEmailHtml_(pair[1]) + '</td>'
+      + '</tr>';
+  }).join('');
+
+  const buttons = [];
+  if (meetUrl) {
+    buttons.push(
+      '<a href="' + escapeEmailHtml_(meetUrl) + '" style="display:inline-block;padding:11px 20px;border-radius:8px;background:#17764b;color:#ffffff;text-decoration:none;font-weight:700;font-size:13px;margin:4px 8px 4px 0">Join Google Meet</a>'
+    );
+  }
+  if (calUrl) {
+    buttons.push(
+      '<a href="' + escapeEmailHtml_(calUrl) + '" style="display:inline-block;padding:11px 18px;border-radius:8px;background:#edf4ff;border:1px solid #b9d3f2;color:#092d60;text-decoration:none;font-weight:700;font-size:13px;margin:4px 0">Open in Google Calendar</a>'
+    );
+  }
+
+  return '<div style="font-family:Arial,sans-serif;background:#f3f6fa;padding:18px">'
+    + '<div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #dfe6ef;border-radius:12px;overflow:hidden">'
+    + '<div style="background:linear-gradient(105deg,#082958,#184d86);color:#ffffff;padding:18px 22px">'
+    + '<div style="font-size:11px;letter-spacing:1.4px;opacity:.85;font-weight:700">MAHALAXMI ENTERPRISE</div>'
+    + '<div style="font-size:18px;font-weight:700;margin-top:4px">Meeting Confirmation</div>'
+    + '</div>'
+    + '<div style="padding:20px 22px;color:#172d4a;font-size:13px;line-height:1.55">'
+    + '<p style="margin:0 0 12px">Namaste,</p>'
+    + '<p style="margin:0 0 14px">Your meeting with <strong>Mahalaxmi Enterprise</strong> has been scheduled. Please find the details below:</p>'
+    + '<table style="width:100%;border-collapse:collapse;border:1px solid #e6edf5;border-radius:8px;overflow:hidden;margin:0 0 16px">' + tableRows + '</table>'
+    + (buttons.length ? '<div style="margin:0 0 16px">' + buttons.join('') + '</div>' : '')
+    + (meetUrl ? '<p style="margin:0 0 12px;font-size:11px;color:#5a6e85">Direct Meet link: <a href="' + escapeEmailHtml_(meetUrl) + '" style="color:#1762ad">' + escapeEmailHtml_(meetUrl) + '</a></p>' : '')
+    + '<p style="margin:0;color:#4a6078">We look forward to speaking with you.<br/><strong>Team Mahalaxmi Enterprise</strong></p>'
+    + '</div>'
+    + '<div style="background:#f6f9fc;color:#718198;padding:11px 22px;font-size:11px;border-top:1px solid #e6edf5">'
+    + 'Sent securely via Mahalaxmi Enterprise ERP</div>'
+    + '</div></div>';
+}
+
+function scheduleErpMeeting(payload) {
+  if (!payload || typeof payload !== 'object') {
+    throw new Error('Meeting details are required.');
+  }
+  const identity = getIdentity_();
+  const profile = getRoleProfile_(identity);
+  const permissions = getPermissionSnapshot_(profile);
+  const recordModule = String(payload.moduleName || '').trim();
+  const recordId = String(payload.recordId || '').trim();
+
+  const isAdmin = profile.role === 'ADMIN';
+  const isAllowedModule = MEETING_ALLOWED_MODULES_.indexOf(recordModule) !== -1;
+  const canBook = isAdmin || (isAllowedModule && (
+    permissions.read.indexOf(recordModule) !== -1
+    || permissions.create.indexOf(recordModule) !== -1
+    || permissions.update.indexOf(recordModule) !== -1
+  ));
+  if (!canBook) {
+    throw new Error('Your role is not permitted to schedule meetings for this module.');
+  }
+
+  const title = String(payload.title || '').replace(/[\r\n]+/g, ' ').trim();
+  if (!title || title.length > 160) {
+    throw new Error('Meeting title must be between 1 and 160 characters.');
+  }
+  const startDate = parseMeetingStartDate_(payload.startAt);
+  if (!startDate) {
+    throw new Error('Choose a valid meeting date and time.');
+  }
+  const rawDuration = Number(payload.durationMinutes);
+  const durationMinutes = isFinite(rawDuration) ? Math.round(rawDuration) : 30;
+  if (durationMinutes < 15 || durationMinutes > 240) {
+    throw new Error('Meeting duration must be between 15 and 240 minutes.');
+  }
+  const endDate = new Date(startDate.getTime() + durationMinutes * 60000);
+  const attendees = normalizeMeetingAttendees_(payload.attendees);
+  const description = String(payload.description || '').trim().slice(0, 2000);
+  const createMeetLink = payload.createMeetLink !== false;
+  const sendConfirmationEmail = payload.sendConfirmationEmail !== false;
+  const updateFollowup = payload.updateFollowup !== false;
+
+  const tz = (typeof Session !== 'undefined' && typeof Session.getScriptTimeZone === 'function' && Session.getScriptTimeZone())
+    ? Session.getScriptTimeZone()
+    : 'Asia/Kolkata';
+  const format = function (date, pattern) {
+    return typeof Utilities !== 'undefined' && typeof Utilities.formatDate === 'function'
+      ? Utilities.formatDate(date, tz, pattern)
+      : date.toISOString();
+  };
+  const whenLabel = format(startDate, 'dd MMM yyyy, hh:mm a') + ' (' + tz + ')';
+  const localFollowupValue = format(startDate, "yyyy-MM-dd'T'HH:mm");
+
+  let eventId = '';
+  let meetLink = '';
+  let calendarLink = '';
+  let mode = '';
+  let meetNote = '';
+
+  const hasCalendarApi = typeof Calendar !== 'undefined'
+    && Calendar
+    && Calendar.Events
+    && typeof Calendar.Events.insert === 'function';
+
+  if (hasCalendarApi) {
+    const resource = {
+      summary: title,
+      description: description || ('Scheduled via Mahalaxmi Enterprise ERP' + (recordId ? ' (' + recordModule + ' #' + recordId + ')' : '')),
+      start: { dateTime: format(startDate, "yyyy-MM-dd'T'HH:mm:ss"), timeZone: tz },
+      end: { dateTime: format(endDate, "yyyy-MM-dd'T'HH:mm:ss"), timeZone: tz },
+      attendees: attendees.map(function (addr) { return { email: addr }; }),
+      reminders: {
+        useDefault: false,
+        overrides: [
+          { method: 'email', minutes: 60 },
+          { method: 'popup', minutes: 15 },
+        ],
+      },
+    };
+    if (createMeetLink) {
+      resource.conferenceData = {
+        createRequest: {
+          requestId: 'mlx-' + (typeof Utilities !== 'undefined' ? Utilities.getUuid() : String(new Date().getTime())),
+          conferenceSolutionKey: { type: 'hangoutsMeet' },
+        },
+      };
+    }
+    const created = Calendar.Events.insert(resource, 'primary', {
+      conferenceDataVersion: createMeetLink ? 1 : 0,
+      sendUpdates: 'all',
+    });
+    eventId = String((created && created.id) || '');
+    calendarLink = safeHttpsUrl_(created && created.htmlLink);
+    meetLink = safeHttpsUrl_(created && created.hangoutLink);
+    if (!meetLink && created && created.conferenceData && Array.isArray(created.conferenceData.entryPoints)) {
+      const videoEntry = created.conferenceData.entryPoints.filter(function (ep) {
+        return ep && ep.entryPointType === 'video' && ep.uri;
+      })[0];
+      if (videoEntry) meetLink = safeHttpsUrl_(videoEntry.uri);
+    }
+    mode = 'CALENDAR_API_V3';
+    if (createMeetLink && !meetLink) {
+      meetNote = 'Calendar event booked, but Google Meet link was not returned by Google Workspace.';
+    }
+  } else if (typeof CalendarApp !== 'undefined' && typeof CalendarApp.getDefaultCalendar === 'function') {
+    const cal = CalendarApp.getDefaultCalendar();
+    const calEvent = cal.createEvent(title, startDate, endDate, {
+      description: description || ('Scheduled via Mahalaxmi Enterprise ERP' + (recordId ? ' (' + recordModule + ' #' + recordId + ')' : '')),
+      guests: attendees.join(','),
+      sendInvites: true,
+    });
+    eventId = calEvent && typeof calEvent.getId === 'function' ? String(calEvent.getId()) : '';
+    mode = 'CALENDAR_APP';
+    if (createMeetLink) {
+      meetNote = 'Calendar invite sent! For automatic Google Meet links, enable "Google Calendar API (v3)" under Apps Script Services (+).';
+    }
+  } else {
+    throw new Error('Google Calendar service is unavailable. Enable Calendar access in Apps Script and redeploy.');
+  }
+
+  let emailSent = false;
+  let emailQuotaLeft = null;
+  if (sendConfirmationEmail && typeof MailApp !== 'undefined' && typeof MailApp.sendEmail === 'function') {
+    try {
+      const remaining = typeof MailApp.getRemainingDailyQuota === 'function'
+        ? MailApp.getRemainingDailyQuota()
+        : 100;
+      if (remaining > 0) {
+        const plainLines = [
+          'Namaste,',
+          '',
+          'Your meeting with Mahalaxmi Enterprise has been scheduled.',
+          'Meeting: ' + title,
+          'Date & Time: ' + whenLabel,
+          'Duration: ' + durationMinutes + ' minutes',
+        ];
+        if (description) plainLines.push('Agenda / Notes: ' + description);
+        if (meetLink) plainLines.push('', 'Join Google Meet: ' + meetLink);
+        if (calendarLink) plainLines.push('Google Calendar: ' + calendarLink);
+        plainLines.push('', 'Regards,', 'Team Mahalaxmi Enterprise');
+
+        const htmlBody = buildMeetingConfirmationHtml_({
+          title: title,
+          whenLabel: whenLabel,
+          durationMinutes: durationMinutes,
+          description: description,
+          meetLink: meetLink,
+          calendarLink: calendarLink,
+        });
+        MailApp.sendEmail({
+          to: attendees.join(','),
+          subject: 'Meeting Confirmed: ' + title + ' (' + whenLabel + ')',
+          body: plainLines.join('\n'),
+          htmlBody: htmlBody,
+          name: 'Mahalaxmi Enterprise',
+        });
+        emailSent = true;
+        emailQuotaLeft = typeof MailApp.getRemainingDailyQuota === 'function'
+          ? MailApp.getRemainingDailyQuota()
+          : Math.max(0, remaining - 1);
+      }
+    } catch (_ignoredEmail) { /* Keep booked calendar event even if MailApp fails */ }
+  }
+
+  let followupUpdated = false;
+  if (updateFollowup && recordId && (recordModule === 'Leads' || recordModule === 'Customers')) {
+    const canUpdateModule = isAdmin || (Array.isArray(permissions.update) && permissions.update.indexOf(recordModule) !== -1);
+    if (canUpdateModule && typeof saveRecord === 'function') {
+      try {
+        const patch = {
+          ID: recordId,
+          Status: 'NEXT_FOLLOWUP',
+          Next_Followup_At: localFollowupValue,
+          Followup_Notes: ('Meeting: ' + title + (meetLink ? ' | Meet: ' + meetLink : '')).slice(0, 480),
+        };
+        saveRecord({ sheetName: recordModule, record: patch });
+        followupUpdated = true;
+      } catch (_ignoredFollowup) { /* Do not fail after meeting is already booked */ }
+    }
+  }
+
+  try {
+    const spreadsheet = getSpreadsheet_();
+    const notifSheet = spreadsheet.getSheetByName('Notifications');
+    if (notifSheet) {
+      const notifHeaders = getHeaderMap_(notifSheet);
+      const now = new Date();
+      const actorId = typeof getEmployeeId_ === 'function' ? getEmployeeId_(identity) : identity;
+      const notifObj = {
+        ID: typeof Utilities !== 'undefined' ? Utilities.getUuid() : ('MEET-' + now.getTime()),
+        Created_At: now,
+        Updated_At: now,
+        Employee_ID: actorId,
+        Recipient_Email: attendees.join(', '),
+        Title: ('Meeting: ' + title).slice(0, 160),
+        Message: (whenLabel + ' · ' + durationMinutes + ' min' + (meetLink ? ' · ' + meetLink : '')).slice(0, 500),
+        Entity_Module: recordModule || 'Meeting',
+        Entity_ID: recordId || eventId,
+        Read_Status: 'MEETING_BOOKED',
+      };
+      notifSheet.appendRow(Object.keys(notifHeaders).map(function (h) {
+        return notifObj[h] !== undefined ? notifObj[h] : '';
+      }));
+      if (typeof bumpDataRevision_ === 'function') bumpDataRevision_('Notifications');
+    }
+  } catch (_ignoredNotif) { /* Do not fail after meeting is already booked */ }
+
+  if (typeof appendAuditLog_ === 'function') {
+    try {
+      appendAuditLog_(identity, 'SCHEDULE_MEETING', recordModule || 'Meeting', recordId || eventId, null, {
+        title: title,
+        startAt: localFollowupValue,
+        durationMinutes: durationMinutes,
+        attendees: attendees,
+        meetLink: meetLink,
+        mode: mode,
+        emailSent: emailSent,
+      });
+    } catch (_ignoredAudit) { /* Do not fail after meeting is already booked */ }
+  }
+
+  return {
+    booked: true,
+    eventId: eventId,
+    title: title,
+    startAt: localFollowupValue,
+    whenLabel: whenLabel,
+    durationMinutes: durationMinutes,
+    attendees: attendees,
+    meetLink: meetLink,
+    calendarLink: calendarLink,
+    emailSent: emailSent,
+    remainingDailyQuota: emailQuotaLeft,
+    mode: mode,
+    meetNote: meetNote,
+    followupUpdated: followupUpdated,
+  };
+}

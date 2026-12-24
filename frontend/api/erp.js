@@ -37,6 +37,7 @@ const ALLOWED_ACTIONS = new Set([
   'releaseQcStock',
   'sendErpEmail',
   'sendDailySummaryEmail',
+  'scheduleErpMeeting',
 ]);
 
 export default async function handler(req, res) {
