@@ -92,6 +92,7 @@ function doPost(event) {
     sendDailySummaryEmail: function () { return sendDailySummaryEmail(); },
     scheduleErpMeeting: function (args) { return scheduleErpMeeting(args[0]); },
     cancelErpMeeting: function (args) { return cancelErpMeeting(args[0]); },
+    deleteErpMeetingRecord: function (args) { return deleteErpMeetingRecord(args[0]); },
     listUpcomingErpMeetings: function (args) { return listUpcomingErpMeetings(args[0]); },
     getMeetingContactOptions: function () { return getMeetingContactOptions(); },
     createInterviewAssessment: function (args) { return createInterviewAssessment(args[0]); },

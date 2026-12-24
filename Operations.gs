@@ -3007,3 +3007,38 @@ function cancelErpMeeting(eventId) {
 
   return { cancelled: true, eventId: id, title: cancelledTitle, mode: mode };
 }
+
+function deleteErpMeetingRecord(eventId) {
+  const adminEmail = requireAdmin_();
+  const id = String(eventId || '').trim();
+  if (!id || id.length > 256) {
+    throw new Error('A valid meeting event ID is required.');
+  }
+  try {
+    cancelErpMeeting(id);
+  } catch (_ignoredCal) { /* still remove lobby record if calendar event already gone */ }
+
+  let deletedRows = 0;
+  try {
+    const sheet = getSpreadsheet_().getSheetByName(MEETING_LOBBY_SHEET_NAME_);
+    if (sheet && sheet.getLastRow() >= 2) {
+      const headers = getHeaderMap_(sheet);
+      if (headers.Event_ID) {
+        const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+        for (let i = rows.length - 1; i >= 0; i -= 1) {
+          if (String(rows[i][headers.Event_ID - 1] || '') === id) {
+            sheet.deleteRow(i + 2);
+            deletedRows += 1;
+          }
+        }
+      }
+    }
+  } catch (_ignoredSheet) { /* ignore */ }
+
+  if (typeof appendAuditLog_ === 'function') {
+    try {
+      appendAuditLog_(adminEmail, 'DELETE_MEETING_RECORD', MEETING_LOBBY_SHEET_NAME_, id, null, { deletedRows: deletedRows });
+    } catch (_ignoredAudit) { /* ignore */ }
+  }
+  return { deleted: true, eventId: id, deletedRows: deletedRows };
+}

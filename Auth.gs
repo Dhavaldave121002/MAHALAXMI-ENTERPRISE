@@ -65,7 +65,7 @@ function createErpUser(email, roleId, employeeRecordId, password) {
   getAuthSecrets_();
   getPrivateAuthSheet_('Auth_Users');
   getPrivateAuthSheet_('Auth_Sessions');
-  getRoleById_(roleId);
+  const role = getRoleById_(roleId);
   if (employeeRecordId) requireRecordExists_('Employees', employeeRecordId);
 
   const userSheet = getDataSheet_('Users');
@@ -89,7 +89,15 @@ function createErpUser(email, roleId, employeeRecordId, password) {
   setErpPassword_(email, password, adminEmail);
   appendAuditLog_(adminEmail, 'USER_CREATED', 'Users', user.ID, null, user);
   bumpDataRevision_('Users');
-  return { id: user.ID, email: email, roleId: String(roleId) };
+  let tasksCreated = 0;
+  if (typeof generateMonthlyTasksForUser_ === 'function') {
+    try {
+      const roleHeaders = getHeaderMap_(getDataSheet_('Roles'));
+      const roleName = role && roleHeaders && roleHeaders.Role_Name ? role[roleHeaders.Role_Name - 1] : '';
+      tasksCreated = generateMonthlyTasksForUser_(email, roleName, employeeRecordId, adminEmail);
+    } catch (_ignoredTasks) { /* user creation succeeds even if Tasks sheet is unavailable */ }
+  }
+  return { id: user.ID, email: email, roleId: String(roleId), tasksCreated: tasksCreated };
 }
 
 function setErpUserPassword(email, password) {

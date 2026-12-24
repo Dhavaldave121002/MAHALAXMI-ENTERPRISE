@@ -39,6 +39,7 @@ const ALLOWED_ACTIONS = new Set([
   'sendDailySummaryEmail',
   'scheduleErpMeeting',
   'cancelErpMeeting',
+  'deleteErpMeetingRecord',
   'listUpcomingErpMeetings',
   'getMeetingContactOptions',
   'createInterviewAssessment',

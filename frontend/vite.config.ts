@@ -61,6 +61,7 @@ function localApiPlugin(env: Record<string, string>) {
     'sendDailySummaryEmail',
     'scheduleErpMeeting',
     'cancelErpMeeting',
+    'deleteErpMeetingRecord',
     'listUpcomingErpMeetings',
     'getMeetingContactOptions',
     'createInterviewAssessment',

@@ -31,6 +31,7 @@ export type ApiAction =
   | 'sendDailySummaryEmail'
   | 'scheduleErpMeeting'
   | 'cancelErpMeeting'
+  | 'deleteErpMeetingRecord'
   | 'listUpcomingErpMeetings'
   | 'getMeetingContactOptions'
   | 'createInterviewAssessment'
@@ -57,6 +58,7 @@ const ERP_WRITE_ACTIONS = new Set<ApiAction>([
   'sendDailySummaryEmail',
   'scheduleErpMeeting',
   'cancelErpMeeting',
+  'deleteErpMeetingRecord',
   'createInterviewAssessment',
 ]);
 

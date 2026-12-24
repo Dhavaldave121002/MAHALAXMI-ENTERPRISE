@@ -377,14 +377,22 @@ export default function QuickMeetPanel({
   });
 
   const cancelMutation = useMutation({
-    mutationFn: (eventId: string) => callErp<{ cancelled: boolean; title: string }>(accessToken, 'cancelErpMeeting', [eventId]),
+    mutationFn: (eventId: string) => callErp<{ cancelled: boolean; title: string }>(
+      accessToken,
+      normalizedRole === 'ADMIN' ? 'deleteErpMeetingRecord' : 'cancelErpMeeting',
+      [eventId],
+    ),
     onMutate: (eventId) => {
       setActionError('');
       setBanner('');
       setCancellingId(eventId);
     },
     onSuccess: (res) => {
-      setBanner(`Cancelled meeting: ${res.title || 'Scheduled Meeting'}. Calendar update sent to attendees.`);
+      setBanner(
+        normalizedRole === 'ADMIN'
+          ? 'Meeting deleted from Calendar & ERP.'
+          : `Cancelled meeting: ${res.title || 'Scheduled Meeting'}. Calendar update sent to attendees.`,
+      );
       void queryClient.invalidateQueries({ queryKey: ['upcoming-meetings'] });
     },
     onError: (err) => setActionError(err instanceof Error ? err.message : 'Meeting could not be cancelled.'),
