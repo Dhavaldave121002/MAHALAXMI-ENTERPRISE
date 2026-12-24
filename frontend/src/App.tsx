@@ -826,14 +826,22 @@ function Overview({ bootstrap, snapshot, snapshotLoading, snapshotError, accessT
 
         <SectionHeading icon={LayoutDashboard} title={translate(language, 'Department dashboards')} description={translate(language, 'Select a square card to open its dashboard. You’ll only see modules your role can access.')} />
         <section className="department-grid">
-          {departments.map((item) => (
+          {departments.length > 0 ? departments.map((item) => (
             <DepartmentCard
               key={item.name}
               department={item}
               language={language}
               onOpen={() => onOpenDepartment(item.name)}
             />
-          ))}
+          )) : (
+            <div className="setup-notice" style={{ gridColumn: '1 / -1' }} role="alert">
+              <CircleAlert size={18} />
+              <span>
+                <b>No modules are assigned to role {bootstrap.role.replace(/_/g, ' ')}.</b>{' '}
+                Deploy the latest <code>Security.gs</code> (New version) in Apps Script or grant module access in the <code>Permissions</code> sheet.
+              </span>
+            </div>
+          )}
         </section>
       </>}
 
@@ -1399,7 +1407,15 @@ function QuickActionsBar({
 }) {
   const normalizedRole = role.toUpperCase().replace(/[\s-]+/g, '_');
   const preferred = ROLE_QUICK_ACTIONS[normalizedRole]
-    || (normalizedRole.includes('ECOMMERCE') ? ROLE_QUICK_ACTIONS.SALES : []);
+    || (normalizedRole.startsWith('SALES') || normalizedRole.includes('ECOMMERCE') || normalizedRole.includes('E_COMMERCE')
+      ? ROLE_QUICK_ACTIONS.SALES
+      : normalizedRole.startsWith('STORE') || normalizedRole.startsWith('INVENTORY') || normalizedRole.startsWith('WAREHOUSE')
+        ? ROLE_QUICK_ACTIONS.STORE_MANAGER
+        : normalizedRole.startsWith('ACCOUNT')
+          ? ROLE_QUICK_ACTIONS.ACCOUNTANT
+          : normalizedRole.startsWith('WORKER') || normalizedRole.startsWith('OPERATOR') || normalizedRole.startsWith('KARIGAR')
+            ? ROLE_QUICK_ACTIONS.WORKER
+            : []);
   const actions = preferred.filter((item) => modules.includes(item.module));
   const fallback = actions.length
     ? actions

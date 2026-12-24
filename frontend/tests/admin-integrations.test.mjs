@@ -270,7 +270,8 @@ test('App, vercel.json, and vite.config.ts wire AdminIntegrationsPanel securely'
   assert.match(app, /bootstrap\.role === 'ADMIN' &&[\s\S]*?<AdminIntegrationsPanel/);
   assert.equal(vercel.functions['api/integrations.js'].maxDuration, 30);
   assert.match(vite, /\/api\/integrations/);
-  const globalHeaders = vercel.headers?.[0]?.headers || [];
+  const globalRule = vercel.headers?.find((rule) => rule.source === '/(.*)');
+  const globalHeaders = globalRule?.headers || [];
   const headerMap = Object.fromEntries(globalHeaders.map((h) => [h.key.toLowerCase(), h.value]));
   assert.equal(headerMap['x-content-type-options'], 'nosniff');
   assert.equal(headerMap['x-frame-options'], 'DENY');

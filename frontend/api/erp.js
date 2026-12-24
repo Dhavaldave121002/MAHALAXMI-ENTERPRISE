@@ -1,6 +1,9 @@
 const MAX_FILE_BYTES = 2.5 * 1024 * 1024;
 const SLOW_REQUEST_LOG_THRESHOLD_MS = 10_000;
 const UPSTREAM_TIMEOUT_MS = 27_000;
+const ERP_RATE_WINDOW_MS = 60_000;
+const ERP_RATE_MAX = 240;
+const erpRateStore = new Map();
 
 const ALLOWED_ACTIONS = new Set([
   'getErpBootstrap',
@@ -37,12 +40,17 @@ export default async function handler(req, res) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Use POST for ERP API requests.' });
   }
   if (!isSameOriginRequest(req)) {
     return res.status(403).json({ error: 'Cross-origin ERP API requests are not allowed.' });
+  }
+  if (isRateLimited(erpRateStore, getClientRateKey(req), ERP_RATE_MAX, ERP_RATE_WINDOW_MS)) {
+    res.setHeader('Retry-After', '60');
+    return res.status(429).json({ error: 'Too many ERP requests. Please wait a moment and retry.' });
   }
 
   let config;
@@ -139,6 +147,8 @@ export default async function handler(req, res) {
 }
 
 function isSameOriginRequest(req) {
+  const fetchSite = String(req.headers?.['sec-fetch-site'] || '').toLowerCase();
+  if (fetchSite === 'cross-site') return false;
   const origin = req.headers?.origin;
   if (!origin) return true;
   try {
@@ -146,6 +156,26 @@ function isSameOriginRequest(req) {
   } catch {
     return false;
   }
+}
+
+function getClientRateKey(req) {
+  const forwarded = String(req.headers?.['x-forwarded-for'] || '').split(',')[0].trim();
+  return forwarded || String(req.socket?.remoteAddress || 'unknown');
+}
+
+function isRateLimited(store, key, maxRequests, windowMs) {
+  const now = Date.now();
+  const entry = store.get(key);
+  if (!entry || entry.resetAt <= now) {
+    if (store.size >= 512) {
+      const firstKey = store.keys().next().value;
+      if (firstKey) store.delete(firstKey);
+    }
+    store.set(key, { count: 1, resetAt: now + windowMs });
+    return false;
+  }
+  entry.count += 1;
+  return entry.count > maxRequests;
 }
 
 function getServerConfig() {

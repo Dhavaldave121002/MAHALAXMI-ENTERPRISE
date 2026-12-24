@@ -1,12 +1,16 @@
 const REFRESH_COOKIE = 'mahalaxmi_erp_refresh';
 const REFRESH_COOKIE_MAX_AGE = 60 * 60 * 24 * 30;
 const AUTH_TIMEOUT_MS = 27_000;
+const LOGIN_RATE_WINDOW_MS = 60_000;
+const LOGIN_RATE_MAX = 20;
+const loginAttempts = new Map();
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
 
   if (req.method === 'GET') {
     try {
@@ -34,6 +38,11 @@ export default async function handler(req, res) {
 }
 
 async function login(req, res) {
+  const clientKey = getClientRateKey(req);
+  if (isRateLimited(loginAttempts, clientKey, LOGIN_RATE_MAX, LOGIN_RATE_WINDOW_MS)) {
+    res.setHeader('Retry-After', '60');
+    return res.status(429).json({ error: 'Too many sign-in attempts. Please wait a minute and try again.' });
+  }
   const email = normalizeEmail(req.body?.email);
   const password = String(req.body?.password || '');
   if (!email || password.length < 1 || password.length > 256) {
@@ -164,13 +173,35 @@ function getServerConfig() {
 }
 
 function isSameOriginRequest(req) {
-  const origin = req.headers.origin;
+  const fetchSite = String(req.headers?.['sec-fetch-site'] || '').toLowerCase();
+  if (fetchSite === 'cross-site') return false;
+  const origin = req.headers?.origin;
   if (!origin) return true;
   try {
-    return new URL(origin).host === String(req.headers.host || '');
+    return new URL(origin).host === String(req.headers?.host || '');
   } catch {
     return false;
   }
+}
+
+function getClientRateKey(req) {
+  const forwarded = String(req.headers?.['x-forwarded-for'] || '').split(',')[0].trim();
+  return forwarded || String(req.socket?.remoteAddress || 'unknown');
+}
+
+function isRateLimited(store, key, maxRequests, windowMs) {
+  const now = Date.now();
+  const entry = store.get(key);
+  if (!entry || entry.resetAt <= now) {
+    if (store.size >= 512) {
+      const firstKey = store.keys().next().value;
+      if (firstKey) store.delete(firstKey);
+    }
+    store.set(key, { count: 1, resetAt: now + windowMs });
+    return false;
+  }
+  entry.count += 1;
+  return entry.count > maxRequests;
 }
 
 function normalizeEmail(value) {

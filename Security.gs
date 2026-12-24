@@ -315,7 +315,8 @@ function isEcommerceExecutiveRole_(role) {
 }
 
 function getDefaultRolePolicy_(role) {
-  if (role === 'BACK_OFFICE') {
+  const r = String(role || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
+  if (r === 'BACK_OFFICE') {
     const operationalModules = getBackOfficeModules_();
     const writableModules = [
       'Production_Plans', 'Production_Batches', 'Production_Entries', 'Cutting_Entries',
@@ -334,7 +335,7 @@ function getDefaultRolePolicy_(role) {
       upload: []
     };
   }
-  if (role === 'SUPERVISOR') {
+  if (r === 'SUPERVISOR') {
     const operationalModules = [
       'Production_Plans', 'Production_Batches', 'Production_Entries', 'Machines',
       'QC_Inspections', 'QC_Rejections', 'Inventory', 'Inventory_Transactions',
@@ -349,7 +350,7 @@ function getDefaultRolePolicy_(role) {
       upload: ['Design_Tasks', 'Daily_Reports', 'Products']
     };
   }
-  if (role === 'EMPLOYEE') {
+  if (r === 'EMPLOYEE') {
     const employeeModules = ['Tasks', 'Daily_Reports', 'Attendance', 'Notifications'];
     return {
       read: employeeModules,
@@ -360,7 +361,7 @@ function getDefaultRolePolicy_(role) {
       upload: []
     };
   }
-  if (isEcommerceExecutiveRole_(role)) {
+  if (isEcommerceExecutiveRole_(r) || r.indexOf('ECOMMERCE') === 0 || r.indexOf('E_COMMERCE') === 0) {
     const orderModules = ['D2C_Orders', 'Marketplace_Orders', 'Sales_Order_Items'];
     return {
       read: orderModules,
@@ -371,7 +372,7 @@ function getDefaultRolePolicy_(role) {
       upload: []
     };
   }
-  if (role === 'WORKER') {
+  if (r === 'WORKER' || r.indexOf('WORKER_') === 0 || r === 'OPERATOR' || r.indexOf('OPERATOR_') === 0 || r === 'KARIGAR' || r.indexOf('KARIGAR_') === 0) {
     const readable = ['Production_Bundles', 'Production_Entries', 'Cutting_Entries', 'Machines', 'Machine_Maintenance', 'Raw_Materials', 'Tasks', 'Notifications'];
     const creatable = ['Production_Entries', 'Cutting_Entries', 'Machine_Maintenance'];
     const updatable = ['Tasks', 'Notifications'];
@@ -384,7 +385,7 @@ function getDefaultRolePolicy_(role) {
       upload: []
     };
   }
-  if (role === 'ACCOUNTANT') {
+  if (r === 'ACCOUNTANT' || r.indexOf('ACCOUNT') === 0) {
     const readable = [
       'Finance', 'Expenses', 'Settlements', 'Purchase_Orders', 'Purchase_Returns',
       'Suppliers', 'Customers', 'Quotations', 'Sales_Orders', 'D2C_Orders',
@@ -400,7 +401,7 @@ function getDefaultRolePolicy_(role) {
       upload: ['Finance', 'Expenses', 'Purchase_Orders']
     };
   }
-  if (role === 'SALES' || role === 'SALES_TEAM') {
+  if (r === 'SALES' || r.indexOf('SALES') === 0) {
     const readable = [
       'Leads', 'Customers', 'Quotations', 'Sales_Orders', 'B2B_Orders',
       'D2C_Orders', 'Marketplace_Orders', 'Sales_Order_Items', 'Products',
@@ -416,7 +417,7 @@ function getDefaultRolePolicy_(role) {
       upload: ['Quotations']
     };
   }
-  if (role === 'STORE_MANAGER' || role === 'INVENTORY_MANAGER') {
+  if (r === 'STORE_MANAGER' || r.indexOf('STORE') === 0 || r === 'INVENTORY_MANAGER' || r.indexOf('INVENTORY') === 0 || r.indexOf('WAREHOUSE') === 0) {
     const readable = [
       'Inventory', 'Inventory_Transactions', 'Stock_Transfers', 'Raw_Materials',
       'Suppliers', 'Purchase_Orders', 'GRN', 'Purchase_Returns', 'Dispatch',

@@ -76,6 +76,18 @@ test('all 6 user role families enforce least-privilege security boundaries', () 
   assert.ok(store.write.includes('GRN'));
   assert.ok(store.write.includes('Stock_Transfers'));
   assert.equal(store.write.includes('Finance'), false);
+
+  // Role name variants (e.g. "Sales Executive", "Sales Manager", "Salesman", "Warehouse Manager", "Karigar")
+  for (const salesVariant of ['SALES_EXECUTIVE', 'SALES_MANAGER', 'SALES_PERSON', 'SALES_REP', 'SALESMAN']) {
+    const perms = security.getPermissionSnapshot_({ role: salesVariant, roleId: '' });
+    assert.ok(perms.read.includes('Leads'), `${salesVariant} should get Leads access automatically`);
+    assert.ok(perms.read.includes('B2B_Orders'), `${salesVariant} should get B2B_Orders access automatically`);
+    assert.ok(perms.read.includes('Customers'), `${salesVariant} should get Customers access automatically`);
+    assert.equal(perms.read.includes('Audit_Logs'), false);
+  }
+  assert.ok(security.getPermissionSnapshot_({ role: 'KARIGAR', roleId: '' }).read.includes('Production_Bundles'));
+  assert.ok(security.getPermissionSnapshot_({ role: 'ACCOUNTS_EXECUTIVE', roleId: '' }).read.includes('Finance'));
+  assert.ok(security.getPermissionSnapshot_({ role: 'WAREHOUSE_MANAGER', roleId: '' }).read.includes('Inventory'));
 });
 
 test('non-admin role restrictions block privileged writes even with custom roleId grants', () => {

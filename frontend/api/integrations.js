@@ -1,8 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
 
 const REQUEST_TIMEOUT_MS = 15_000;
-const ADMIN_CACHE_TTL_MS = 15_000;
+const ADMIN_CACHE_TTL_MS = 45_000;
 const MAX_ADMIN_CACHE_ENTRIES = 64;
+const READ_CACHE_TTL_MS = 10_000;
+const MAX_READ_CACHE_ENTRIES = 64;
+const INT_RATE_WINDOW_MS = 60_000;
+const INT_RATE_MAX = 90;
 const SHOPIFY_DOMAIN_RE = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i;
 const SHOPIFY_API_VERSION_RE = /^\d{4}-\d{2}$/;
 const SHOPIFY_PRODUCT_GID_RE = /^gid:\/\/shopify\/Product\/\d+$/;
@@ -46,18 +50,27 @@ let cachedShopifyToken = {
 
 // Short-lived cache keyed strictly by SHA-256 hash of bearer token (never stores raw tokens).
 const adminSessionCache = new Map();
+// Short-lived read response cache + in-flight deduplication (cleared automatically on writes).
+const readResponseCache = new Map();
+const inFlightReads = new Map();
+const intRateStore = new Map();
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Use POST for integration requests.' });
   }
   if (!isSameOriginRequest(req)) {
     return res.status(403).json({ error: 'Cross-origin integration requests are not allowed.' });
+  }
+  if (isRateLimited(intRateStore, getClientRateKey(req), INT_RATE_MAX, INT_RATE_WINDOW_MS)) {
+    res.setHeader('Retry-After', '60');
+    return res.status(429).json({ error: 'Too many integration requests. Please wait a moment and retry.' });
   }
 
   const erpConfig = getErpServerConfig();
@@ -105,43 +118,56 @@ export default async function handler(req, res) {
     }
     if (action === 'listShopifyOrders') {
       const limit = clampLimit(req.body?.limit, 25, 50);
-      return res.status(200).json({ data: await fetchShopifyOrders(limit) });
+      return res.status(200).json({ data: await cachedRead(`shopify:orders:${limit}`, () => fetchShopifyOrders(limit)) });
     }
     if (action === 'listShopifyProducts') {
       const limit = clampLimit(req.body?.limit, 25, 50);
-      return res.status(200).json({ data: await fetchShopifyProducts(limit) });
+      return res.status(200).json({ data: await cachedRead(`shopify:products:${limit}`, () => fetchShopifyProducts(limit)) });
     }
     if (action === 'updateShopifyProduct') {
       requireAdminConfirmation(req.body);
-      return res.status(200).json({ data: await updateShopifyProduct(req.body, adminCheck.user) });
+      const data = await updateShopifyProduct(req.body, adminCheck.user);
+      clearReadCache('shopify:');
+      return res.status(200).json({ data });
     }
     if (action === 'setShopifyInventory') {
       requireAdminConfirmation(req.body);
-      return res.status(200).json({ data: await setShopifyInventory(req.body, adminCheck.user) });
+      const data = await setShopifyInventory(req.body, adminCheck.user);
+      clearReadCache('shopify:');
+      return res.status(200).json({ data });
     }
     if (action === 'fulfillShopifyOrder') {
       requireAdminConfirmation(req.body);
-      return res.status(200).json({ data: await fulfillShopifyOrder(req.body, adminCheck.user) });
+      const data = await fulfillShopifyOrder(req.body, adminCheck.user);
+      clearReadCache('shopify:');
+      return res.status(200).json({ data });
     }
     if (action === 'testB2b') {
       return res.status(200).json({ data: await testB2bConnection() });
     }
     if (action === 'listB2bOrders') {
-      return res.status(200).json({ data: await fetchB2bOrders(req.body) });
+      const key = `b2b:orders:${clampLimit(req.body?.limit, 50, 250)}:${clampOffset(req.body?.offset)}:${String(req.body?.status || '')}:${String(req.body?.source || '')}:${String(req.body?.orderNumber || '')}`;
+      return res.status(200).json({ data: await cachedRead(key, () => fetchB2bOrders(req.body)) });
     }
     if (action === 'updateB2bOrderStatus') {
       requireAdminConfirmation(req.body);
-      return res.status(200).json({ data: await updateB2bOrderStatus(req.body, adminCheck.user) });
+      const data = await updateB2bOrderStatus(req.body, adminCheck.user);
+      clearReadCache('b2b:');
+      return res.status(200).json({ data });
     }
     if (action === 'listB2bProducts') {
-      return res.status(200).json({ data: await fetchB2bProducts(req.body) });
+      const key = `b2b:products:${clampLimit(req.body?.limit, 100, 500)}:${clampOffset(req.body?.offset)}:${String(req.body?.sku || '')}:${Boolean(req.body?.lowStock)}`;
+      return res.status(200).json({ data: await cachedRead(key, () => fetchB2bProducts(req.body)) });
     }
     if (action === 'updateB2bStock') {
       requireAdminConfirmation(req.body);
-      return res.status(200).json({ data: await updateB2bStock(req.body, adminCheck.user) });
+      const data = await updateB2bStock(req.body, adminCheck.user);
+      clearReadCache('b2b:');
+      return res.status(200).json({ data });
     }
     if (action === 'listB2bRfqs') {
-      return res.status(200).json({ data: await fetchB2bRfqs(req.body) });
+      const key = `b2b:rfqs:${clampLimit(req.body?.limit, 50, 200)}:${clampOffset(req.body?.offset)}`;
+      return res.status(200).json({ data: await cachedRead(key, () => fetchB2bRfqs(req.body)) });
     }
     return res.status(400).json({ error: 'Unsupported integration action.' });
   } catch (error) {
@@ -294,12 +320,64 @@ async function verifyAdminSession(erpConfig, accessToken) {
 }
 
 function isSameOriginRequest(req) {
+  const fetchSite = String(req.headers?.['sec-fetch-site'] || '').toLowerCase();
+  if (fetchSite === 'cross-site') return false;
   const origin = req.headers?.origin;
   if (!origin) return true;
   try {
     return new URL(origin).host === String(req.headers?.host || '');
   } catch {
     return false;
+  }
+}
+
+function getClientRateKey(req) {
+  const forwarded = String(req.headers?.['x-forwarded-for'] || '').split(',')[0].trim();
+  return forwarded || String(req.socket?.remoteAddress || 'unknown');
+}
+
+function isRateLimited(store, key, maxRequests, windowMs) {
+  const now = Date.now();
+  const entry = store.get(key);
+  if (!entry || entry.resetAt <= now) {
+    if (store.size >= 512) {
+      const firstKey = store.keys().next().value;
+      if (firstKey) store.delete(firstKey);
+    }
+    store.set(key, { count: 1, resetAt: now + windowMs });
+    return false;
+  }
+  entry.count += 1;
+  return entry.count > maxRequests;
+}
+
+async function cachedRead(key, loader) {
+  const now = Date.now();
+  const cached = readResponseCache.get(key);
+  if (cached && cached.expiresAt > now) return cached.value;
+  const pending = inFlightReads.get(key);
+  if (pending) return pending;
+
+  const promise = Promise.resolve()
+    .then(loader)
+    .then((value) => {
+      if (readResponseCache.size >= MAX_READ_CACHE_ENTRIES) {
+        const oldestKey = readResponseCache.keys().next().value;
+        if (oldestKey) readResponseCache.delete(oldestKey);
+      }
+      readResponseCache.set(key, { value, expiresAt: Date.now() + READ_CACHE_TTL_MS });
+      return value;
+    })
+    .finally(() => {
+      inFlightReads.delete(key);
+    });
+  inFlightReads.set(key, promise);
+  return promise;
+}
+
+function clearReadCache(prefix) {
+  for (const key of readResponseCache.keys()) {
+    if (key.startsWith(prefix)) readResponseCache.delete(key);
   }
 }
 
