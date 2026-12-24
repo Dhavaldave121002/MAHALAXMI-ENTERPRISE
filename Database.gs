@@ -1174,5 +1174,13 @@ function appendAuditLog_(actorEmail, action, entityModule, entityId, oldValue, n
 }
 
 function safeSheetValue_(value) {
-  return typeof value === 'string' && value.charAt(0) === '=' ? "'" + value : value;
+  if (typeof value !== 'string' || !value.length) return value;
+  const first = value.charAt(0);
+  if (first === '=' || first === '+' || first === '@' || first === '\t' || first === '\r') {
+    return "'" + value;
+  }
+  if (first === '-' && !/^-\d+(\.\d+)?$/.test(value.trim())) {
+    return "'" + value;
+  }
+  return value;
 }

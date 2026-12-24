@@ -354,7 +354,7 @@ export default function QuickMeetPanel({
   const upcomingQuery = useQuery({
     queryKey: ['upcoming-meetings'],
     queryFn: ({ signal }) => callErp<{ meetings: UpcomingMeeting[]; mode: string }>(accessToken, 'listUpcomingErpMeetings', [5], signal),
-    enabled: canUse && Boolean(accessToken),
+    enabled: open && canUse && Boolean(accessToken),
     staleTime: 60_000,
     retry: false,
   });
@@ -425,7 +425,14 @@ export default function QuickMeetPanel({
             </p>
           )}
 
-          {meetings.length > 0 ? (
+          {upcomingQuery.isError && (
+            <p className="dialog-error" role="alert">
+              {upcomingQuery.error instanceof Error ? upcomingQuery.error.message : 'Upcoming meetings could not be loaded.'}
+            </p>
+          )}
+          {upcomingQuery.isLoading ? (
+            <p className="integration-card">Loading upcoming meetings…</p>
+          ) : meetings.length > 0 ? (
             <div className="meet-upcoming-list">
               {meetings.map((ev) => (
                 <article key={ev.id || `${ev.title}-${ev.startAt}`} className="meet-upcoming-item">

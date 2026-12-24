@@ -2231,7 +2231,8 @@ function sendErpEmail(payload) {
         Read_Status: 'SENT',
       };
       const row = Object.keys(notifHeaders).map(function (h) {
-        return notifObj[h] !== undefined ? notifObj[h] : '';
+        const val = notifObj[h] !== undefined ? notifObj[h] : '';
+        return typeof safeSheetValue_ === 'function' ? safeSheetValue_(val) : val;
       });
       notifSheet.appendRow(row);
       if (typeof bumpDataRevision_ === 'function') bumpDataRevision_('Notifications');
@@ -2752,7 +2753,8 @@ function scheduleErpMeeting(payload) {
         Read_Status: 'MEETING_BOOKED',
       };
       notifSheet.appendRow(Object.keys(notifHeaders).map(function (h) {
-        return notifObj[h] !== undefined ? notifObj[h] : '';
+        const val = notifObj[h] !== undefined ? notifObj[h] : '';
+        return typeof safeSheetValue_ === 'function' ? safeSheetValue_(val) : val;
       }));
       if (typeof bumpDataRevision_ === 'function') bumpDataRevision_('Notifications');
     }

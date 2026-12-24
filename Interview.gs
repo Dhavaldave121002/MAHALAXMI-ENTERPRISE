@@ -880,7 +880,8 @@ function createInterviewAssessment(payload) {
     Submitted_At: '',
   };
   sheet.appendRow(Object.keys(headers).map(function (key) {
-    return rowObj[key] === undefined ? '' : rowObj[key];
+    const val = rowObj[key] === undefined ? '' : rowObj[key];
+    return typeof safeSheetValue_ === 'function' ? safeSheetValue_(val) : val;
   }));
 
   let emailSent = false;
