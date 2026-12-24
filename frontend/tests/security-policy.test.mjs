@@ -123,9 +123,9 @@ test('explicit e-commerce permissions cannot grant unrelated modules or sales ta
 
 test('sales targets remain admin-only even when a sales role has explicit grants', () => {
   const permissions = snapshotFor({
-    SALES: { read: ['Sales_Targets', 'D2C_Orders'], write: ['Sales_Targets'] },
+    SALES: { read: ['Sales_Targets', 'B2B_Orders', 'D2C_Orders'], write: ['Sales_Targets'] },
   }, 'SALES');
-  assert.deepEqual(Array.from(permissions.read), ['D2C_Orders']);
+  assert.deepEqual(Array.from(permissions.read), ['B2B_Orders']);
   assert.deepEqual(Array.from(permissions.write), []);
 });
 

@@ -35,6 +35,7 @@ function localApiPlugin(env: Record<string, string>) {
     'searchRecords',
     'getRecord',
     'saveRecord',
+    'convertLeadToCustomer',
     'deleteRecord',
     'createErpUser',
     'uploadFile',

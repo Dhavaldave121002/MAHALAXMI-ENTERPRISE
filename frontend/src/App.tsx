@@ -21,7 +21,6 @@ import {
   ListTodo,
   LockKeyhole,
   LogOut,
-  Palette,
   PackageCheck,
   PackageSearch,
   RefreshCw,
@@ -43,6 +42,7 @@ import { getAuthBootstrap, refreshErpSession, signInWithEmail, signOutFromErp } 
 import { DELIVERY_PARTNERS } from './deliveryPartners';
 import ErpAssistantPanel from './ErpAssistantPanel';
 import HelpGuide from './HelpGuide';
+import LeadFollowupNotifier from './LeadFollowupNotifier';
 import LanguagePicker from './LanguagePicker';
 import { guideSteps, savedLanguage, translate, type UiLanguage } from './i18n';
 import type { Bootstrap, ConnectionItem, DashboardSnapshot, GstSummary, MonthlyAccountingPage, MonthlyProfitAndLoss, ProductionSummary, ProductCard as ProductRecord, RecordPage } from './types';
@@ -66,92 +66,76 @@ const WORKFLOW = [
 
 const DEPARTMENTS = [
   {
-    name: 'Admin & Product',
-    description: 'Catalog, pricing and system control',
-    icon: BriefcaseBusiness,
+    name: 'Sales & CRM',
+    description: '1 · Leads, customers, quotes and B2B orders',
+    icon: Handshake,
+    color: 'violet',
+    modules: ['Leads', 'Customers', 'Quotations', 'Sales_Orders', 'B2B_Orders', 'Sales_Targets'],
+    metrics: ['Leads', 'Customers'],
+  },
+  {
+    name: 'E-commerce & Orders',
+    description: '2 · D2C, marketplace orders and listings',
+    icon: ShoppingBag,
     color: 'blue',
-    modules: ['Users', 'Roles', 'Permissions', 'Products', 'Product_Categories', 'Product_Variants', 'Product_Listings', 'Platform_Assets', 'Approvals', 'Audit_Logs'],
-    metrics: ['Products', 'Product_Listings'],
+    modules: ['D2C_Orders', 'Marketplace_Orders', 'Sales_Order_Items', 'Product_Listings'],
+    metrics: ['D2C_Orders', 'Marketplace_Orders'],
+  },
+  {
+    name: 'Purchase & Suppliers',
+    description: '3 · Suppliers, purchase orders and GRN',
+    icon: PackageSearch,
+    color: 'orange',
+    modules: ['Suppliers', 'Purchase_Orders', 'GRN', 'Purchase_Returns'],
+    metrics: ['Purchase_Orders', 'GRN'],
+  },
+  {
+    name: 'Inventory & Store',
+    description: '4 · Raw materials, stock balance and transfers',
+    icon: Boxes,
+    color: 'teal',
+    modules: ['Inventory', 'Inventory_Transactions', 'Stock_Transfers', 'Raw_Materials'],
+    metrics: ['Inventory', 'Stock_Transfers'],
   },
   {
     name: 'Production & QC',
-    description: 'Plans, shifts, machines and quality',
+    description: '5 · Plans, bundles, machines and quality',
     icon: Factory,
     color: 'orange',
     modules: ['Production_Plans', 'Production_Batches', 'Production_Bundles', 'Production_Entries', 'Cutting_Entries', 'Machines', 'Machine_Maintenance', 'Piece_Rates', 'QC_Inspections', 'QC_Rejections'],
     metrics: ['Production_Plans', 'QC_Inspections'],
   },
   {
-    name: 'Inventory & Warehouse',
-    description: 'Balances, transfers and traceable stock',
-    icon: Boxes,
-    color: 'teal',
-    modules: ['Inventory', 'Inventory_Transactions', 'Stock_Transfers', 'Raw_Materials', 'Cutting_Entries'],
-    metrics: ['Inventory', 'Stock_Transfers'],
-  },
-  {
-    name: 'Sales & CRM',
-    description: 'Customers, leads and B2B orders',
-    icon: Handshake,
-    color: 'violet',
-    modules: ['Customers', 'Leads', 'Quotations', 'Sales_Orders', 'B2B_Orders', 'Sales_Targets'],
-    metrics: ['Leads', 'Customers'],
-  },
-  {
-    name: 'E-commerce',
-    description: 'Marketplace channels, orders and listings',
-    icon: ShoppingBag,
+    name: 'Dispatch & Returns',
+    description: '6 · Packing, courier dispatch and returns',
+    icon: Truck,
     color: 'blue',
-    modules: ['D2C_Orders', 'Marketplace_Orders', 'Sales_Order_Items', 'Product_Listings', 'Dispatch', 'Returns', 'Settlements'],
-    metrics: ['D2C_Orders', 'Marketplace_Orders'],
+    modules: ['Dispatch', 'Returns'],
+    metrics: ['Dispatch', 'Returns'],
   },
   {
-    name: 'Purchase & Suppliers',
-    description: 'Supplier records, orders and receiving',
-    icon: PackageSearch,
-    color: 'orange',
-    modules: ['Suppliers', 'Purchase_Orders', 'GRN', 'Purchase_Returns', 'Raw_Materials'],
-    metrics: ['Purchase_Orders', 'GRN'],
-  },
-  {
-    name: 'Finance & Accounting',
-    description: 'Receipts, expenses and settlements',
+    name: 'Accounts & Finance',
+    description: '7 · Payments, expenses and settlements',
     icon: Wallet,
     color: 'green',
     modules: ['Finance', 'Expenses', 'Settlements'],
     metrics: ['Finance', 'Expenses'],
   },
   {
-    name: 'HR & Team',
-    description: 'Employees, attendance and task ownership',
+    name: 'Catalog & Admin',
+    description: '8 · Products, users, roles and permissions',
+    icon: BriefcaseBusiness,
+    color: 'blue',
+    modules: ['Products', 'Product_Categories', 'Product_Variants', 'Platform_Assets', 'Users', 'Roles', 'Permissions', 'Approvals', 'Audit_Logs'],
+    metrics: ['Products', 'Users'],
+  },
+  {
+    name: 'Team & Reports',
+    description: '9 · Attendance, tasks, daily reports and design',
     icon: UsersRound,
     color: 'teal',
-    modules: ['Employees', 'Attendance', 'Tasks', 'Daily_Reports'],
+    modules: ['Employees', 'Attendance', 'Tasks', 'Daily_Reports', 'Reports', 'Notifications', 'Design_Tasks', 'Social_Media_Plans'],
     metrics: ['Employees', 'Attendance'],
-  },
-  {
-    name: 'Design & Social',
-    description: 'Creative tasks, versions and content plans',
-    icon: Palette,
-    color: 'violet',
-    modules: ['Design_Tasks', 'Social_Media_Plans', 'Tasks', 'Daily_Reports'],
-    metrics: ['Design_Tasks', 'Social_Media_Plans'],
-  },
-  {
-    name: 'Dispatch & Returns',
-    description: 'Shipments, tracking and return inspection',
-    icon: Truck,
-    color: 'blue',
-    modules: ['Dispatch', 'Returns', 'D2C_Orders', 'Marketplace_Orders', 'B2B_Orders'],
-    metrics: ['Dispatch', 'Returns'],
-  },
-  {
-    name: 'Reports & Approvals',
-    description: 'Daily summaries and controlled decisions',
-    icon: ChartNoAxesCombined,
-    color: 'green',
-    modules: ['Reports', 'Daily_Reports', 'Approvals', 'Notifications'],
-    metrics: ['Reports', 'Approvals'],
   },
 ];
 
@@ -167,6 +151,11 @@ const PLATFORMS = [
   { name: 'Walmart', logo: '/platform-logos/walmart.png' },
   { name: 'Shopify', logo: '/platform-logos/shopify.png' },
 ];
+const SALES_ONLY_PLATFORMS = new Set(['IndiaMART']);
+
+function isSalesTeamRole(role: string) {
+  return role.toUpperCase().replace(/[\s-]+/g, '_').startsWith('SALES');
+}
 const STATUS_TITLES: Record<string, string> = {
   CONNECTED: 'Connected',
   TESTED_SUCCESSFULLY: 'Tested successfully',
@@ -283,7 +272,9 @@ export default function App() {
     visibleModules: item.modules.filter((name) => bootstrap?.modules.includes(name)),
   })).filter((item) => item.visibleModules.length > 0
     && (bootstrap?.role !== 'SUPERVISOR'
-      || ['Production & QC', 'Inventory & Warehouse', 'Dispatch & Returns'].includes(item.name))), [bootstrap]);
+      || ['Production & QC', 'Inventory & Store', 'Dispatch & Returns'].includes(item.name))
+    && (!bootstrap || !isSalesTeamRole(bootstrap.role)
+      || ['Sales & CRM', 'Team & Reports'].includes(item.name))), [bootstrap]);
 
   const refreshMutation = useMutation({
     mutationFn: async () => {
@@ -429,6 +420,17 @@ export default function App() {
                 onSelectModule={(name) => showModule(name)}
               />
             </div>
+
+            {(bootstrap.modules.includes('Leads') || bootstrap.modules.includes('Customers')) && (
+              <LeadFollowupNotifier
+                accessToken={accessToken}
+                cacheScope={`${bootstrap.user}:${bootstrap.role}`}
+                language={language}
+                canCheckLeads={bootstrap.modules.includes('Leads')}
+                canCheckCustomers={bootstrap.modules.includes('Customers')}
+                onOpenModule={(mod, searchText) => showModule(mod, searchText || '')}
+              />
+            )}
 
             {page === 'overview' && <>
               {snapshotQuery.isError && <div className="setup-notice" role="alert">
@@ -626,6 +628,7 @@ function Overview({ bootstrap, snapshot, snapshotLoading, snapshotError, accessT
     { module: 'QC_Rejections', description: 'Review rejected and rework quantities.' },
     { module: 'Dispatch', description: 'Process outgoing orders.' },
     { module: 'Returns', description: 'Process returned orders.' },
+    { module: 'Daily_Reports', description: 'Submit and review daily shift reports.' },
   ].filter((item) => bootstrap.modules.includes(item.module)), [bootstrap.modules]);
   const productLabelsPanel = !snapshotLoading && canViewProductLabels && (
     <DeferredProductLabelsPanel
@@ -845,10 +848,25 @@ function Overview({ bootstrap, snapshot, snapshotLoading, snapshotError, accessT
         </section>
       </>}
 
-      {bootstrap.modules.includes('Marketplace_Orders') && <>
-        <SectionHeading icon={ShoppingBag} title={translate(language, 'Marketplace channels')} description={translate(language, 'Marketplace order activity by platform.')} />
+      {(bootstrap.modules.includes('Marketplace_Orders') || (isSalesTeamRole(bootstrap.role) && bootstrap.modules.includes('B2B_Orders'))) && <>
+        <SectionHeading
+          icon={ShoppingBag}
+          title={translate(language, isSalesTeamRole(bootstrap.role) ? 'B2B & IndiaMART channels' : 'Marketplace channels')}
+          description={translate(language, isSalesTeamRole(bootstrap.role) ? 'Authorized sales channels: B2B Website and IndiaMART.' : 'Marketplace order activity by platform.')}
+        />
         <section className="platform-grid">
-          {PLATFORMS.map((platform) => {
+          {isSalesTeamRole(bootstrap.role) && bootstrap.modules.includes('B2B_Orders') && (
+            <button className="platform-card" aria-label="B2B Website orders" title="B2B Website" onClick={() => onOpenModule('B2B_Orders')}>
+              <span className="platform-mark platform-mark-fallback">
+                <BriefcaseBusiness size={26} aria-hidden="true" />
+              </span>
+              <span style={{ display: 'block', marginTop: 6, fontSize: 11, fontWeight: 700 }}>B2B Website</span>
+            </button>
+          )}
+          {bootstrap.modules.includes('Marketplace_Orders') && (isSalesTeamRole(bootstrap.role)
+            ? PLATFORMS.filter((platform) => SALES_ONLY_PLATFORMS.has(platform.name))
+            : PLATFORMS
+          ).map((platform) => {
             return <button className="platform-card" key={platform.name} aria-label={`${platform.name} marketplace orders`} title={platform.name} onClick={() => onOpenModule('Marketplace_Orders', platform.name)}>
               <span className={`platform-mark${platform.logo ? '' : ' platform-mark-fallback'}`}>
                 {platform.logo
@@ -1360,17 +1378,17 @@ const ROLE_QUICK_ACTIONS: Record<string, Array<{ module: string; label: string }
     { module: 'Leads', label: 'Add Lead' },
     { module: 'Quotations', label: 'Quotations' },
     { module: 'Customers', label: 'Customers' },
-    { module: 'B2B_Orders', label: 'B2B Orders' },
-    { module: 'Marketplace_Orders', label: 'Marketplace Orders' },
-    { module: 'D2C_Orders', label: 'D2C Orders' },
+    { module: 'B2B_Orders', label: 'B2B Website' },
+    { module: 'Marketplace_Orders', label: 'IndiaMART' },
+    { module: 'Attendance', label: 'Attendance' },
   ],
   SALES_TEAM: [
     { module: 'Leads', label: 'Add Lead' },
     { module: 'Quotations', label: 'Quotations' },
     { module: 'Customers', label: 'Customers' },
-    { module: 'B2B_Orders', label: 'B2B Orders' },
-    { module: 'Marketplace_Orders', label: 'Marketplace Orders' },
-    { module: 'D2C_Orders', label: 'D2C Orders' },
+    { module: 'B2B_Orders', label: 'B2B Website' },
+    { module: 'Marketplace_Orders', label: 'IndiaMART' },
+    { module: 'Attendance', label: 'Attendance' },
   ],
   STORE_MANAGER: [
     { module: 'Inventory', label: 'Check Stock' },
@@ -1402,7 +1420,7 @@ function QuickActionsBar({
   modules: string[];
   recentModules: string[];
   language: UiLanguage;
-  onOpenModule: (name: string) => void;
+  onOpenModule: (name: string, initialSearch?: string) => void;
   onPrefetchModule: (name: string) => void;
 }) {
   const normalizedRole = role.toUpperCase().replace(/[\s-]+/g, '_');
@@ -1436,7 +1454,7 @@ function QuickActionsBar({
             className="quick-action-btn"
             onMouseEnter={() => onPrefetchModule(item.module)}
             onFocus={() => onPrefetchModule(item.module)}
-            onClick={() => onOpenModule(item.module)}
+            onClick={() => onOpenModule(item.module, isSalesTeamRole(role) && item.module === 'Marketplace_Orders' ? 'IndiaMART' : '')}
           >
             <ModuleIcon name={item.module} />
             <span>{translate(language, item.label)}</span>

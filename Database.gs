@@ -495,6 +495,77 @@ function saveRecord(payload) {
     Object.keys(validatedTarget).forEach(function (field) { cleanRecord[field] = validatedTarget[field]; });
   }
 
+  const isSalesActor = String(identity.role || '').toUpperCase().replace(/[\s-]+/g, '_').indexOf('SALES') === 0;
+  if (isSalesActor && sheetName === 'Leads') {
+    const salesActorId = String(getEmployeeId_(identity.email) || '');
+    const hasEmployeeRecord = salesActorId && salesActorId.indexOf('@') === -1;
+    const requestedAssignee = cleanRecord.Assigned_Employee_ID !== undefined ? String(cleanRecord.Assigned_Employee_ID || '').trim() : '';
+    if (!isUpdate) {
+      if (requestedAssignee && (!hasEmployeeRecord || requestedAssignee !== salesActorId)) {
+        throw new Error('Only an administrator can assign leads to another employee.');
+      }
+      if (hasEmployeeRecord) cleanRecord.Assigned_Employee_ID = salesActorId;
+      else delete cleanRecord.Assigned_Employee_ID;
+    } else if (existingRecord) {
+      const currentAssignee = String(existingRecord.Assigned_Employee_ID || '').trim();
+      if (currentAssignee && hasEmployeeRecord && currentAssignee !== salesActorId) {
+        throw new Error('You can only follow up on leads assigned to you.');
+      }
+      if (requestedAssignee && requestedAssignee !== currentAssignee && (!hasEmployeeRecord || requestedAssignee !== salesActorId)) {
+        throw new Error('Only an administrator can assign or reassign leads to another employee.');
+      }
+    }
+  }
+  if (isSalesActor && sheetName === 'Attendance') {
+    const salesActorId = String(getEmployeeId_(identity.email) || '');
+    const hasEmployeeRecord = salesActorId && salesActorId.indexOf('@') === -1;
+    const requestedEmp = cleanRecord.Employee_Record_ID !== undefined ? String(cleanRecord.Employee_Record_ID || '').trim() : '';
+    if (!isUpdate) {
+      if (requestedEmp && (!hasEmployeeRecord || requestedEmp !== salesActorId)) {
+        throw new Error('You can only record your own attendance.');
+      }
+      if (hasEmployeeRecord) cleanRecord.Employee_Record_ID = salesActorId;
+    } else if (existingRecord) {
+      const currentEmp = String(existingRecord.Employee_Record_ID || '').trim();
+      if (currentEmp && hasEmployeeRecord && currentEmp !== salesActorId) {
+        throw new Error('You can only update your own attendance.');
+      }
+      if (requestedEmp && requestedEmp !== currentEmp) {
+        throw new Error('You cannot change the employee on an attendance record.');
+      }
+    }
+  }
+
+  if (sheetName === 'Leads') {
+    const mergedLead = Object.assign({}, existingRecord || {}, cleanRecord);
+    const leadStatus = String(mergedLead.Status || '').trim().toUpperCase();
+    const followupAt = String(mergedLead.Next_Followup_At || '').trim();
+    if (leadStatus === 'NEXT_FOLLOWUP' && !followupAt) {
+      throw new Error('Select a Next Follow-up date and time when Status is Next Follow-up.');
+    }
+    if (followupAt && isNaN(new Date(followupAt).getTime())) {
+      throw new Error('Next_Followup_At must be a valid date and time.');
+    }
+    if ((leadStatus === 'WON' || leadStatus === 'LOST') && headers.Next_Followup_At) {
+      cleanRecord.Next_Followup_At = '';
+    }
+  }
+
+  if (sheetName === 'Customers') {
+    const mergedCustomer = Object.assign({}, existingRecord || {}, cleanRecord);
+    const custStatus = String(mergedCustomer.Customer_Status || '').trim().toUpperCase();
+    const custFollowupAt = String(mergedCustomer.Next_Followup_At || '').trim();
+    if (custStatus === 'NEXT_FOLLOWUP' && !custFollowupAt) {
+      throw new Error('Select a Next Follow-up date and time when Customer Status is Next Follow-up.');
+    }
+    if (custFollowupAt && isNaN(new Date(custFollowupAt).getTime())) {
+      throw new Error('Next_Followup_At must be a valid date and time.');
+    }
+    if (custStatus === 'INACTIVE' && headers.Next_Followup_At) {
+      cleanRecord.Next_Followup_At = '';
+    }
+  }
+
   validateRelatedIds_(sheetName, cleanRecord);
 
   const expectedUpdatedAt = payload.expectedUpdatedAt ? String(payload.expectedUpdatedAt) : '';
@@ -546,6 +617,34 @@ function saveRecord(payload) {
     const action = currentRow ? 'UPDATE' : 'CREATE';
     bumpDataRevision_(sheetName);
     appendAuditLog_(identity.email, action, sheetName, id, currentRow ? previous : null, output);
+    if (sheetName === 'Leads' && String(output.Status || '').trim().toUpperCase() === 'NEXT_FOLLOWUP' && output.Next_Followup_At) {
+      try {
+        const notifSheet = getSpreadsheet_().getSheetByName('Notifications');
+        if (notifSheet) {
+          const notifHeaders = getHeaderMap_(notifSheet);
+          const nowNotif = new Date();
+          const notifObj = {
+            ID: Utilities.getUuid(),
+            Created_At: nowNotif,
+            Updated_At: nowNotif,
+            Employee_ID: actorEmployeeId,
+            Recipient_Email: identity.email,
+            Title: 'Lead Follow-up: ' + String(output.Lead_Name || id),
+            Message: 'Follow-up scheduled for ' + String(output.Next_Followup_At)
+              + (output.Phone ? ' | Phone: ' + String(output.Phone) : '')
+              + (output.Followup_Notes ? ' | Note: ' + String(output.Followup_Notes) : ''),
+            Entity_Module: 'Leads',
+            Entity_ID: id,
+            Read_Status: 'UNREAD',
+          };
+          const notifRow = Object.keys(notifHeaders).map(function (header) {
+            return notifObj[header] !== undefined ? notifObj[header] : '';
+          });
+          notifSheet.appendRow(notifRow);
+          if (typeof bumpDataRevision_ === 'function') bumpDataRevision_('Notifications');
+        }
+      } catch (_ignoredNotif) { /* Do not block lead save if Notifications tab is unavailable */ }
+    }
     return { id: id, sheetName: sheetName, action: action, record: serializeRecord_(output) };
   } catch (error) {
     if (savedRow) {
@@ -568,6 +667,119 @@ function generateProductSku_(recordId) {
   const compactId = String(recordId).replace(/[^a-z0-9]/gi, '').toUpperCase();
   if (compactId.length < 16) throw new Error('Could not generate an ERP product SKU.');
   return 'MLX-' + compactId.substring(0, 16);
+}
+
+function generateCustomerCode_(recordId) {
+  const compactId = String(recordId).replace(/[^a-z0-9]/gi, '').toUpperCase();
+  return 'CUST-' + compactId.substring(0, 8);
+}
+
+function convertLeadToCustomer(leadId) {
+  const cleanLeadId = String(leadId || '').trim();
+  if (!cleanLeadId) throw new Error('Lead ID is required to convert a lead to a customer.');
+  const identity = requireModuleAccess_('Leads', 'update');
+  requireModuleAccess_('Customers', 'create');
+
+  const leadSheet = getDataSheet_('Leads');
+  const customerSheet = getDataSheet_('Customers');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    ensureHeaders_(leadSheet, getExpectedHeaders_('Leads'));
+    ensureHeaders_(customerSheet, getExpectedHeaders_('Customers'));
+    if (typeof REQUEST_MEMO_ !== 'undefined' && REQUEST_MEMO_) {
+      delete REQUEST_MEMO_.headerMaps.Leads;
+      delete REQUEST_MEMO_.headerMaps.Customers;
+    }
+    const leadHeaders = getHeaderMap_(leadSheet);
+    const customerHeaders = getHeaderMap_(customerSheet);
+
+    const leadRowNum = findRowById_(leadSheet, cleanLeadId);
+    if (!leadRowNum) throw new Error('Lead record was not found.');
+    const lead = getRowObject_(leadSheet, leadRowNum, leadHeaders);
+
+    const isSalesActor = String(identity.role || '').toUpperCase().replace(/[\s-]+/g, '_').indexOf('SALES') === 0;
+    const actorEmployeeId = String(getEmployeeId_(identity.email) || '');
+    const hasEmployeeRecord = actorEmployeeId && actorEmployeeId.indexOf('@') === -1;
+    const assignedId = String(lead.Assigned_Employee_ID || '').trim();
+    if (isSalesActor && assignedId && hasEmployeeRecord && assignedId !== actorEmployeeId) {
+      throw new Error('You can only convert leads assigned to you.');
+    }
+
+    // Duplicate check: existing customer linked by Lead_ID or matching Email/Phone
+    const existingCustomers = customerSheet.getLastRow() > 1
+      ? customerSheet.getRange(2, 1, customerSheet.getLastRow() - 1, customerSheet.getLastColumn()).getValues()
+      : [];
+    const leadEmail = String(lead.Email || '').trim().toLowerCase();
+    const leadPhone = String(lead.Phone || '').trim();
+    for (let i = 0; i < existingCustomers.length; i += 1) {
+      const row = existingCustomers[i];
+      const existingLeadId = customerHeaders.Lead_ID ? String(row[customerHeaders.Lead_ID - 1] || '').trim() : '';
+      const existingEmail = customerHeaders.Email ? String(row[customerHeaders.Email - 1] || '').trim().toLowerCase() : '';
+      const existingPhone = customerHeaders.Phone ? String(row[customerHeaders.Phone - 1] || '').trim() : '';
+      if (existingLeadId === cleanLeadId) {
+        return {
+          alreadyConverted: true,
+          customerId: String(row[customerHeaders.ID - 1] || ''),
+          customerName: String(row[customerHeaders.Customer_Name - 1] || ''),
+          leadId: cleanLeadId,
+        };
+      }
+      if ((leadEmail && existingEmail === leadEmail) || (leadPhone && existingPhone === leadPhone)) {
+        throw new Error('A customer with the same email or phone already exists. Open Customers to manage follow-ups there.');
+      }
+    }
+
+    const now = new Date();
+    const customerId = Utilities.getUuid();
+    const customerObj = {
+      ID: customerId,
+      Created_At: now,
+      Updated_At: now,
+      Employee_ID: actorEmployeeId,
+      Customer_Code: generateCustomerCode_(customerId),
+      Customer_Name: String(lead.Lead_Name || 'Customer'),
+      Email: String(lead.Email || ''),
+      Phone: leadPhone,
+      Address: '',
+      Customer_Type: isSalesActor ? 'B2B' : 'REGULAR',
+      GSTIN: '',
+      Lead_ID: cleanLeadId,
+      Customer_Status: 'ACTIVE',
+      Next_Followup_At: '',
+      Followup_Notes: String(lead.Followup_Notes || ''),
+    };
+    const customerRowValues = Object.keys(customerHeaders).map(function (header) {
+      return customerObj[header] !== undefined ? customerObj[header] : '';
+    });
+    customerSheet.appendRow(customerRowValues);
+
+    // Mark original lead as WON and clear its pending reminder so follow-ups move to Customers
+    const updatedLead = Object.assign({}, lead, {
+      Updated_At: now,
+      Status: 'WON',
+      Next_Followup_At: '',
+    });
+    const leadRowValues = Object.keys(leadHeaders).map(function (header) {
+      return updatedLead[header] !== undefined ? updatedLead[header] : '';
+    });
+    leadSheet.getRange(leadRowNum, 1, 1, leadRowValues.length).setValues([leadRowValues]);
+
+    bumpDataRevision_('Customers');
+    bumpDataRevision_('Leads');
+    appendAuditLog_(identity.email, 'CREATE', 'Customers', customerId, null, customerObj);
+    appendAuditLog_(identity.email, 'UPDATE', 'Leads', cleanLeadId, lead, updatedLead);
+
+    return {
+      alreadyConverted: false,
+      customerId: customerId,
+      customerCode: customerObj.Customer_Code,
+      customerName: customerObj.Customer_Name,
+      leadId: cleanLeadId,
+    };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function prepareSalesOrderItemRecord_(record, existingRow, sheet, headers, existingRecord) {

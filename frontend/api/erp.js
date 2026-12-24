@@ -23,6 +23,7 @@ const ALLOWED_ACTIONS = new Set([
   'searchRecords',
   'getRecord',
   'saveRecord',
+  'convertLeadToCustomer',
   'deleteRecord',
   'createErpUser',
   'uploadFile',

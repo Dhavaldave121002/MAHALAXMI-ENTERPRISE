@@ -16,6 +16,7 @@ export type ApiAction =
   | 'searchRecords'
   | 'getRecord'
   | 'saveRecord'
+  | 'convertLeadToCustomer'
   | 'deleteRecord'
   | 'createErpUser'
   | 'uploadFile'
@@ -38,6 +39,7 @@ const MAX_IMAGE_DIMENSION = 1920;
 const ERP_REQUEST_TIMEOUT_MS = 28_000;
 const ERP_WRITE_ACTIONS = new Set<ApiAction>([
   'saveRecord',
+  'convertLeadToCustomer',
   'deleteRecord',
   'createErpUser',
   'uploadFile',

@@ -74,6 +74,7 @@ function doPost(event) {
     searchRecords: function (args) { return searchRecords(args[0], args[1], args[2]); },
     getRecord: function (args) { return getRecord(args[0], args[1]); },
     saveRecord: function (args) { return saveRecord(args[0]); },
+    convertLeadToCustomer: function (args) { return convertLeadToCustomer(args[0]); },
     deleteRecord: function (args) { return deleteRecord(args[0]); },
     createErpUser: function (args) { return createErpUser(args[0], args[1], args[2], args[3]); },
     uploadFile: function (args) { return uploadFile(args[0]); },

@@ -33,6 +33,22 @@ const B2bLivePanel = lazy(() => import('./B2bLivePanel'));
 
 const PAGE_SIZE = 25;
 const MACHINE_OPERATION_OPTIONS = ['Production Machine', 'Stitching'];
+const LEAD_STATUS_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: 'NEW', label: 'New' },
+  { value: 'CONTACTED', label: 'Contacted' },
+  { value: 'NEXT_FOLLOWUP', label: 'Next Follow-up' },
+  { value: 'QUALIFIED', label: 'Qualified' },
+  { value: 'QUOTATION_SENT', label: 'Quotation Sent' },
+  { value: 'NEGOTIATION', label: 'Negotiation' },
+  { value: 'WON', label: 'Won' },
+  { value: 'LOST', label: 'Lost' },
+];
+const CUSTOMER_STATUS_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: 'ACTIVE', label: 'Active' },
+  { value: 'NEXT_FOLLOWUP', label: 'Next Follow-up' },
+  { value: 'REPEAT', label: 'Repeat Buyer' },
+  { value: 'INACTIVE', label: 'Inactive' },
+];
 const ORDER_MODULE_OPTIONS = ['D2C_Orders', 'Marketplace_Orders', 'B2B_Orders', 'Sales_Orders'];
 const INVENTORY_ITEM_TYPES: InventoryItemType[] = ['PRODUCT', 'RAW_MATERIAL'];
 const PRODUCT_PICKER_MODULES = new Set([
@@ -505,6 +521,30 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
     onError: (error) => setNotice({ type: 'error', text: error instanceof Error ? error.message : 'QC stock release was rejected.' }),
   });
 
+  const convertLeadMutation = useMutation({
+    mutationFn: (leadId: string) => callErp<{ alreadyConverted: boolean; customerName: string; customerCode?: string }>(
+      accessToken,
+      'convertLeadToCustomer',
+      [leadId],
+    ),
+    onSuccess: async (result) => {
+      setNotice({
+        type: 'success',
+        text: result.alreadyConverted
+          ? `${result.customerName} is already in Customers. Manage follow-ups from Customers.`
+          : `Converted to Customer: ${result.customerName}${result.customerCode ? ` (${result.customerCode})` : ''}. Future follow-ups now live in Customers.`,
+      });
+      await Promise.all([
+        invalidateModuleQueries(queryClient, 'Leads'),
+        queryClient.invalidateQueries({ queryKey: ['records', 'Customers'] }),
+        queryClient.invalidateQueries({ queryKey: ['lead-followup-reminders'] }),
+      ]);
+    },
+    onError: (error) => setNotice({ type: 'error', text: error instanceof Error ? error.message : 'Lead conversion failed.' }),
+  });
+
+  const canConvertLead = moduleName === 'Leads' && canUpdate && bootstrap.creatableModules.includes('Customers');
+
   const columns = useMemo(() => {
     const preferred = schema.filter((field) => !['Attributes_JSON', 'Old_Value_JSON', 'New_Value_JSON'].includes(field));
     return ['ID', ...preferred.slice(0, 5)];
@@ -870,6 +910,16 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
                       ><Trash2 size={13} /><span>{translate(language, 'Delete')}</span></button>}
                       {canUpload && !isReadOnly && record.ID && <button className="table-action" onClick={() => setFilesFor(record)} title={translate(language, 'Files')}><Paperclip size={13} /><span>{translate(language, 'Files')}</span></button>}
                       {moduleName === 'QC_Inspections' && canWrite && canMoveStock && isQcPassed(record) && <button className="table-action good" onClick={() => releaseMutation.mutate(String(record.ID))} disabled={releaseMutation.isPending} title={translate(language, 'Release passed stock')}><Check size={13} /><span>{translate(language, 'Release stock')}</span></button>}
+                      {canConvertLead && String(record.Status || '').toUpperCase() !== 'WON' && Boolean(record.ID) && <button
+                        className="table-action good"
+                        onClick={() => {
+                          if (window.confirm(translate(language, `Convert "${String(record.Lead_Name || 'this lead')}" to a Customer? Future calls & follow-ups will move to Customers.`))) {
+                            convertLeadMutation.mutate(String(record.ID));
+                          }
+                        }}
+                        disabled={convertLeadMutation.isPending}
+                        title={translate(language, 'Convert lead to customer')}
+                      ><Check size={13} /><span>{translate(language, 'To Customer')}</span></button>}
                       {isBundlesModule && Boolean(record.Bundle_Code) && <button className="table-action" onClick={() => { void printBundleTicket(record); }} title={translate(language, 'Download bundle ticket PDF')}><Download size={13} /><span>{translate(language, 'Ticket')}</span></button>}
                     </div>
                   </td>
@@ -1123,6 +1173,8 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
       if (!result.Unit) result.Unit = 'pcs';
       if (!result.Entry_Date) result.Entry_Date = getLocalDateString();
     }
+    if (!record && moduleName === 'Leads' && !result.Status) result.Status = 'NEW';
+    if (!record && moduleName === 'Customers' && !result.Customer_Status) result.Customer_Status = 'ACTIVE';
     if (!record && schema.includes('Status') && !result.Status) result.Status = 'ACTIVE';
     if (!record && schema.includes('Idempotency_Key')) result.Idempotency_Key = newIdempotencyKey();
     return result;
@@ -1186,8 +1238,16 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
     ? [values.Platform, ...MARKETPLACE_PLATFORM_OPTIONS]
     : MARKETPLACE_PLATFORM_OPTIONS;
   const selectedCategory = categoryOptions.find((category) => category.id === values.Category_ID);
+  const isSalesRole = cacheScope.split(':').slice(1).join(':').toUpperCase().replace(/[\s-]+/g, '_').startsWith('SALES');
+  const isNextFollowupLead = moduleName === 'Leads' && String(values.Status || '').toUpperCase() === 'NEXT_FOLLOWUP';
+  const isNextFollowupCustomer = moduleName === 'Customers' && String(values.Customer_Status || '').toUpperCase() === 'NEXT_FOLLOWUP';
+  const isNextFollowup = isNextFollowupLead || isNextFollowupCustomer;
   const fields = schema.filter((field) => !SERVER_FIELDS.has(field)
     && !isLedgerStockField(moduleName, field)
+    && !(isSalesRole && moduleName === 'Leads' && field === 'Assigned_Employee_ID')
+    && !(isSalesRole && moduleName === 'Attendance' && field === 'Employee_Record_ID')
+    && !(moduleName === 'Customers' && field === 'Lead_ID' && !values.Lead_ID)
+    && !((moduleName === 'Leads' || moduleName === 'Customers') && ['Next_Followup_At', 'Followup_Notes'].includes(field) && !isNextFollowup && !String(values.Next_Followup_At || '').trim())
     && !(moduleName === 'Products' && field === 'SKU')
     && !(moduleName === 'Production_Entries' && field === 'Idempotency_Key')
     && !(moduleName === 'Cutting_Entries' && field === 'Idempotency_Key')
@@ -1196,7 +1256,14 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const missingField = required.find((field) => !String(values[field] || '').trim());
+    if (isNextFollowup && !String(values.Next_Followup_At || '').trim()) {
+      setValidationError(translate(language, 'Next Follow-up date and time is required.'));
+      document.getElementById('field-Next_Followup_At')?.focus();
+      return;
+    }
+    const missingField = required
+      .filter((field) => !(isSalesRole && moduleName === 'Attendance' && field === 'Employee_Record_ID'))
+      .find((field) => !String(values[field] || '').trim());
     if (missingField) {
       const fieldLabel = missingField === 'Product_ID'
         ? 'Product'
@@ -1322,6 +1389,56 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
             <select id={`field-${field}`} value={values[field] || 'false'} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))}>
               <option value="false">{translate(language, 'No')}</option><option value="true">{translate(language, 'Yes')}</option>
             </select>
+          ) : moduleName === 'Leads' && field === 'Status' ? (
+            <select
+              id={`field-${field}`}
+              value={values[field] || 'NEW'}
+              onChange={(event) => {
+                const nextStatus = event.target.value;
+                setValues((current) => ({
+                  ...current,
+                  Status: nextStatus,
+                  ...(nextStatus === 'WON' || nextStatus === 'LOST' ? { Next_Followup_At: '' } : {}),
+                }));
+              }}
+              required={required.includes(field)}
+            >
+              {values[field] && !LEAD_STATUS_OPTIONS.some((opt) => opt.value === values[field]) && (
+                <option value={values[field]}>{values[field]}</option>
+              )}
+              {LEAD_STATUS_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>{translate(language, opt.label)}</option>
+              ))}
+            </select>
+          ) : moduleName === 'Customers' && field === 'Customer_Status' ? (
+            <select
+              id={`field-${field}`}
+              value={values[field] || 'ACTIVE'}
+              onChange={(event) => {
+                const nextStatus = event.target.value;
+                setValues((current) => ({
+                  ...current,
+                  Customer_Status: nextStatus,
+                  ...(nextStatus === 'INACTIVE' ? { Next_Followup_At: '' } : {}),
+                }));
+              }}
+              required={required.includes(field)}
+            >
+              {values[field] && !CUSTOMER_STATUS_OPTIONS.some((opt) => opt.value === values[field]) && (
+                <option value={values[field]}>{values[field]}</option>
+              )}
+              {CUSTOMER_STATUS_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>{translate(language, opt.label)}</option>
+              ))}
+            </select>
+          ) : (moduleName === 'Leads' || moduleName === 'Customers') && field === 'Next_Followup_At' ? (
+            <input
+              id={`field-${field}`}
+              type="datetime-local"
+              value={toDateTimeLocalInput(values[field] || '')}
+              onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))}
+              required={isNextFollowup}
+            />
           ) : moduleName === 'Machines' && field === 'Machine_Operation' ? (
             <select id={`field-${field}`} value={values[field] || ''} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} required={required.includes(field)}>
               <option value="">{translate(language, 'Select machine work')}</option>
@@ -1797,6 +1914,16 @@ function getLocalDateString(): string {
   return `${year}-${month}-${day}`;
 }
 
+function toDateTimeLocalInput(value: string): string {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(raw)) return raw.slice(0, 16);
+  const parsed = new Date(raw);
+  if (isNaN(parsed.getTime())) return '';
+  const offset = parsed.getTimezoneOffset() * 60_000;
+  return new Date(parsed.getTime() - offset).toISOString().slice(0, 16);
+}
+
 function getCurrentMonthStart(): string {
   const date = new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-01`;
@@ -2175,6 +2302,7 @@ async function invalidateModuleQueries(queryClient: ReturnType<typeof useQueryCl
     queryClient.invalidateQueries({ queryKey: ['files', moduleName] }),
     queryClient.invalidateQueries({ queryKey: ['dashboard-snapshot'] }),
     queryClient.invalidateQueries({ queryKey: ['module-ref-options'] }),
+    ...(moduleName === 'Leads' || moduleName === 'Customers' ? [queryClient.invalidateQueries({ queryKey: ['lead-followup-reminders'] })] : []),
   ]);
 }
 

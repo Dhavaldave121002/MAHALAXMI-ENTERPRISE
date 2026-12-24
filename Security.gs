@@ -213,6 +213,7 @@ function applySupervisorModuleRestrictions_(profile, permissions) {
     'Production_Plans', 'Production_Batches', 'Production_Entries', 'Machines',
     'QC_Inspections', 'QC_Rejections', 'Inventory', 'Inventory_Transactions',
     'Stock_Transfers', 'Raw_Materials', 'Cutting_Entries', 'Dispatch', 'Returns',
+    'Daily_Reports',
   ];
   const supervisorReadOnlyModules = ['Production_Plans', 'Production_Batches', 'Machines'];
   Object.keys(permissions).forEach(function (operation) {
@@ -254,6 +255,11 @@ function applyRoleModuleRestrictions_(profile, permissions) {
       permissions[operation] = ['read', 'create', 'update', 'write'].indexOf(operation) !== -1
         ? ['D2C_Orders', 'Marketplace_Orders', 'Sales_Order_Items']
         : [];
+    }
+    if (String(profile.role || '').toUpperCase().replace(/[\s-]+/g, '_').indexOf('SALES') === 0) {
+      permissions[operation] = permissions[operation].filter(function (moduleName) {
+        return moduleName !== 'D2C_Orders';
+      });
     }
   });
   return permissions;
@@ -339,7 +345,8 @@ function getDefaultRolePolicy_(role) {
     const operationalModules = [
       'Production_Plans', 'Production_Batches', 'Production_Entries', 'Machines',
       'QC_Inspections', 'QC_Rejections', 'Inventory', 'Inventory_Transactions',
-      'Stock_Transfers', 'Raw_Materials', 'Cutting_Entries', 'Dispatch', 'Returns'
+      'Stock_Transfers', 'Raw_Materials', 'Cutting_Entries', 'Dispatch', 'Returns',
+      'Daily_Reports',
     ];
     return {
       read: operationalModules,
@@ -373,9 +380,9 @@ function getDefaultRolePolicy_(role) {
     };
   }
   if (r === 'WORKER' || r.indexOf('WORKER_') === 0 || r === 'OPERATOR' || r.indexOf('OPERATOR_') === 0 || r === 'KARIGAR' || r.indexOf('KARIGAR_') === 0) {
-    const readable = ['Production_Bundles', 'Production_Entries', 'Cutting_Entries', 'Machines', 'Machine_Maintenance', 'Raw_Materials', 'Tasks', 'Notifications'];
-    const creatable = ['Production_Entries', 'Cutting_Entries', 'Machine_Maintenance'];
-    const updatable = ['Tasks', 'Notifications'];
+    const readable = ['Production_Bundles', 'Production_Entries', 'Cutting_Entries', 'Machines', 'Machine_Maintenance', 'Raw_Materials', 'Tasks', 'Daily_Reports', 'Notifications'];
+    const creatable = ['Production_Entries', 'Cutting_Entries', 'Machine_Maintenance', 'Daily_Reports'];
+    const updatable = ['Tasks', 'Daily_Reports', 'Notifications'];
     return {
       read: readable,
       create: creatable,
@@ -391,7 +398,7 @@ function getDefaultRolePolicy_(role) {
       'Suppliers', 'Customers', 'Quotations', 'Sales_Orders', 'D2C_Orders',
       'Marketplace_Orders', 'B2B_Orders', 'Sales_Order_Items', 'Reports', 'Daily_Reports',
     ];
-    const writable = ['Finance', 'Expenses', 'Settlements', 'Purchase_Orders', 'Purchase_Returns'];
+    const writable = ['Finance', 'Expenses', 'Settlements', 'Purchase_Orders', 'Purchase_Returns', 'Daily_Reports'];
     return {
       read: readable,
       create: writable,
@@ -404,10 +411,10 @@ function getDefaultRolePolicy_(role) {
   if (r === 'SALES' || r.indexOf('SALES') === 0) {
     const readable = [
       'Leads', 'Customers', 'Quotations', 'Sales_Orders', 'B2B_Orders',
-      'D2C_Orders', 'Marketplace_Orders', 'Sales_Order_Items', 'Products',
-      'Product_Listings', 'Tasks', 'Daily_Reports', 'Notifications',
+      'Marketplace_Orders', 'Sales_Order_Items', 'Tasks', 'Attendance',
+      'Daily_Reports', 'Notifications',
     ];
-    const writable = ['Leads', 'Customers', 'Quotations', 'Sales_Orders', 'B2B_Orders', 'D2C_Orders', 'Marketplace_Orders', 'Sales_Order_Items', 'Tasks', 'Daily_Reports'];
+    const writable = ['Leads', 'Customers', 'Quotations', 'Sales_Orders', 'B2B_Orders', 'Marketplace_Orders', 'Sales_Order_Items', 'Tasks', 'Attendance', 'Daily_Reports'];
     return {
       read: readable,
       create: writable,
@@ -421,9 +428,9 @@ function getDefaultRolePolicy_(role) {
     const readable = [
       'Inventory', 'Inventory_Transactions', 'Stock_Transfers', 'Raw_Materials',
       'Suppliers', 'Purchase_Orders', 'GRN', 'Purchase_Returns', 'Dispatch',
-      'Returns', 'Production_Bundles', 'Products', 'Notifications',
+      'Returns', 'Production_Bundles', 'Products', 'Daily_Reports', 'Notifications',
     ];
-    const creatable = ['Inventory_Transactions', 'Stock_Transfers', 'Raw_Materials', 'GRN', 'Purchase_Returns', 'Dispatch', 'Returns'];
+    const creatable = ['Inventory_Transactions', 'Stock_Transfers', 'Raw_Materials', 'GRN', 'Purchase_Returns', 'Dispatch', 'Returns', 'Daily_Reports'];
     const updatable = creatable.filter(function (name) { return name !== 'Inventory_Transactions'; });
     return {
       read: readable,
