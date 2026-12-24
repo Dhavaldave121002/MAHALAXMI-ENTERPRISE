@@ -661,7 +661,12 @@ tbody tr:hover { background: #fbfdff; }
 .button.small { min-height: 30px; padding: 5px 10px; font-size: 11px; }
 .meeting-contact-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 7px; }
 .meeting-chip-label { display: inline-flex; align-items: center; gap: 4px; color: #5b7189; font-size: 10px; font-weight: 700; }
-.meet-hub-panel { display: grid; gap: 10px; margin: 0 0 14px; padding: 12px 14px; border: 1px solid #d4e2f2; border-radius: 12px; background: linear-gradient(108deg, #f5f9ff, #fff); box-shadow: var(--shadow); }
+.meet-hub-panel { margin: 0; padding: 0; border-color: #d4e2f2; }
+.meet-hub-toggle-row { display: flex; align-items: center; gap: 8px; padding-right: 10px; }
+.meet-hub-toggle-row .assistant-toggle { flex: 1 1 auto; }
+.meet-header-cta { flex: none; }
+.dashboard-tools-stack { display: grid; gap: 10px; margin: 14px 0 0; }
+.dashboard-tools-stack .assistant-panel { margin: 0; }
 .meet-hub-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .meet-hub-head b { display: inline-flex; align-items: center; gap: 7px; color: var(--navy); font-size: 13px; }
 .meet-hub-head b svg { color: #17764b; }

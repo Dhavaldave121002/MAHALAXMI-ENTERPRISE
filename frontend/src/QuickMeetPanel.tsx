@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CalendarPlus,
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   ExternalLink,
   Users,
@@ -335,6 +337,7 @@ export default function QuickMeetPanel({
   language: UiLanguage;
   role: string;
 }) {
+  const [open, setOpen] = useState(false);
   const [preset, setPreset] = useState<{ title: string; duration: string; agenda: string } | null>(null);
   const [banner, setBanner] = useState('');
   const [actionError, setActionError] = useState('');
@@ -376,78 +379,93 @@ export default function QuickMeetPanel({
   const needsCalendarV3 = upcomingQuery.data?.mode === 'CALENDAR_APP';
 
   return (
-    <section className="meet-hub-panel" aria-label="Google Meet & Calendar Hub">
-      <div className="meet-hub-head">
-        <div>
-          <b><Video size={15} /> {translate(language, 'Google Meet & Calendar')}</b>
-          <small>{translate(language, 'Schedule team or customer meetings in 2 clicks with instant Meet link & email invite.')}</small>
-        </div>
-        <div className="meet-hub-actions">
-          {MEET_PRESETS.map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              className="assistant-chip"
-              onClick={() => { setBanner(''); setPreset(item); }}
-            >
-              + {translate(language, item.label)}
-            </button>
-          ))}
-          <button
-            type="button"
-            className="button primary small"
-            onClick={() => { setBanner(''); setPreset(MEET_PRESETS[0]); }}
-          >
-            <CalendarPlus size={13} /> {translate(language, 'Book Meet')}
-          </button>
-        </div>
+    <section className="assistant-panel meet-hub-panel" aria-label="Google Meet & Calendar Hub">
+      <div className="meet-hub-toggle-row">
+        <button type="button" className="assistant-toggle" onClick={() => setOpen((v) => !v)}>
+          <span className="assistant-title">
+            <Video size={16} />
+            <b>{translate(language, 'Google Meet & Calendar')}</b>
+            <small>
+              {meetings.length > 0
+                ? `${meetings.length} upcoming meeting${meetings.length > 1 ? 's' : ''}`
+                : translate(language, 'Schedule team or customer meetings in 2 clicks with instant Meet link & email invite.')}
+            </small>
+          </span>
+          {open ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+        </button>
+        <button
+          type="button"
+          className="button primary small meet-header-cta"
+          onClick={() => { setBanner(''); setPreset(MEET_PRESETS[0]); }}
+        >
+          <CalendarPlus size={13} /> {translate(language, 'Book Meet')}
+        </button>
       </div>
 
-      {banner && <p className="meet-hub-banner" role="status">{banner}</p>}
-      {actionError && <p className="dialog-error" role="alert">{actionError}</p>}
-      {needsCalendarV3 && (
-        <p className="meeting-note">
-          Calendar sync active! Enable <strong>Google Calendar API (v3)</strong> in Apps Script → Services (+) for automatic Google Meet links.
-        </p>
-      )}
+      {open && (
+        <div className="assistant-body">
+          <div className="meet-hub-actions">
+            {MEET_PRESETS.map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                className="assistant-chip"
+                onClick={() => { setBanner(''); setPreset(item); }}
+              >
+                + {translate(language, item.label)}
+              </button>
+            ))}
+          </div>
 
-      {meetings.length > 0 && (
-        <div className="meet-upcoming-list">
-          {meetings.map((ev) => (
-            <article key={ev.id || `${ev.title}-${ev.startAt}`} className="meet-upcoming-item">
-              <div>
-                <b>{ev.title}</b>
-                <small>{ev.whenLabel}{ev.attendeeCount > 0 ? ` · ${ev.attendeeCount} guest${ev.attendeeCount > 1 ? 's' : ''}` : ''}</small>
-              </div>
-              <div className="meet-upcoming-links">
-                {ev.calendarLink && (
-                  <a href={ev.calendarLink} target="_blank" rel="noopener noreferrer" className="button secondary small">
-                    {translate(language, 'Calendar')}
-                  </a>
-                )}
-                {ev.meetLink && (
-                  <a href={ev.meetLink} target="_blank" rel="noopener noreferrer" className="button primary small">
-                    <ExternalLink size={12} /> {translate(language, 'Join')}
-                  </a>
-                )}
-                {ev.id && (
-                  <button
-                    type="button"
-                    className="button secondary small"
-                    disabled={cancellingId === ev.id}
-                    title={translate(language, 'Cancel meeting')}
-                    onClick={() => {
-                      if (window.confirm(`Cancel meeting "${ev.title}" and notify guests?`)) {
-                        cancelMutation.mutate(ev.id);
-                      }
-                    }}
-                  >
-                    <X size={12} />
-                  </button>
-                )}
-              </div>
-            </article>
-          ))}
+          {banner && <p className="meet-hub-banner" role="status">{banner}</p>}
+          {actionError && <p className="dialog-error" role="alert">{actionError}</p>}
+          {needsCalendarV3 && (
+            <p className="meeting-note">
+              Calendar sync active! Enable <strong>Google Calendar API (v3)</strong> in Apps Script → Services (+) for automatic Google Meet links.
+            </p>
+          )}
+
+          {meetings.length > 0 ? (
+            <div className="meet-upcoming-list">
+              {meetings.map((ev) => (
+                <article key={ev.id || `${ev.title}-${ev.startAt}`} className="meet-upcoming-item">
+                  <div>
+                    <b>{ev.title}</b>
+                    <small>{ev.whenLabel}{ev.attendeeCount > 0 ? ` · ${ev.attendeeCount} guest${ev.attendeeCount > 1 ? 's' : ''}` : ''}</small>
+                  </div>
+                  <div className="meet-upcoming-links">
+                    {ev.calendarLink && (
+                      <a href={ev.calendarLink} target="_blank" rel="noopener noreferrer" className="button secondary small">
+                        {translate(language, 'Calendar')}
+                      </a>
+                    )}
+                    {ev.meetLink && (
+                      <a href={ev.meetLink} target="_blank" rel="noopener noreferrer" className="button primary small">
+                        <ExternalLink size={12} /> {translate(language, 'Join')}
+                      </a>
+                    )}
+                    {ev.id && (
+                      <button
+                        type="button"
+                        className="button secondary small"
+                        disabled={cancellingId === ev.id}
+                        title={translate(language, 'Cancel meeting')}
+                        onClick={() => {
+                          if (window.confirm(`Cancel meeting "${ev.title}" and notify guests?`)) {
+                            cancelMutation.mutate(ev.id);
+                          }
+                        }}
+                      >
+                        <X size={12} />
+                      </button>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <p className="integration-card">No upcoming meetings in the next 14 days.</p>
+          )}
         </div>
       )}
 

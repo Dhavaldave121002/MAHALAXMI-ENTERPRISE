@@ -684,31 +684,6 @@ function Overview({ bootstrap, snapshot, snapshotLoading, snapshotError, accessT
         onPrefetchModule={onPrefetchModule}
       />
 
-      <Suspense fallback={null}>
-        <QuickMeetPanel accessToken={accessToken} language={language} role={bootstrap.role} />
-      </Suspense>
-
-      {bootstrap.role === 'ADMIN' && (
-        <Suspense fallback={null}>
-          <InterviewHubPanel accessToken={accessToken} language={language} />
-        </Suspense>
-      )}
-
-      <ErpAssistantPanel
-        bootstrap={bootstrap}
-        snapshot={snapshot}
-        gst={gstQuery.data}
-        pnl={profitAndLossQuery.data}
-        language={language}
-        onOpenModule={(mod) => onOpenModule(mod)}
-      />
-
-      {bootstrap.role === 'ADMIN' && (
-        <Suspense fallback={null}>
-          <AdminIntegrationsPanel accessToken={accessToken} language={language} />
-        </Suspense>
-      )}
-
       <section className="stats-grid" aria-label="ERP overview statistics" aria-busy={snapshotLoading}>
         {stats.map((item) => <StatCard key={item.title} title={translate(language, item.title)} value={item.value} note={translate(language, item.note)} icon={item.icon} color={item.color} />)}
       </section>
@@ -720,6 +695,33 @@ function Overview({ bootstrap, snapshot, snapshotLoading, snapshotError, accessT
           onOpenModule={onOpenModule}
         />
       )}
+
+      <div className="dashboard-tools-stack" aria-label="Smart ERP tools">
+        <ErpAssistantPanel
+          bootstrap={bootstrap}
+          snapshot={snapshot}
+          gst={gstQuery.data}
+          pnl={profitAndLossQuery.data}
+          language={language}
+          onOpenModule={(mod) => onOpenModule(mod)}
+        />
+
+        <Suspense fallback={null}>
+          <QuickMeetPanel accessToken={accessToken} language={language} role={bootstrap.role} />
+        </Suspense>
+
+        {bootstrap.role === 'ADMIN' && (
+          <Suspense fallback={null}>
+            <InterviewHubPanel accessToken={accessToken} language={language} />
+          </Suspense>
+        )}
+
+        {bootstrap.role === 'ADMIN' && (
+          <Suspense fallback={null}>
+            <AdminIntegrationsPanel accessToken={accessToken} language={language} />
+          </Suspense>
+        )}
+      </div>
 
       {bootstrap.role === 'ADMIN' && <section className="accounting-panel">
         <SectionHeading icon={ChartNoAxesCombined} title={`${translate(language, 'Monthly profit & loss')} · ${accountingMonth}`} description={translate(language, 'Delivered orders only. Enter items and fees manually until marketplace APIs are connected. Excludes GST and settlements; subtracts product cost, marketplace/courier fees and recorded expenses.')} />
