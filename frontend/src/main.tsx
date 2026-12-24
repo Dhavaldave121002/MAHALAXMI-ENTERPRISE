@@ -7,10 +7,18 @@ import './styles.css';
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 45_000,
-      gcTime: 10 * 60_000,
-      retry: 1,
+      staleTime: 60_000,
+      gcTime: 15 * 60_000,
       refetchOnWindowFocus: false,
+      refetchOnReconnect: true,
+      retry: (failureCount, error) => {
+        if (failureCount >= 1) return false;
+        const err = error as { status?: number; code?: string };
+        const status = Number(err?.status || 0);
+        if (status >= 400 && status < 500) return false;
+        if (err?.code === 'ERP_API_OUTDATED' || err?.code === 'UNAUTHENTICATED') return false;
+        return true;
+      },
     },
   },
 });

@@ -85,6 +85,8 @@ function doPost(event) {
     getInventoryItemOptions: function (args) { return getInventoryItemOptions(args[0]); },
     postInventoryMovement: function (args) { return postInventoryMovement(args[0]); },
     releaseQcStock: function (args) { return releaseQcStock(args[0], args[1], args[2]); },
+    sendErpEmail: function (args) { return sendErpEmail(args[0]); },
+    sendDailySummaryEmail: function () { return sendDailySummaryEmail(); },
   };
   const handler = handlers[action];
   if (!handler) return jsonOutput_({ ok: false, error: 'Unsupported ERP API action.' });

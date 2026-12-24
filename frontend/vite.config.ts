@@ -11,6 +11,17 @@ export default defineConfig(({ mode }) => {
     build: {
       target: 'es2022',
       sourcemap: false,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('react-dom') || id.includes('/react/') || id.includes('\\react\\')) return 'vendor-react';
+            if (id.includes('@tanstack/react-query')) return 'vendor-query';
+            if (id.includes('lucide-react')) return 'vendor-icons';
+            return undefined;
+          },
+        },
+      },
     },
   };
 });
@@ -46,6 +57,8 @@ function localApiPlugin(env: Record<string, string>) {
     'getInventoryItemOptions',
     'postInventoryMovement',
     'releaseQcStock',
+    'sendErpEmail',
+    'sendDailySummaryEmail',
   ]);
 
   return {

@@ -1380,7 +1380,7 @@ const ROLE_QUICK_ACTIONS: Record<string, Array<{ module: string; label: string }
     { module: 'Customers', label: 'Customers' },
     { module: 'B2B_Orders', label: 'B2B Website' },
     { module: 'Marketplace_Orders', label: 'IndiaMART' },
-    { module: 'Attendance', label: 'Attendance' },
+    { module: 'Daily_Reports', label: 'Daily Reports' },
   ],
   SALES_TEAM: [
     { module: 'Leads', label: 'Add Lead' },
@@ -1388,7 +1388,7 @@ const ROLE_QUICK_ACTIONS: Record<string, Array<{ module: string; label: string }
     { module: 'Customers', label: 'Customers' },
     { module: 'B2B_Orders', label: 'B2B Website' },
     { module: 'Marketplace_Orders', label: 'IndiaMART' },
-    { module: 'Attendance', label: 'Attendance' },
+    { module: 'Daily_Reports', label: 'Daily Reports' },
   ],
   STORE_MANAGER: [
     { module: 'Inventory', label: 'Check Stock' },

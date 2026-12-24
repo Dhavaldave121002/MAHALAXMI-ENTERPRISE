@@ -3,7 +3,11 @@ const REFRESH_COOKIE_MAX_AGE = 60 * 60 * 24 * 30;
 const AUTH_TIMEOUT_MS = 27_000;
 const LOGIN_RATE_WINDOW_MS = 60_000;
 const LOGIN_RATE_MAX = 20;
+const SESSION_RATE_MAX = 60;
+const LOGOUT_RATE_MAX = 30;
+const MAX_AUTH_BODY_BYTES = 16 * 1024;
 const loginAttempts = new Map();
+const sessionAttempts = new Map();
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -11,8 +15,16 @@ export default async function handler(req, res) {
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  res.setHeader('X-DNS-Prefetch-Control', 'off');
+  res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
 
   if (req.method === 'GET') {
+    if (isRateLimited(sessionAttempts, getClientRateKey(req), SESSION_RATE_MAX, LOGIN_RATE_WINDOW_MS)) {
+      res.setHeader('Retry-After', '60');
+      return res.status(429).json({ error: 'Too many requests. Please wait a minute and try again.' });
+    }
     try {
       if (!getServerConfig()) return res.status(200).json({ configured: false });
       const status = await callAppsScript({ action: 'getAuthSetupStatus' });
@@ -30,10 +42,25 @@ export default async function handler(req, res) {
   }
   if (!isSameOriginRequest(req)) return res.status(403).json({ error: 'Cross-origin authentication requests are not allowed.' });
 
+  if (Buffer.byteLength(JSON.stringify(req.body || {}), 'utf8') > MAX_AUTH_BODY_BYTES) {
+    return res.status(413).json({ error: 'Authentication request payload is too large.' });
+  }
   const action = String(req.body?.action || '');
   if (action === 'login') return login(req, res);
-  if (action === 'session') return refreshSession(req, res);
-  if (action === 'logout') return logout(req, res);
+  if (action === 'session') {
+    if (isRateLimited(sessionAttempts, getClientRateKey(req), SESSION_RATE_MAX, LOGIN_RATE_WINDOW_MS)) {
+      res.setHeader('Retry-After', '60');
+      return res.status(429).json({ error: 'Too many session refresh requests. Please wait a moment.' });
+    }
+    return refreshSession(req, res);
+  }
+  if (action === 'logout') {
+    if (isRateLimited(sessionAttempts, getClientRateKey(req), LOGOUT_RATE_MAX, LOGIN_RATE_WINDOW_MS)) {
+      res.setHeader('Retry-After', '60');
+      return res.status(429).json({ error: 'Too many sign-out requests. Please wait a moment.' });
+    }
+    return logout(req, res);
+  }
   return res.status(400).json({ error: 'Unsupported authentication action.' });
 }
 
@@ -194,8 +221,13 @@ function isRateLimited(store, key, maxRequests, windowMs) {
   const entry = store.get(key);
   if (!entry || entry.resetAt <= now) {
     if (store.size >= 512) {
-      const firstKey = store.keys().next().value;
-      if (firstKey) store.delete(firstKey);
+      for (const [storedKey, storedValue] of store.entries()) {
+        if (storedValue.resetAt <= now) store.delete(storedKey);
+      }
+      if (store.size >= 512) {
+        const firstKey = store.keys().next().value;
+        if (firstKey) store.delete(firstKey);
+      }
     }
     store.set(key, { count: 1, resetAt: now + windowMs });
     return false;

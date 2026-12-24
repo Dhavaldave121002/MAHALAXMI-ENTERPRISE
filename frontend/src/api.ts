@@ -26,7 +26,9 @@ export type ApiAction =
   | 'getAuthorizedLabelPdf'
   | 'getInventoryItemOptions'
   | 'postInventoryMovement'
-  | 'releaseQcStock';
+  | 'releaseQcStock'
+  | 'sendErpEmail'
+  | 'sendDailySummaryEmail';
 
 export type AuthorizedFilePreview = {
   fileId: string;
@@ -45,12 +47,27 @@ const ERP_WRITE_ACTIONS = new Set<ApiAction>([
   'uploadFile',
   'postInventoryMovement',
   'releaseQcStock',
+  'sendErpEmail',
+  'sendDailySummaryEmail',
 ]);
 
-export async function callErp<T>(
+const IN_FLIGHT_READS = new Map<string, Promise<unknown>>();
+const RETRYABLE_READ_STATUSES = new Set([502, 503, 504]);
+const READ_RETRY_DELAY_MS = 350;
+
+function readTokenTag(accessToken: string): string {
+  const len = accessToken.length;
+  return `${len}:${accessToken.slice(0, 6)}:${accessToken.slice(Math.max(0, len - 6))}`;
+}
+
+function buildReadDedupKey(accessToken: string, action: ApiAction, args: unknown[]): string {
+  return `${readTokenTag(accessToken)}|${action}|${JSON.stringify(args)}`;
+}
+
+async function executeErpFetch<T>(
   accessToken: string,
   action: ApiAction,
-  args: unknown[] = [],
+  args: unknown[],
   signal?: AbortSignal,
 ): Promise<T> {
   const controller = new AbortController();
@@ -96,6 +113,53 @@ export async function callErp<T>(
   }
   if (!('data' in payload)) throw new Error('ERP API returned an empty response.');
   return payload.data as T;
+}
+
+export async function callErp<T>(
+  accessToken: string,
+  action: ApiAction,
+  args: unknown[] = [],
+  signal?: AbortSignal,
+): Promise<T> {
+  const isWrite = ERP_WRITE_ACTIONS.has(action);
+  if (isWrite) {
+    return executeErpFetch<T>(accessToken, action, args, signal);
+  }
+
+  const canDedup = !signal;
+  const dedupKey = canDedup ? buildReadDedupKey(accessToken, action, args) : '';
+  if (canDedup) {
+    const existing = IN_FLIGHT_READS.get(dedupKey);
+    if (existing) return existing as Promise<T>;
+  }
+
+  const runRead = async (): Promise<T> => {
+    try {
+      return await executeErpFetch<T>(accessToken, action, args, signal);
+    } catch (error) {
+      const err = error as { status?: number; code?: string; name?: string };
+      const abortedByCaller = Boolean(signal?.aborted) || err?.name === 'AbortError';
+      const transient = !abortedByCaller && (
+        RETRYABLE_READ_STATUSES.has(Number(err?.status))
+        || (error instanceof TypeError)
+      );
+      if (!transient) throw error;
+      await new Promise((resolve) => window.setTimeout(resolve, READ_RETRY_DELAY_MS));
+      if (signal?.aborted) throw error;
+      return executeErpFetch<T>(accessToken, action, args, signal);
+    }
+  };
+
+  const promise = runRead();
+  if (canDedup) {
+    IN_FLIGHT_READS.set(dedupKey, promise);
+    promise.finally(() => {
+      if (IN_FLIGHT_READS.get(dedupKey) === promise) {
+        IN_FLIGHT_READS.delete(dedupKey);
+      }
+    });
+  }
+  return promise;
 }
 
 export function newIdempotencyKey(): string {

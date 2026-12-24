@@ -100,10 +100,13 @@ test('all 6 user role families enforce least-privilege security boundaries', () 
     assert.ok(drPerms.read.includes('Daily_Reports'), `${roleWithDailyReport} should read Daily_Reports`);
     assert.ok(drPerms.create.includes('Daily_Reports'), `${roleWithDailyReport} should create Daily_Reports`);
   }
-  const salesAttendance = security.getPermissionSnapshot_({ role: 'SALES_TEAM', roleId: '' });
-  assert.ok(salesAttendance.read.includes('Attendance'));
-  assert.ok(salesAttendance.create.includes('Attendance'));
-  assert.ok(salesAttendance.update.includes('Attendance'));
+  // Attendance must be Admin-only across all non-admin role policies
+  for (const nonAdmin of ['SUPERVISOR', 'WORKER', 'KARIGAR', 'ACCOUNTANT', 'SALES_TEAM', 'STORE_MANAGER', 'EMPLOYEE', 'BACK_OFFICE', 'ECOMMERCE_EXECUTIVE']) {
+    const perms = security.getPermissionSnapshot_({ role: nonAdmin, roleId: '' });
+    for (const op of ['read', 'create', 'update', 'write', 'approve', 'upload']) {
+      assert.equal(perms[op].includes('Attendance'), false, `${nonAdmin} must not have ${op} access to Attendance`);
+    }
+  }
 });
 
 test('non-admin role restrictions block privileged writes even with custom roleId grants', () => {

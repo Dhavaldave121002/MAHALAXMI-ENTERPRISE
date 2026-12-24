@@ -5,9 +5,11 @@ function resetRequestMemo_() {
   REQUEST_MEMO_ = {
     spreadsheet: null,
     roleProfiles: {},
+    permissions: {},
     employeeIds: {},
     headerMaps: {},
     sheetRows: {},
+    revisions: {},
   };
 }
 
@@ -50,7 +52,7 @@ function getRoleProfile_(email) {
   if (getEmailList_(properties.getProperty('ADMIN_EMAILS')).indexOf(normalizedEmail) !== -1) {
     const adminProfile = { role: 'ADMIN', roleId: '' };
     if (REQUEST_MEMO_) REQUEST_MEMO_.roleProfiles[normalizedEmail] = adminProfile;
-    if (cache) cache.put(roleCacheKey, JSON.stringify(adminProfile), 30);
+    if (cache) cache.put(roleCacheKey, JSON.stringify(adminProfile), 60);
     return adminProfile;
   }
 
@@ -62,7 +64,9 @@ function getRoleProfile_(email) {
     const roles = spreadsheet.getSheetByName('Roles');
     if (users && roles && users.getLastRow() > 1 && roles.getLastRow() > 1) {
       const userHeaders = getHeaderMap_(users);
-      const userRows = users.getRange(2, 1, users.getLastRow() - 1, users.getLastColumn()).getValues();
+      const userRows = typeof readSheetRowsMemo_ === 'function'
+        ? readSheetRowsMemo_(users, 'Users')
+        : users.getRange(2, 1, users.getLastRow() - 1, users.getLastColumn()).getValues();
       const user = userRows.filter(function (row) {
         return String(row[userHeaders.Email - 1]).trim().toLowerCase() === normalizedEmail;
       })[0];
@@ -71,7 +75,9 @@ function getRoleProfile_(email) {
         if (status !== 'ACTIVE') throw new Error('This ERP user account is not active.');
         const roleId = String(user[userHeaders.Role_ID - 1] || '');
         const roleHeaders = getHeaderMap_(roles);
-        const roleRows = roles.getRange(2, 1, roles.getLastRow() - 1, roles.getLastColumn()).getValues();
+        const roleRows = typeof readSheetRowsMemo_ === 'function'
+          ? readSheetRowsMemo_(roles, 'Roles')
+          : roles.getRange(2, 1, roles.getLastRow() - 1, roles.getLastColumn()).getValues();
         const role = roleRows.filter(function (row) {
           return String(row[roleHeaders.ID - 1]) === roleId
             && String(row[roleHeaders.Status - 1] || '').toUpperCase() === 'ACTIVE';
@@ -82,7 +88,7 @@ function getRoleProfile_(email) {
           roleId: roleId,
         };
         if (REQUEST_MEMO_) REQUEST_MEMO_.roleProfiles[normalizedEmail] = profile;
-        if (cache) cache.put(roleCacheKey, JSON.stringify(profile), 30);
+        if (cache) cache.put(roleCacheKey, JSON.stringify(profile), 60);
         return profile;
       }
     }
@@ -91,13 +97,13 @@ function getRoleProfile_(email) {
   if (getEmailList_(properties.getProperty('SUPERVISOR_EMAILS')).indexOf(normalizedEmail) !== -1) {
     const profile = { role: 'SUPERVISOR', roleId: '' };
     if (REQUEST_MEMO_) REQUEST_MEMO_.roleProfiles[normalizedEmail] = profile;
-    if (cache) cache.put(roleCacheKey, JSON.stringify(profile), 30);
+    if (cache) cache.put(roleCacheKey, JSON.stringify(profile), 60);
     return profile;
   }
   if (getEmailList_(properties.getProperty('EMPLOYEE_EMAILS')).indexOf(normalizedEmail) !== -1) {
     const profile = { role: 'EMPLOYEE', roleId: '' };
     if (REQUEST_MEMO_) REQUEST_MEMO_.roleProfiles[normalizedEmail] = profile;
-    if (cache) cache.put(roleCacheKey, JSON.stringify(profile), 30);
+    if (cache) cache.put(roleCacheKey, JSON.stringify(profile), 60);
     return profile;
   }
   throw new Error('This email is not assigned to an active ERP user.');
@@ -151,10 +157,31 @@ function getPermissionSnapshot_(profile) {
   }
 
   if (profile.roleId) {
+    const permMemoKey = profile.role + ':' + profile.roleId;
+    if (REQUEST_MEMO_ && REQUEST_MEMO_.permissions && REQUEST_MEMO_.permissions[permMemoKey]) {
+      return REQUEST_MEMO_.permissions[permMemoKey];
+    }
+    const cache = getScriptCacheSafe_();
+    const roleEpoch = cache ? (cache.get('erp-role-epoch') || '0') : '0';
+    const permCacheKey = 'erp-perms:' + roleEpoch + ':' + profile.role + ':' + profile.roleId;
+    if (cache) {
+      const cachedPerms = cache.get(permCacheKey);
+      if (cachedPerms) {
+        try {
+          const parsedPerms = JSON.parse(cachedPerms);
+          if (parsedPerms && Array.isArray(parsedPerms.read)) {
+            if (REQUEST_MEMO_ && REQUEST_MEMO_.permissions) REQUEST_MEMO_.permissions[permMemoKey] = parsedPerms;
+            return parsedPerms;
+          }
+        } catch (error) { /* ignore malformed cache */ }
+      }
+    }
     const permissionSheet = getSpreadsheet_().getSheetByName('Permissions');
     if (permissionSheet && permissionSheet.getLastRow() > 1) {
       const headers = getHeaderMap_(permissionSheet);
-      const rows = permissionSheet.getRange(2, 1, permissionSheet.getLastRow() - 1, permissionSheet.getLastColumn()).getValues();
+      const rows = typeof readSheetRowsMemo_ === 'function'
+        ? readSheetRowsMemo_(permissionSheet, 'Permissions')
+        : permissionSheet.getRange(2, 1, permissionSheet.getLastRow() - 1, permissionSheet.getLastColumn()).getValues();
       const roleRows = rows.filter(function (row) {
         return String(row[headers.Role_ID - 1]) === profile.roleId;
       });
@@ -170,7 +197,10 @@ function getPermissionSnapshot_(profile) {
           if (isPermissionEnabled_(row, headers.Can_Approve)) result.approve.push(moduleName);
           if (isPermissionEnabled_(row, headers.Can_Upload) || isPermissionEnabled_(row, headers.Can_Create)) result.upload.push(moduleName);
         });
-        return applyRoleModuleRestrictions_(profile, result);
+        const restricted = applyRoleModuleRestrictions_(profile, result);
+        if (REQUEST_MEMO_ && REQUEST_MEMO_.permissions) REQUEST_MEMO_.permissions[permMemoKey] = restricted;
+        if (cache) cache.put(permCacheKey, JSON.stringify(restricted), 60);
+        return restricted;
       }
     }
   }
@@ -240,7 +270,7 @@ function applyRoleModuleRestrictions_(profile, permissions) {
     }
     if (profile.role !== 'ADMIN') {
       permissions[operation] = permissions[operation].filter(function (moduleName) {
-        return moduleName !== 'Sales_Targets';
+        return moduleName !== 'Sales_Targets' && moduleName !== 'Attendance';
       });
       if (['create', 'update', 'write'].indexOf(operation) !== -1) {
         permissions[operation] = permissions[operation].filter(function (moduleName) {
@@ -358,12 +388,12 @@ function getDefaultRolePolicy_(role) {
     };
   }
   if (r === 'EMPLOYEE') {
-    const employeeModules = ['Tasks', 'Daily_Reports', 'Attendance', 'Notifications'];
+    const employeeModules = ['Tasks', 'Daily_Reports', 'Notifications'];
     return {
       read: employeeModules,
       create: employeeModules,
-      update: ['Tasks', 'Daily_Reports', 'Attendance'],
-      write: ['Tasks', 'Daily_Reports', 'Attendance'],
+      update: ['Tasks', 'Daily_Reports'],
+      write: ['Tasks', 'Daily_Reports'],
       approve: [],
       upload: []
     };
@@ -411,10 +441,10 @@ function getDefaultRolePolicy_(role) {
   if (r === 'SALES' || r.indexOf('SALES') === 0) {
     const readable = [
       'Leads', 'Customers', 'Quotations', 'Sales_Orders', 'B2B_Orders',
-      'Marketplace_Orders', 'Sales_Order_Items', 'Tasks', 'Attendance',
+      'Marketplace_Orders', 'Sales_Order_Items', 'Tasks',
       'Daily_Reports', 'Notifications',
     ];
-    const writable = ['Leads', 'Customers', 'Quotations', 'Sales_Orders', 'B2B_Orders', 'Marketplace_Orders', 'Sales_Order_Items', 'Tasks', 'Attendance', 'Daily_Reports'];
+    const writable = ['Leads', 'Customers', 'Quotations', 'Sales_Orders', 'B2B_Orders', 'Marketplace_Orders', 'Sales_Order_Items', 'Tasks', 'Daily_Reports'];
     return {
       read: readable,
       create: writable,
@@ -455,6 +485,16 @@ function getEmployeeId_(email) {
   if (REQUEST_MEMO_ && REQUEST_MEMO_.employeeIds[normalizedEmail]) {
     return REQUEST_MEMO_.employeeIds[normalizedEmail];
   }
+  const cache = getScriptCacheSafe_();
+  const empEpoch = cache ? (cache.get('erp-emp-epoch') || '0') : '0';
+  const empCacheKey = 'erp-empid:' + empEpoch + ':' + normalizedEmail;
+  if (cache) {
+    const cachedId = cache.get(empCacheKey);
+    if (cachedId) {
+      if (REQUEST_MEMO_) REQUEST_MEMO_.employeeIds[normalizedEmail] = cachedId;
+      return cachedId;
+    }
+  }
   const properties = PropertiesService.getScriptProperties();
   const spreadsheetId = properties.getProperty('MASTER_SPREADSHEET_ID');
   if (spreadsheetId) {
@@ -464,11 +504,14 @@ function getEmployeeId_(email) {
     if (sheet && sheet.getLastRow() > 1) {
       const columns = getHeaderMap_(sheet);
       if (columns.Email && columns.ID) {
-        const values = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+        const values = typeof readSheetRowsMemo_ === 'function'
+          ? readSheetRowsMemo_(sheet, 'Employees')
+          : sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
         for (let index = 0; index < values.length; index += 1) {
           if (String(values[index][columns.Email - 1]).trim().toLowerCase() === normalizedEmail) {
             const employeeId = String(values[index][columns.ID - 1]);
             if (REQUEST_MEMO_) REQUEST_MEMO_.employeeIds[normalizedEmail] = employeeId;
+            if (cache) cache.put(empCacheKey, employeeId, 120);
             return employeeId;
           }
         }
@@ -476,6 +519,7 @@ function getEmployeeId_(email) {
     }
   }
   if (REQUEST_MEMO_) REQUEST_MEMO_.employeeIds[normalizedEmail] = normalizedEmail;
+  if (cache) cache.put(empCacheKey, normalizedEmail, 60);
   return normalizedEmail;
 }
 

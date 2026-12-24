@@ -516,26 +516,6 @@ function saveRecord(payload) {
       }
     }
   }
-  if (isSalesActor && sheetName === 'Attendance') {
-    const salesActorId = String(getEmployeeId_(identity.email) || '');
-    const hasEmployeeRecord = salesActorId && salesActorId.indexOf('@') === -1;
-    const requestedEmp = cleanRecord.Employee_Record_ID !== undefined ? String(cleanRecord.Employee_Record_ID || '').trim() : '';
-    if (!isUpdate) {
-      if (requestedEmp && (!hasEmployeeRecord || requestedEmp !== salesActorId)) {
-        throw new Error('You can only record your own attendance.');
-      }
-      if (hasEmployeeRecord) cleanRecord.Employee_Record_ID = salesActorId;
-    } else if (existingRecord) {
-      const currentEmp = String(existingRecord.Employee_Record_ID || '').trim();
-      if (currentEmp && hasEmployeeRecord && currentEmp !== salesActorId) {
-        throw new Error('You can only update your own attendance.');
-      }
-      if (requestedEmp && requestedEmp !== currentEmp) {
-        throw new Error('You cannot change the employee on an attendance record.');
-      }
-    }
-  }
-
   if (sheetName === 'Leads') {
     const mergedLead = Object.assign({}, existingRecord || {}, cleanRecord);
     const leadStatus = String(mergedLead.Status || '').trim().toUpperCase();
@@ -1022,7 +1002,7 @@ function listRecords(sheetName, options) {
   }
 
   const serialized = JSON.stringify(result);
-  if (Utilities.newBlob(serialized).getBytes().length <= 90000) cache.put(cacheKey, serialized, 30);
+  if (Utilities.newBlob(serialized).getBytes().length <= 90000) cache.put(cacheKey, serialized, 180);
   return result;
 }
 
@@ -1109,16 +1089,27 @@ function rowToRecord_(row, headers) {
 }
 
 function getDataRevision_(sheetName) {
+  if (typeof REQUEST_MEMO_ !== 'undefined' && REQUEST_MEMO_ && REQUEST_MEMO_.revisions && REQUEST_MEMO_.revisions[sheetName]) {
+    return REQUEST_MEMO_.revisions[sheetName];
+  }
   const key = 'erp-rev:' + sheetName;
   const cache = (typeof CacheService !== 'undefined' && typeof CacheService.getScriptCache === 'function')
     ? CacheService.getScriptCache()
     : null;
   if (cache) {
     const cached = cache.get(key);
-    if (cached) return cached;
+    if (cached) {
+      if (typeof REQUEST_MEMO_ !== 'undefined' && REQUEST_MEMO_ && REQUEST_MEMO_.revisions) {
+        REQUEST_MEMO_.revisions[sheetName] = cached;
+      }
+      return cached;
+    }
   }
   const rev = PropertiesService.getScriptProperties().getProperty('DATA_REVISION_' + sheetName) || '0';
   if (cache) cache.put(key, rev, 300);
+  if (typeof REQUEST_MEMO_ !== 'undefined' && REQUEST_MEMO_ && REQUEST_MEMO_.revisions) {
+    REQUEST_MEMO_.revisions[sheetName] = rev;
+  }
   return rev;
 }
 
@@ -1132,6 +1123,10 @@ function getDataEpoch_() {
 function bumpDataRevision_(sheetName) {
   const next = Utilities.getUuid();
   PropertiesService.getScriptProperties().setProperty('DATA_REVISION_' + sheetName, next);
+  if (typeof REQUEST_MEMO_ !== 'undefined' && REQUEST_MEMO_) {
+    if (REQUEST_MEMO_.revisions) REQUEST_MEMO_.revisions[sheetName] = next;
+    if (REQUEST_MEMO_.sheetRows) delete REQUEST_MEMO_.sheetRows[sheetName];
+  }
   const cache = (typeof CacheService !== 'undefined' && typeof CacheService.getScriptCache === 'function')
     ? CacheService.getScriptCache()
     : null;
@@ -1140,6 +1135,9 @@ function bumpDataRevision_(sheetName) {
     cache.put('erp-data-epoch', next, 300);
     if (['Users', 'Roles', 'Permissions'].indexOf(sheetName) !== -1) {
       cache.put('erp-role-epoch', next, 300);
+    }
+    if (sheetName === 'Employees') {
+      cache.put('erp-emp-epoch', next, 300);
     }
   }
 }

@@ -13,6 +13,7 @@ import {
   FileText,
   Filter,
   LoaderCircle,
+  Mail,
   Paperclip,
   Pencil,
   Plus,
@@ -49,6 +50,10 @@ const CUSTOMER_STATUS_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'REPEAT', label: 'Repeat Buyer' },
   { value: 'INACTIVE', label: 'Inactive' },
 ];
+const EMAIL_SUPPORTED_MODULES = new Set([
+  'Leads', 'Customers', 'Quotations', 'Sales_Orders', 'B2B_Orders',
+  'D2C_Orders', 'Marketplace_Orders', 'Dispatch', 'Purchase_Orders',
+]);
 const ORDER_MODULE_OPTIONS = ['D2C_Orders', 'Marketplace_Orders', 'B2B_Orders', 'Sales_Orders'];
 const INVENTORY_ITEM_TYPES: InventoryItemType[] = ['PRODUCT', 'RAW_MATERIAL'];
 const PRODUCT_PICKER_MODULES = new Set([
@@ -111,6 +116,7 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
   const [showMovement, setShowMovement] = useState(false);
   const [showTransfer, setShowTransfer] = useState(false);
   const [filesFor, setFilesFor] = useState<ErpRecord | null>(null);
+  const [emailFor, setEmailFor] = useState<ErpRecord | null>(null);
   const [viewing, setViewing] = useState<ErpRecord | null>(null);
   const [reportStartDate, setReportStartDate] = useState(getCurrentMonthStart);
   const [reportEndDate, setReportEndDate] = useState(getLocalDateString);
@@ -920,6 +926,11 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
                         disabled={convertLeadMutation.isPending}
                         title={translate(language, 'Convert lead to customer')}
                       ><Check size={13} /><span>{translate(language, 'To Customer')}</span></button>}
+                      {EMAIL_SUPPORTED_MODULES.has(moduleName) && Boolean(record.ID) && <button
+                        className="table-action"
+                        onClick={() => setEmailFor(record)}
+                        title={translate(language, 'Send email update')}
+                      ><Mail size={13} /><span>{translate(language, 'Email')}</span></button>}
                       {isBundlesModule && Boolean(record.Bundle_Code) && <button className="table-action" onClick={() => { void printBundleTicket(record); }} title={translate(language, 'Download bundle ticket PDF')}><Download size={13} /><span>{translate(language, 'Ticket')}</span></button>}
                     </div>
                   </td>
@@ -969,6 +980,19 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
         onClose={() => setViewing(null)}
       />}
       {filesFor && <FilesDialog language={language} moduleName={moduleName} record={filesFor} accessToken={accessToken} cacheScope={cacheScope} onClose={() => setFilesFor(null)} />}
+      {emailFor && (
+        <EmailComposeModal
+          language={language}
+          moduleName={moduleName}
+          record={emailFor}
+          accessToken={accessToken}
+          onClose={() => setEmailFor(null)}
+          onSent={(message) => {
+            setEmailFor(null);
+            setNotice({ type: 'success', text: message });
+          }}
+        />
+      )}
     </section>
   );
 }
@@ -1245,7 +1269,6 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
   const fields = schema.filter((field) => !SERVER_FIELDS.has(field)
     && !isLedgerStockField(moduleName, field)
     && !(isSalesRole && moduleName === 'Leads' && field === 'Assigned_Employee_ID')
-    && !(isSalesRole && moduleName === 'Attendance' && field === 'Employee_Record_ID')
     && !(moduleName === 'Customers' && field === 'Lead_ID' && !values.Lead_ID)
     && !((moduleName === 'Leads' || moduleName === 'Customers') && ['Next_Followup_At', 'Followup_Notes'].includes(field) && !isNextFollowup && !String(values.Next_Followup_At || '').trim())
     && !(moduleName === 'Products' && field === 'SKU')
@@ -1262,7 +1285,6 @@ function RecordEditor({ accessToken, cacheScope, moduleName, language, schema, r
       return;
     }
     const missingField = required
-      .filter((field) => !(isSalesRole && moduleName === 'Attendance' && field === 'Employee_Record_ID'))
       .find((field) => !String(values[field] || '').trim());
     if (missingField) {
       const fieldLabel = missingField === 'Product_ID'
@@ -2304,6 +2326,108 @@ async function invalidateModuleQueries(queryClient: ReturnType<typeof useQueryCl
     queryClient.invalidateQueries({ queryKey: ['module-ref-options'] }),
     ...(moduleName === 'Leads' || moduleName === 'Customers' ? [queryClient.invalidateQueries({ queryKey: ['lead-followup-reminders'] })] : []),
   ]);
+}
+
+function buildEmailTemplate(moduleName: string, record: ErpRecord): { subject: string; message: string } {
+  const name = String(record.Customer_Name || record.Lead_Name || 'Sir/Madam');
+  if (moduleName === 'Dispatch') {
+    const courier = String(record.Carrier || 'Courier');
+    const tracking = String(record.Tracking_Number || '');
+    const status = String(record.Status || 'DISPATCHED');
+    return {
+      subject: `Mahalaxmi Enterprise — Order Dispatched${tracking ? ` (${tracking})` : ''}`,
+      message: `Hello,\n\nYour order has been updated to: ${status}.\nCourier: ${courier}${tracking ? `\nTracking Number: ${tracking}` : ''}\n\nThank you for your business!\nMahalaxmi Enterprise`,
+    };
+  }
+  if (moduleName === 'Quotations') {
+    const quoteNo = String(record.Quotation_Number || '');
+    const total = record.Total_Amount !== undefined && record.Total_Amount !== '' ? `₹${record.Total_Amount}` : '';
+    return {
+      subject: `Mahalaxmi Enterprise — Quotation ${quoteNo}`.trim(),
+      message: `Hello ${name},\n\nPlease find your quotation update${quoteNo ? ` (${quoteNo})` : ''}${total ? ` for total amount ${total}` : ''}.\nReply to this email to confirm your order.\n\nRegards,\nMahalaxmi Enterprise`,
+    };
+  }
+  if (moduleName === 'Leads' || moduleName === 'Customers') {
+    const followup = String(record.Next_Followup_At || '').trim();
+    return {
+      subject: `Mahalaxmi Enterprise — Follow-up Update`,
+      message: `Hello ${name},\n\nThank you for connecting with Mahalaxmi Enterprise.${followup ? `\nOur next scheduled follow-up is: ${followup}.` : ''}\nPlease let us know how we can assist you with your order.\n\nRegards,\nMahalaxmi Enterprise`,
+    };
+  }
+  const orderNo = String(record.Order_Number || record.PO_Number || record.ID || '');
+  const status = String(record.Status || '');
+  const total = record.Total_Amount !== undefined && record.Total_Amount !== '' ? `₹${record.Total_Amount}` : '';
+  return {
+    subject: `Mahalaxmi Enterprise — Order Update ${orderNo}`.trim(),
+    message: `Hello,\n\nYour order ${orderNo} status is now: ${status || 'UPDATED'}.${total ? `\nOrder Total: ${total}` : ''}\n\nThank you,\nMahalaxmi Enterprise`,
+  };
+}
+
+function EmailComposeModal({ language, moduleName, record, accessToken, onClose, onSent }: {
+  language: UiLanguage;
+  moduleName: string;
+  record: ErpRecord;
+  accessToken: string;
+  onClose: () => void;
+  onSent: (message: string) => void;
+}) {
+  const defaults = useMemo(() => buildEmailTemplate(moduleName, record), [moduleName, record]);
+  const [to, setTo] = useState(String(record.Email || ''));
+  const [subject, setSubject] = useState(defaults.subject);
+  const [message, setMessage] = useState(defaults.message);
+  const [error, setError] = useState('');
+
+  const sendMutation = useMutation({
+    mutationFn: () => callErp<{ sent: boolean; to: string; remainingDailyQuota?: number }>(accessToken, 'sendErpEmail', [{
+      moduleName,
+      recordId: String(record.ID || ''),
+      to: to.trim(),
+      subject: subject.trim(),
+      message: message.trim(),
+    }]),
+    onSuccess: (result) => {
+      onSent(`Email sent to ${result.to}.${result.remainingDailyQuota !== undefined ? ` Daily quota left: ${result.remainingDailyQuota}.` : ''}`);
+    },
+    onError: (err) => setError(err instanceof Error ? err.message : 'Email could not be sent.'),
+  });
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!to.trim()) {
+      setError('Enter a valid recipient email address.');
+      return;
+    }
+    setError('');
+    sendMutation.mutate();
+  }
+
+  return (
+    <Modal language={language} title={`${translate(language, 'Send Email')} · ${translate(language, moduleName.replace(/_/g, ' '))}`} onClose={onClose} wide>
+      <form onSubmit={submit}>
+        <div className="form-grid">
+          <div className="field full">
+            <label className="required" htmlFor="erp-email-to">{translate(language, 'Recipient Email')}</label>
+            <input id="erp-email-to" type="email" value={to} onChange={(e) => setTo(e.target.value)} required placeholder="customer@example.com" />
+          </div>
+          <div className="field full">
+            <label className="required" htmlFor="erp-email-subject">{translate(language, 'Subject')}</label>
+            <input id="erp-email-subject" type="text" value={subject} onChange={(e) => setSubject(e.target.value)} required maxLength={160} />
+          </div>
+          <div className="field full">
+            <label className="required" htmlFor="erp-email-message">{translate(language, 'Message')}</label>
+            <textarea id="erp-email-message" value={message} onChange={(e) => setMessage(e.target.value)} required maxLength={5000} rows={6} />
+          </div>
+          {error && <p className="dialog-error full" role="alert">{error}</p>}
+        </div>
+        <div className="modal-actions">
+          <button type="button" className="button secondary" onClick={onClose} disabled={sendMutation.isPending}>{translate(language, 'Cancel')}</button>
+          <button type="submit" className="button primary" disabled={sendMutation.isPending}>
+            <Mail size={14} /> {sendMutation.isPending ? translate(language, 'Sending…') : translate(language, 'Send Email')}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
 }
 
 function BoxesIcon() {

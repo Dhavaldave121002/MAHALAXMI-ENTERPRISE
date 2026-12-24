@@ -14,11 +14,22 @@ const PLATFORM_NAMES = [
 function getErpBootstrap() {
   const email = getIdentity_();
   const profile = getRoleProfile_(email);
+  const cache = (typeof CacheService !== 'undefined' && typeof CacheService.getScriptCache === 'function')
+    ? CacheService.getScriptCache()
+    : null;
+  const roleEpoch = cache ? (cache.get('erp-role-epoch') || '0') : '0';
+  const bootCacheKey = 'erp-boot:' + roleEpoch + ':' + profile.role + ':' + email;
+  if (cache) {
+    const cached = cache.get(bootCacheKey);
+    if (cached) {
+      try { return JSON.parse(cached); } catch (error) { /* ignore malformed cache */ }
+    }
+  }
   const permissions = getPermissionSnapshot_(profile);
   const visibleModules = permissions.read.filter(function (name) {
     return name !== 'Product_Images';
   });
-  return {
+  const payload = {
     user: email,
     role: profile.role,
     modules: visibleModules,
@@ -37,6 +48,11 @@ function getErpBootstrap() {
     }, {}),
     connection: getConnectionStatus_(),
   };
+  if (cache) {
+    const serialized = JSON.stringify(payload);
+    if (serialized.length <= 90000) cache.put(bootCacheKey, serialized, 60);
+  }
+  return payload;
 }
 
 function getSystemStatus() {
@@ -192,7 +208,7 @@ function getDashboardSnapshot() {
   };
   if (cache) {
     const serialized = JSON.stringify(snapshot);
-    if (serialized.length <= 90000) cache.put(cacheKey, serialized, 20);
+    if (serialized.length <= 90000) cache.put(cacheKey, serialized, 120);
   }
   return snapshot;
 }
@@ -2117,4 +2133,149 @@ function getModuleReferenceOptions(moduleName) {
     ordersByModule: ordersByModule,
     itemsByType: itemsByType,
   };
+}
+
+const EMAIL_ALLOWED_MODULES_ = [
+  'Leads', 'Customers', 'Quotations', 'Sales_Orders', 'B2B_Orders',
+  'D2C_Orders', 'Marketplace_Orders', 'Dispatch', 'Purchase_Orders',
+];
+
+function escapeEmailHtml_(value) {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function sendErpEmail(payload) {
+  if (!payload || typeof payload !== 'object') {
+    throw new Error('Email details are required.');
+  }
+  const identity = getIdentity_();
+  const profile = getRoleProfile_(identity);
+  const permissions = getPermissionSnapshot_(profile);
+  const recordModule = String(payload.moduleName || '').trim();
+  const recordId = String(payload.recordId || '').trim();
+
+  const isAdmin = profile.role === 'ADMIN';
+  const isAllowedModule = EMAIL_ALLOWED_MODULES_.indexOf(recordModule) !== -1;
+  const canEmailModule = isAdmin || (isAllowedModule && (
+    permissions.read.indexOf(recordModule) !== -1
+    || permissions.create.indexOf(recordModule) !== -1
+    || permissions.update.indexOf(recordModule) !== -1
+  ));
+  if (!canEmailModule) {
+    throw new Error('Your role is not permitted to send emails for this module.');
+  }
+
+  const to = String(payload.to || '').trim().toLowerCase();
+  if (!to || to.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
+    throw new Error('Enter a valid recipient email address.');
+  }
+  const subject = String(payload.subject || '').replace(/[\r\n]+/g, ' ').trim();
+  if (!subject || subject.length > 160) {
+    throw new Error('Email subject must be between 1 and 160 characters.');
+  }
+  const message = String(payload.message || '').trim();
+  if (!message || message.length > 5000) {
+    throw new Error('Email message must be between 1 and 5000 characters.');
+  }
+
+  if (typeof MailApp === 'undefined' || typeof MailApp.sendEmail !== 'function') {
+    throw new Error('Google Apps Script MailApp is unavailable in this environment.');
+  }
+  const remainingBefore = typeof MailApp.getRemainingDailyQuota === 'function'
+    ? MailApp.getRemainingDailyQuota()
+    : 100;
+  if (remainingBefore <= 0) {
+    throw new Error('Daily email quota is exhausted for today. Please try again tomorrow.');
+  }
+
+  const htmlBody = '<div style="font-family:Arial,sans-serif;color:#172d4a;max-width:600px;margin:0 auto;border:1px solid #dfe6ef;border-radius:10px;overflow:hidden">'
+    + '<div style="background:#092d60;color:#fff;padding:14px 18px;font-weight:700;font-size:15px">MAHALAXMI ENTERPRISE</div>'
+    + '<div style="padding:18px;line-height:1.55;font-size:14px;white-space:pre-wrap">' + escapeEmailHtml_(message) + '</div>'
+    + '<div style="background:#f3f6fa;color:#67798f;padding:10px 18px;font-size:11px">Sent securely via Mahalaxmi Enterprise ERP</div>'
+    + '</div>';
+
+  MailApp.sendEmail({
+    to: to,
+    subject: subject,
+    body: message + '\n\n— Mahalaxmi Enterprise',
+    htmlBody: htmlBody,
+    name: 'Mahalaxmi Enterprise',
+  });
+
+  const remainingAfter = typeof MailApp.getRemainingDailyQuota === 'function'
+    ? MailApp.getRemainingDailyQuota()
+    : Math.max(0, remainingBefore - 1);
+
+  try {
+    const spreadsheet = getSpreadsheet_();
+    const notifSheet = spreadsheet.getSheetByName('Notifications');
+    if (notifSheet) {
+      const notifHeaders = getHeaderMap_(notifSheet);
+      const now = new Date();
+      const actorId = typeof getEmployeeId_ === 'function' ? getEmployeeId_(identity) : identity;
+      const notifObj = {
+        ID: typeof Utilities !== 'undefined' ? Utilities.getUuid() : ('MAIL-' + now.getTime()),
+        Created_At: now,
+        Updated_At: now,
+        Employee_ID: actorId,
+        Recipient_Email: to,
+        Title: subject,
+        Message: message.slice(0, 500),
+        Entity_Module: recordModule || 'Email',
+        Entity_ID: recordId,
+        Read_Status: 'SENT',
+      };
+      const row = Object.keys(notifHeaders).map(function (h) {
+        return notifObj[h] !== undefined ? notifObj[h] : '';
+      });
+      notifSheet.appendRow(row);
+      if (typeof bumpDataRevision_ === 'function') bumpDataRevision_('Notifications');
+    }
+  } catch (_ignoredNotif) { /* Do not fail after email is already sent */ }
+
+  if (typeof appendAuditLog_ === 'function') {
+    try {
+      appendAuditLog_(identity, 'SEND_EMAIL', recordModule || 'Email', recordId || to, null, {
+        to: to,
+        subject: subject,
+      });
+    } catch (_ignoredAudit) { /* Do not fail after email is already sent */ }
+  }
+
+  return {
+    sent: true,
+    to: to,
+    subject: subject,
+    remainingDailyQuota: remainingAfter,
+  };
+}
+
+function sendDailySummaryEmail() {
+  const adminEmail = requireAdmin_();
+  const alerts = getBusinessAlerts();
+  const today = typeof Utilities !== 'undefined'
+    ? Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'Asia/Kolkata', 'yyyy-MM-dd')
+    : new Date().toISOString().slice(0, 10);
+  const lines = [
+    'Mahalaxmi Enterprise ERP — Daily Summary (' + today + ')',
+    '',
+    'Pending Orders: ' + (alerts.pendingOrdersCount === null ? 'N/A' : alerts.pendingOrdersCount),
+    'Pending Dispatch: ' + (alerts.pendingDispatchCount === null ? 'N/A' : alerts.pendingDispatchCount),
+    'Pending Production: ' + (alerts.pendingProductionCount === null ? 'N/A' : alerts.pendingProductionCount),
+    'Active Bundles: ' + (alerts.activeBundlesCount === null ? 'N/A' : alerts.activeBundlesCount),
+    'Low Stock Items: ' + (alerts.lowStockCount === null ? 'N/A' : alerts.lowStockCount),
+    'Machine Alerts: ' + (alerts.machineAlertsCount === null ? 'N/A' : alerts.machineAlertsCount),
+  ];
+  return sendErpEmail({
+    moduleName: 'Reports',
+    recordId: today,
+    to: adminEmail,
+    subject: 'Mahalaxmi ERP Daily Summary — ' + today,
+    message: lines.join('\n'),
+  });
 }

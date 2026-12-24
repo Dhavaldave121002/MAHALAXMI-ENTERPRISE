@@ -1,4 +1,5 @@
 const MAX_FILE_BYTES = 2.5 * 1024 * 1024;
+const MAX_JSON_BODY_BYTES = 256 * 1024;
 const SLOW_REQUEST_LOG_THRESHOLD_MS = 10_000;
 const UPSTREAM_TIMEOUT_MS = 27_000;
 const ERP_RATE_WINDOW_MS = 60_000;
@@ -34,6 +35,8 @@ const ALLOWED_ACTIONS = new Set([
   'getInventoryItemOptions',
   'postInventoryMovement',
   'releaseQcStock',
+  'sendErpEmail',
+  'sendDailySummaryEmail',
 ]);
 
 export default async function handler(req, res) {
@@ -42,6 +45,10 @@ export default async function handler(req, res) {
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  res.setHeader('X-DNS-Prefetch-Control', 'off');
+  res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Use POST for ERP API requests.' });
@@ -82,6 +89,11 @@ export default async function handler(req, res) {
     }
     if (upload.base64Data.length > Math.ceil(MAX_FILE_BYTES * 4 / 3) + 8) {
       return res.status(413).json({ error: 'Vercel uploads are limited to 2.5 MB per file.' });
+    }
+  } else {
+    const bodySize = Buffer.byteLength(JSON.stringify(args), 'utf8');
+    if (bodySize > MAX_JSON_BODY_BYTES) {
+      return res.status(413).json({ error: 'Request payload is too large.' });
     }
   }
 
@@ -169,8 +181,13 @@ function isRateLimited(store, key, maxRequests, windowMs) {
   const entry = store.get(key);
   if (!entry || entry.resetAt <= now) {
     if (store.size >= 512) {
-      const firstKey = store.keys().next().value;
-      if (firstKey) store.delete(firstKey);
+      for (const [storedKey, storedValue] of store.entries()) {
+        if (storedValue.resetAt <= now) store.delete(storedKey);
+      }
+      if (store.size >= 512) {
+        const firstKey = store.keys().next().value;
+        if (firstKey) store.delete(firstKey);
+      }
     }
     store.set(key, { count: 1, resetAt: now + windowMs });
     return false;
