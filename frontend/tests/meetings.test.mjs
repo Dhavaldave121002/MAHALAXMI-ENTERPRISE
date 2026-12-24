@@ -88,13 +88,13 @@ function loadMeetingSandbox(overrides = {}) {
   return { context, sentEmails, audits, savedRecords, calendarInserts, fallbackEvents };
 }
 
-test('scheduleErpMeeting is registered everywhere and appsscript.json has calendar.events scope', () => {
+test('scheduleErpMeeting is registered everywhere and appsscript.json has calendar scope', () => {
   for (const file of ['WebApp.gs', 'frontend/api/erp.js', 'frontend/vite.config.ts', 'frontend/src/api.ts']) {
     const src = readRepo(file);
     assert.match(src, /scheduleErpMeeting/, `${file} must register scheduleErpMeeting`);
   }
   const manifest = JSON.parse(readRepo('appsscript.json'));
-  assert.ok(manifest.oauthScopes.includes('https://www.googleapis.com/auth/calendar.events'));
+  assert.ok(manifest.oauthScopes.includes('https://www.googleapis.com/auth/calendar'));
   assert.ok(manifest.oauthScopes.includes('https://www.googleapis.com/auth/script.send_mail'));
 });
 
