@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronDown, ChevronUp, KeyRound, PackageCheck, Pencil, RefreshCw, ShieldCheck, ShoppingBag, Truck, X } from 'lucide-react';
+import { Boxes, Check, ChevronDown, ChevronUp, FileText, KeyRound, PackageCheck, Pencil, RefreshCw, ShieldCheck, ShoppingBag, Truck, X } from 'lucide-react';
 import { callErp } from './api';
+import B2bLivePanel from './B2bLivePanel';
 import { translate, type UiLanguage } from './i18n';
 import type { ErpRecord, RecordPage } from './types';
 
@@ -464,6 +465,8 @@ export default function AdminIntegrationsPanel({
   const [open, setOpen] = useState(false);
   const [shopifyTest, setShopifyTest] = useState<ShopifyTestResult | null>(null);
   const [showShopifyLive, setShowShopifyLive] = useState<'orders' | 'products' | null>(null);
+  const [b2bTestMsg, setB2bTestMsg] = useState('');
+  const [showB2bLive, setShowB2bLive] = useState<'orders' | 'products' | 'rfqs' | null>(null);
   const [actionError, setActionError] = useState('');
 
   const statusQuery = useQuery({
@@ -483,7 +486,17 @@ export default function AdminIntegrationsPanel({
     onError: (err) => setActionError(err instanceof Error ? err.message : 'Shopify test failed.'),
   });
 
+  const testB2bMutation = useMutation({
+    mutationFn: () => callIntegrations<{ connected: boolean; siteUrl: string }>(accessToken, 'testB2b'),
+    onSuccess: (data) => {
+      setActionError('');
+      setB2bTestMsg(`Mahalaxmi B2B connected: ${data.siteUrl}`);
+    },
+    onError: (err) => setActionError(err instanceof Error ? err.message : 'Mahalaxmi B2B test failed.'),
+  });
+
   const shopifyChannel = statusQuery.data?.channels.find((channel) => channel.id === 'shopify');
+  const b2bChannel = statusQuery.data?.channels.find((channel) => channel.id === 'mahalaxmi_b2b');
 
   return (
     <section className="assistant-panel integrations-panel" aria-label="Admin marketplace API integrations">
@@ -535,6 +548,22 @@ export default function AdminIntegrationsPanel({
                   {!channel.configured && channel.requiredEnvVars.length > 0 && (
                     <small className="integration-env">Env: {channel.requiredEnvVars.join(', ')}</small>
                   )}
+                  {channel.id === 'mahalaxmi_b2b' && channel.configured && (
+                    <div className="integration-actions">
+                      <button type="button" className="button primary compact" disabled={testB2bMutation.isPending} onClick={() => testB2bMutation.mutate()}>
+                        <ShieldCheck size={13} /> {testB2bMutation.isPending ? 'Testing…' : 'Test Connection'}
+                      </button>
+                      <button type="button" className="button secondary compact" onClick={() => setShowB2bLive('orders')}>
+                        <ShoppingBag size={13} /> Live Orders
+                      </button>
+                      <button type="button" className="button secondary compact" onClick={() => setShowB2bLive('products')}>
+                        <Boxes size={13} /> Live Inventory
+                      </button>
+                      <button type="button" className="button secondary compact" onClick={() => setShowB2bLive('rfqs')}>
+                        <FileText size={13} /> RFQs
+                      </button>
+                    </div>
+                  )}
                   {channel.id === 'shopify' && channel.configured && (
                     <div className="integration-actions">
                       <button type="button" className="button primary compact" disabled={testMutation.isPending} onClick={() => testMutation.mutate()}>
@@ -555,6 +584,12 @@ export default function AdminIntegrationsPanel({
 
           {actionError && <div className="table-error compact-error"><span>{actionError}</span></div>}
 
+          {b2bTestMsg && (
+            <div className="assistant-answer ok">
+              <b>{b2bTestMsg}</b>
+            </div>
+          )}
+
           {shopifyTest && (
             <div className="assistant-answer ok">
               <b>Shopify connected (Read & Write ready): {shopifyTest.shopName || shopifyTest.storeDomain}</b>
@@ -564,6 +599,16 @@ export default function AdminIntegrationsPanel({
                 <li>Auth mode: {shopifyTest.authMode}</li>
               </ul>
             </div>
+          )}
+
+          {b2bChannel?.configured && showB2bLive && (
+            <B2bLivePanel
+              key={showB2bLive}
+              accessToken={accessToken}
+              language={language}
+              defaultTab={showB2bLive}
+              canSyncOrders={true}
+            />
           )}
 
           {shopifyChannel?.configured && showShopifyLive && (

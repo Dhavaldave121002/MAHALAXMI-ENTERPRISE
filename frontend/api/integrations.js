@@ -12,6 +12,14 @@ const SHOPIFY_LOCATION_GID_RE = /^gid:\/\/shopify\/Location\/\d+$/;
 const SHOPIFY_ORDER_GID_RE = /^gid:\/\/shopify\/Order\/\d+$/;
 const ALLOWED_PRODUCT_STATUSES = new Set(['ACTIVE', 'DRAFT', 'ARCHIVED']);
 const DEFAULT_SHOPIFY_API_VERSION = '2026-10';
+const DEFAULT_B2B_API_BASE_URL = 'https://mahalaxmimanufacturer.com/api/erp';
+const B2B_HOST_RE = /^(?:[a-z0-9-]+\.)?mahalaxmimanufacturer\.com$/i;
+const B2B_ORDER_STATUSES = new Set([
+  'PLACED', 'MILL_PROCESSING', 'PACKED', 'DISPATCHED', 'IN_TRANSIT', 'DELIVERED', 'CANCELLED',
+]);
+const B2B_PAYMENT_STATUSES = new Set([
+  'PAID', 'PENDING', 'REFUNDED', 'CREDIT_APPROVED',
+]);
 
 const ALLOWED_ACTIONS = new Set([
   'getStatus',
@@ -21,6 +29,12 @@ const ALLOWED_ACTIONS = new Set([
   'updateShopifyProduct',
   'setShopifyInventory',
   'fulfillShopifyOrder',
+  'testB2b',
+  'listB2bOrders',
+  'updateB2bOrderStatus',
+  'listB2bProducts',
+  'updateB2bStock',
+  'listB2bRfqs',
 ]);
 
 // Short-lived in-memory cache for Dev Dashboard client_credentials tokens (per warm instance).
@@ -109,6 +123,26 @@ export default async function handler(req, res) {
       requireAdminConfirmation(req.body);
       return res.status(200).json({ data: await fulfillShopifyOrder(req.body, adminCheck.user) });
     }
+    if (action === 'testB2b') {
+      return res.status(200).json({ data: await testB2bConnection() });
+    }
+    if (action === 'listB2bOrders') {
+      return res.status(200).json({ data: await fetchB2bOrders(req.body) });
+    }
+    if (action === 'updateB2bOrderStatus') {
+      requireAdminConfirmation(req.body);
+      return res.status(200).json({ data: await updateB2bOrderStatus(req.body, adminCheck.user) });
+    }
+    if (action === 'listB2bProducts') {
+      return res.status(200).json({ data: await fetchB2bProducts(req.body) });
+    }
+    if (action === 'updateB2bStock') {
+      requireAdminConfirmation(req.body);
+      return res.status(200).json({ data: await updateB2bStock(req.body, adminCheck.user) });
+    }
+    if (action === 'listB2bRfqs') {
+      return res.status(200).json({ data: await fetchB2bRfqs(req.body) });
+    }
     return res.status(400).json({ error: 'Unsupported integration action.' });
   } catch (error) {
     const status = Number(error?.status) >= 400 && Number(error?.status) < 600 ? Number(error.status) : 502;
@@ -127,10 +161,24 @@ export default async function handler(req, res) {
 
 export function getIntegrationsStatus() {
   const shopify = getShopifyConfig({ allowMissing: true });
+  const b2b = getB2bConfig({ allowMissing: true });
   return {
     secretStorageMode: 'SERVER_ENV_ONLY',
     updatedAt: new Date().toISOString(),
     channels: [
+      {
+        id: 'mahalaxmi_b2b',
+        name: 'Mahalaxmi B2B',
+        configured: Boolean(b2b.configured),
+        authMode: b2b.configured ? 'erp_api_key' : 'not_configured',
+        storeDomain: b2b.configured ? 'mahalaxmimanufacturer.com' : '',
+        apiVersion: 'v1',
+        readOnly: false,
+        requiredEnvVars: b2b.configured ? [] : ['ERP_API_KEY (min 24 chars)'],
+        note: b2b.configured
+          ? 'Server-side ERP_API_KEY detected. Live B2B orders, inventory, stock/price updates, and RFQs are ready (also set ERP_API_KEY in Hostinger env).'
+          : 'Add ERP_API_KEY (min 24 chars) in Vercel Env Vars (Secret) / frontend/.env.local and Hostinger env.',
+      },
       {
         id: 'shopify',
         name: 'Shopify',
@@ -483,7 +531,7 @@ async function fetchShopifyProducts(limit) {
 
 function requireAdminConfirmation(body) {
   if (body?.confirmed !== true) {
-    const err = new Error('Explicit confirmation is required before modifying live Shopify store data.');
+    const err = new Error('Explicit confirmation is required before modifying live external store data.');
     err.status = 400;
     err.code = 'CONFIRMATION_REQUIRED';
     throw err;
@@ -756,4 +804,328 @@ async function fetchWithTimeout(url, options) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+function getB2bConfig({ allowMissing = false } = {}) {
+  const apiKey = String(process.env.ERP_API_KEY || '').trim();
+  const rawBase = String(process.env.B2B_API_BASE_URL || DEFAULT_B2B_API_BASE_URL).trim().replace(/\/+$/, '');
+  let baseUrl = '';
+  let hostValid = false;
+  try {
+    const parsed = new URL(rawBase);
+    if (parsed.protocol === 'https:' && B2B_HOST_RE.test(parsed.hostname)) {
+      baseUrl = parsed.toString().replace(/\/+$/, '');
+      hostValid = true;
+    }
+  } catch {
+    hostValid = false;
+  }
+
+  const keyValid = apiKey.length >= 24;
+  const configured = hostValid && keyValid;
+
+  if (!configured && !allowMissing) {
+    const message = !hostValid
+      ? 'B2B_API_BASE_URL must be a valid HTTPS URL on mahalaxmimanufacturer.com.'
+      : 'ERP_API_KEY (minimum 24 characters) is not configured on the server. Add it in Vercel Env Vars (Secret) or frontend/.env.local.';
+    const err = new Error(message);
+    err.status = 503;
+    err.code = 'PENDING_CONFIGURATION';
+    throw err;
+  }
+
+  return { configured, apiKey, baseUrl };
+}
+
+async function callB2bApi(resource, { method = 'GET', params = {}, body = null } = {}) {
+  const config = getB2bConfig();
+  const url = new URL(config.baseUrl);
+  url.searchParams.set('resource', resource);
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && String(value).trim() !== '') {
+      url.searchParams.set(key, String(value).trim());
+    }
+  });
+
+  const response = await fetchWithTimeout(url.toString(), {
+    method,
+    headers: {
+      Accept: 'application/json',
+      'X-ERP-API-Key': config.apiKey,
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+    cache: 'no-store',
+  });
+
+  const text = await response.text();
+  let payload;
+  try {
+    payload = JSON.parse(text);
+  } catch {
+    const err = new Error(`Mahalaxmi B2B API returned an unreadable response (HTTP ${response.status}).`);
+    err.status = 502;
+    err.code = 'B2B_API_ERROR';
+    throw err;
+  }
+
+  if (!response.ok || payload?.success === false) {
+    const msg = String(payload?.error || payload?.message || `Mahalaxmi B2B API returned HTTP ${response.status}.`);
+    const err = new Error(msg);
+    err.status = response.status >= 400 && response.status < 600 ? response.status : 502;
+    err.code = response.status === 503 ? 'B2B_DISABLED_OR_UNAVAILABLE'
+      : response.status === 401 ? 'B2B_AUTH_FAILED'
+        : 'B2B_API_ERROR';
+    throw err;
+  }
+  return payload;
+}
+
+async function testB2bConnection() {
+  const payload = await callB2bApi('summary');
+  return {
+    connected: true,
+    siteUrl: 'https://mahalaxmimanufacturer.com',
+    checkedAt: new Date().toISOString(),
+    summary: payload?.summary || payload?.data || payload,
+  };
+}
+
+async function fetchB2bOrders(reqBody) {
+  const limit = clampLimit(reqBody?.limit, 50, 250);
+  const status = String(reqBody?.status || '').trim().toUpperCase();
+  const source = String(reqBody?.source || '').trim().toUpperCase();
+  const payload = await callB2bApi('orders', {
+    params: {
+      limit,
+      offset: clampOffset(reqBody?.offset),
+      ...(status && B2B_ORDER_STATUSES.has(status) ? { status } : {}),
+      ...(source === 'WEB' || source === 'FLUTTER_APP' ? { source } : {}),
+      ...(reqBody?.orderNumber ? { orderNumber: String(reqBody.orderNumber).trim().slice(0, 60) } : {}),
+    },
+  });
+  const rows = Array.isArray(payload?.orders) ? payload.orders : [];
+  return {
+    orders: rows.map((order) => ({
+      id: String(order?.id ?? ''),
+      orderNumber: String(order?.order_number || ''),
+      createdAt: String(order?.created_at || '').slice(0, 10),
+      source: String(order?.source || ''),
+      companyName: String(order?.company_name || order?.customer_name || ''),
+      isB2b: Boolean(order?.is_b2b),
+      gstNumber: String(order?.gst_number || ''),
+      subtotal: Number(order?.subtotal) || 0,
+      totalTax: Number(order?.total_tax) || 0,
+      totalAmount: Number(order?.total_amount) || 0,
+      paymentMethod: String(order?.payment_method || ''),
+      paymentStatus: String(order?.payment_status || ''),
+      status: String(order?.status || ''),
+      courierName: String(order?.courier_name || ''),
+      trackingNumber: String(order?.tracking_number || ''),
+      items: Array.isArray(order?.items) ? order.items.map((item) => ({
+        productName: String(item?.product_name || ''),
+        sku: String(item?.sku || ''),
+        quantity: Number(item?.quantity) || 0,
+        unitPrice: Number(item?.unit_price) || 0,
+        totalPrice: Number(item?.total_price) || 0,
+        gstRate: Number(item?.gst_rate) || 0,
+      })) : [],
+    })),
+  };
+}
+
+async function updateB2bOrderStatus(reqBody, actorEmail) {
+  const orderNumber = String(reqBody?.orderNumber || reqBody?.order_number || '').trim();
+  const id = reqBody?.id !== undefined && String(reqBody.id).trim() !== '' ? String(reqBody.id).trim() : '';
+  if (!orderNumber && !id) {
+    const err = new Error('Order number or ID is required.');
+    err.status = 400;
+    throw err;
+  }
+
+  const updateBody = {
+    ...(orderNumber ? { orderNumber } : { id }),
+  };
+  let hasField = false;
+
+  if (reqBody?.status !== undefined && String(reqBody.status).trim() !== '') {
+    const status = String(reqBody.status).trim().toUpperCase();
+    if (!B2B_ORDER_STATUSES.has(status)) {
+      const err = new Error('Invalid B2B order status.');
+      err.status = 400;
+      throw err;
+    }
+    updateBody.status = status;
+    hasField = true;
+  }
+
+  const rawPaymentStatus = reqBody?.paymentStatus ?? reqBody?.payment_status;
+  if (rawPaymentStatus !== undefined && String(rawPaymentStatus).trim() !== '') {
+    const paymentStatus = String(rawPaymentStatus).trim().toUpperCase();
+    if (!B2B_PAYMENT_STATUSES.has(paymentStatus)) {
+      const err = new Error('Invalid B2B payment status.');
+      err.status = 400;
+      throw err;
+    }
+    updateBody.payment_status = paymentStatus;
+    hasField = true;
+  }
+
+  const courierName = String(reqBody?.courierName ?? reqBody?.courier_name ?? '').trim().slice(0, 100);
+  if (courierName) {
+    updateBody.courier_name = courierName;
+    hasField = true;
+  }
+
+  const trackingNumber = String(reqBody?.trackingNumber ?? reqBody?.tracking_number ?? '').trim().slice(0, 100);
+  if (trackingNumber) {
+    updateBody.tracking_number = trackingNumber;
+    hasField = true;
+  }
+
+  const note = String(reqBody?.note || '').trim().slice(0, 240);
+  if (note) {
+    updateBody.note = note;
+    hasField = true;
+  }
+
+  if (!hasField) {
+    const err = new Error('Provide at least one field to update (status, payment status, courier, tracking, or note).');
+    err.status = 400;
+    throw err;
+  }
+
+  const result = await callB2bApi('order-status', { method: 'POST', body: updateBody });
+  console.info('Mahalaxmi B2B order updated by admin:', { actorEmail, orderNumber: orderNumber || id, status: updateBody.status || '' });
+  return result;
+}
+
+async function fetchB2bProducts(reqBody) {
+  const limit = clampLimit(reqBody?.limit, 100, 500);
+  const payload = await callB2bApi('products', {
+    params: {
+      limit,
+      offset: clampOffset(reqBody?.offset),
+      ...(reqBody?.sku ? { sku: String(reqBody.sku).trim().slice(0, 80) } : {}),
+      ...(reqBody?.lowStock === true || reqBody?.lowStock === 'true' ? { lowStock: 'true' } : {}),
+    },
+  });
+  const rows = Array.isArray(payload?.products) ? payload.products : [];
+  return {
+    products: rows.map((p) => ({
+      id: String(p?.id ?? ''),
+      name: String(p?.name || ''),
+      sku: String(p?.sku || ''),
+      categoryName: String(p?.category_name || ''),
+      subcategory: String(p?.subcategory || ''),
+      mrp: Number(p?.mrp) || 0,
+      retailPrice: Number(p?.retail_price) || 0,
+      stock: Number(p?.stock) || 0,
+      moq: Number(p?.moq) || 0,
+      hsnCode: String(p?.hsn_code || ''),
+      gstRate: Number(p?.gst_rate) || 0,
+      updatedAt: String(p?.updated_at || '').slice(0, 10),
+    })),
+  };
+}
+
+async function updateB2bStock(reqBody, actorEmail) {
+  const rawItems = Array.isArray(reqBody?.items) ? reqBody.items : [];
+  if (!rawItems.length || rawItems.length > 200) {
+    const err = new Error('Provide between 1 and 200 items to update.');
+    err.status = 400;
+    throw err;
+  }
+
+  const items = rawItems.map((raw) => {
+    const sku = String(raw?.sku || '').trim().slice(0, 100);
+    const id = raw?.id !== undefined && String(raw.id).trim() !== '' ? String(raw.id).trim() : '';
+    if (!sku && !id) {
+      const err = new Error('Each item must include a SKU or ID.');
+      err.status = 400;
+      throw err;
+    }
+    const item = sku ? { sku } : { id };
+    if (raw?.stock !== undefined && raw?.stock !== '') {
+      const stock = Number(raw.stock);
+      if (!Number.isInteger(stock) || stock < 0 || stock > 10_000_000) {
+        const err = new Error(`Invalid stock quantity for ${sku || id}.`);
+        err.status = 400;
+        throw err;
+      }
+      item.stock = stock;
+    }
+    const retailPriceRaw = raw?.retail_price ?? raw?.retailPrice;
+    if (retailPriceRaw !== undefined && retailPriceRaw !== '') {
+      const retailPrice = Number(retailPriceRaw);
+      if (!Number.isFinite(retailPrice) || retailPrice < 0 || retailPrice > 10_000_000) {
+        const err = new Error(`Invalid retail price for ${sku || id}.`);
+        err.status = 400;
+        throw err;
+      }
+      item.retail_price = retailPrice;
+    }
+    if (raw?.mrp !== undefined && raw?.mrp !== '') {
+      const mrp = Number(raw.mrp);
+      if (!Number.isFinite(mrp) || mrp < 0 || mrp > 10_000_000) {
+        const err = new Error(`Invalid MRP for ${sku || id}.`);
+        err.status = 400;
+        throw err;
+      }
+      item.mrp = mrp;
+    }
+    if (raw?.moq !== undefined && raw?.moq !== '') {
+      const moq = Number(raw.moq);
+      if (!Number.isInteger(moq) || moq < 1 || moq > 1_000_000) {
+        const err = new Error(`Invalid MOQ for ${sku || id}.`);
+        err.status = 400;
+        throw err;
+      }
+      item.moq = moq;
+    }
+    const gstRaw = raw?.gst_rate ?? raw?.gstRate;
+    if (gstRaw !== undefined && gstRaw !== '') {
+      const gst = Number(gstRaw);
+      if (!Number.isFinite(gst) || gst < 0 || gst > 100) {
+        const err = new Error(`Invalid GST rate for ${sku || id}.`);
+        err.status = 400;
+        throw err;
+      }
+      item.gst_rate = gst;
+    }
+    const hsn = String(raw?.hsn_code ?? raw?.hsnCode ?? '').trim().slice(0, 32);
+    if (hsn) item.hsn_code = hsn;
+    return item;
+  });
+
+  const result = await callB2bApi('stock', { method: 'POST', body: { items } });
+  console.info('Mahalaxmi B2B stock updated by admin:', { actorEmail, count: items.length });
+  return result;
+}
+
+async function fetchB2bRfqs(reqBody) {
+  const limit = clampLimit(reqBody?.limit, 50, 200);
+  const payload = await callB2bApi('rfqs', {
+    params: {
+      limit,
+      offset: clampOffset(reqBody?.offset),
+    },
+  });
+  const rows = Array.isArray(payload?.rfqs) ? payload.rfqs : [];
+  return {
+    rfqs: rows.map((rfq) => ({
+      id: String(rfq?.id ?? ''),
+      companyName: String(rfq?.company_name || rfq?.name || ''),
+      productName: String(rfq?.product_name || rfq?.subject || rfq?.product || ''),
+      quantity: Number(rfq?.quantity) || 0,
+      status: String(rfq?.status || 'OPEN'),
+      createdAt: String(rfq?.created_at || '').slice(0, 10),
+    })),
+  };
+}
+
+function clampOffset(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < 0) return 0;
+  return Math.floor(num);
 }

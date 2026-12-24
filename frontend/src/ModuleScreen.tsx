@@ -29,6 +29,7 @@ import { guideSteps, translate, type UiLanguage } from './i18n';
 import type { Bootstrap, BundleLookupResult, CuttingReport, ErpRecord, FileMetadata, ModuleReferenceOptions, RecordPage, ReferenceOption, WorkerEarningsReport } from './types';
 
 const ShopifyLivePanel = lazy(() => import('./AdminIntegrationsPanel').then((mod) => ({ default: mod.ShopifyLivePanel })));
+const B2bLivePanel = lazy(() => import('./B2bLivePanel'));
 
 const PAGE_SIZE = 25;
 const MACHINE_OPERATION_OPTIONS = ['Production Machine', 'Stitching'];
@@ -112,6 +113,7 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
     (moduleName === 'Marketplace_Orders' && debouncedSearch.toLowerCase().includes('shopify'))
     || (moduleName === 'Product_Listings' && (!debouncedSearch || debouncedSearch.toLowerCase().includes('shopify')))
   );
+  const showB2bPlatformPanel = bootstrap.role === 'ADMIN' && moduleName === 'B2B_Orders';
   const canWrite = bootstrap.writableModules.includes(moduleName);
   const canCreate = bootstrap.creatableModules.includes(moduleName);
   const canUpdate = bootstrap.updatableModules.includes(moduleName);
@@ -685,6 +687,17 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
             language={language}
             defaultTab={moduleName === 'Product_Listings' ? 'products' : 'orders'}
             canSyncOrders={bootstrap.creatableModules.includes('Marketplace_Orders')}
+          />
+        </Suspense>
+      )}
+
+      {showB2bPlatformPanel && (
+        <Suspense fallback={<div className="table-state">{translate(language, 'Loading live Mahalaxmi B2B store…')}</div>}>
+          <B2bLivePanel
+            accessToken={accessToken}
+            language={language}
+            defaultTab="orders"
+            canSyncOrders={bootstrap.creatableModules.includes('B2B_Orders')}
           />
         </Suspense>
       )}

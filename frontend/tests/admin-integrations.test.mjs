@@ -502,3 +502,145 @@ test('ModuleScreen mounts live Shopify Orders & Listings panel for ADMIN platfor
   assert.match(integrations, /clampLimit\(req\.body\?\.limit, 25, 50\)/);
   assert.match(integrations, /cancelledAt/);
 });
+
+test('Mahalaxmi B2B API connector uses X-ERP-API-Key, strips PII, validates writes, and blocks SSRF', async () => {
+  const { default: handler } = await loadFreshHandler();
+  const originalFetch = globalThis.fetch;
+  const seenCalls = [];
+  globalThis.fetch = async (url, init) => {
+    const target = String(url);
+    if (target.startsWith('https://script.google.com/')) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ ok: true, data: { role: 'ADMIN', user: 'owner@example.com' } }),
+      };
+    }
+    seenCalls.push({ url: target, method: init.method, headers: init.headers, body: init.body });
+    if (target.includes('resource=summary')) {
+      return { ok: true, status: 200, text: async () => JSON.stringify({ success: true, summary: { orders: 12, products: 80 } }) };
+    }
+    if (target.includes('resource=orders')) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({
+          success: true,
+          orders: [{
+            id: 101,
+            order_number: 'MLX-B2B-9001',
+            source: 'WEB',
+            customer_name: 'Buyer One',
+            customer_email: 'private@buyer.test',
+            customer_phone: '9999988888',
+            shipping_address: 'Secret street 1',
+            company_name: 'Buyer Textiles Pvt Ltd',
+            is_b2b: true,
+            gst_number: '24AAAAA0000A1Z5',
+            subtotal: 10000,
+            total_tax: 500,
+            total_amount: 10500,
+            payment_method: 'RAZORPAY',
+            payment_status: 'PAID',
+            status: 'PLACED',
+            created_at: '2026-12-20T12:00:00Z',
+            items: [{ product_name: 'Cotton Roll', sku: 'CR-01', quantity: 10, unit_price: 1000, total_price: 10000, gst_rate: 5 }],
+          }],
+        }),
+      };
+    }
+    if (target.includes('resource=order-status')) {
+      return { ok: true, status: 200, text: async () => JSON.stringify({ success: true, orderNumber: 'MLX-B2B-9001', message: 'Updated' }) };
+    }
+    if (target.includes('resource=stock')) {
+      return { ok: true, status: 200, text: async () => JSON.stringify({ success: true, updatedCount: 1, totalRequested: 1 }) };
+    }
+    throw new Error(`Unexpected URL: ${target}`);
+  };
+
+  try {
+    await withEnv({
+      ...BASE_ERP_ENV,
+      ERP_API_KEY: 'b2b_secret_key_for_unit_tests_1234567890',
+      B2B_API_BASE_URL: undefined,
+    }, async () => {
+      // Status never leaks ERP_API_KEY
+      const stRes = createMockRes();
+      await handler({ method: 'POST', headers: { authorization: 'Bearer adm-b2b' }, body: { action: 'getStatus' } }, stRes);
+      assert.equal(stRes.statusCode, 200);
+      assert.equal(JSON.stringify(stRes.body).includes('b2b_secret_key_for_unit_tests_1234567890'), false);
+      const b2b = stRes.body.data.channels.find((c) => c.id === 'mahalaxmi_b2b');
+      assert.equal(b2b.configured, true);
+
+      // Summary check sends X-ERP-API-Key
+      const testRes = createMockRes();
+      await handler({ method: 'POST', headers: { authorization: 'Bearer adm-b2b' }, body: { action: 'testB2b' } }, testRes);
+      assert.equal(testRes.statusCode, 200);
+      assert.equal(testRes.body.data.connected, true);
+      assert.equal(seenCalls[0].headers['X-ERP-API-Key'], 'b2b_secret_key_for_unit_tests_1234567890');
+
+      // Orders list strips private email/phone/address
+      const ordRes = createMockRes();
+      await handler({ method: 'POST', headers: { authorization: 'Bearer adm-b2b' }, body: { action: 'listB2bOrders', limit: 20 } }, ordRes);
+      assert.equal(ordRes.statusCode, 200);
+      const ordRaw = JSON.stringify(ordRes.body);
+      assert.equal(ordRaw.includes('private@buyer.test'), false);
+      assert.equal(ordRaw.includes('9999988888'), false);
+      assert.equal(ordRaw.includes('Secret street 1'), false);
+      assert.equal(ordRes.body.data.orders[0].orderNumber, 'MLX-B2B-9001');
+
+      // Write actions require confirmed: true
+      const unconf = createMockRes();
+      await handler({
+        method: 'POST',
+        headers: { authorization: 'Bearer adm-b2b' },
+        body: { action: 'updateB2bOrderStatus', orderNumber: 'MLX-B2B-9001', status: 'PACKED' },
+      }, unconf);
+      assert.equal(unconf.statusCode, 400);
+      assert.equal(unconf.body.code, 'CONFIRMATION_REQUIRED');
+
+      // Valid order status POST
+      const updOrd = createMockRes();
+      await handler({
+        method: 'POST',
+        headers: { authorization: 'Bearer adm-b2b' },
+        body: { action: 'updateB2bOrderStatus', confirmed: true, orderNumber: 'MLX-B2B-9001', status: 'DISPATCHED', courierName: 'Delhivery', trackingNumber: 'DL123' },
+      }, updOrd);
+      assert.equal(updOrd.statusCode, 200);
+      const ordWriteCall = seenCalls.find((c) => c.url.includes('resource=order-status'));
+      assert.equal(ordWriteCall.method, 'POST');
+      assert.equal(JSON.parse(ordWriteCall.body).status, 'DISPATCHED');
+
+      // Valid stock POST
+      const updStk = createMockRes();
+      await handler({
+        method: 'POST',
+        headers: { authorization: 'Bearer adm-b2b' },
+        body: { action: 'updateB2bStock', confirmed: true, items: [{ sku: 'CR-01', stock: 150, retail_price: 950 }] },
+      }, updStk);
+      assert.equal(updStk.statusCode, 200);
+      const stkWriteCall = seenCalls.find((c) => c.url.includes('resource=stock'));
+      assert.equal(stkWriteCall.method, 'POST');
+    });
+
+    // SSRF guard blocks non-mahalaxmimanufacturer.com URL
+    await withEnv({
+      ...BASE_ERP_ENV,
+      ERP_API_KEY: 'b2b_secret_key_for_unit_tests_1234567890',
+      B2B_API_BASE_URL: 'https://evil.example.com/api/erp',
+    }, async () => {
+      const ssrfRes = createMockRes();
+      await handler({ method: 'POST', headers: { authorization: 'Bearer adm-b2b' }, body: { action: 'testB2b' } }, ssrfRes);
+      assert.equal(ssrfRes.statusCode, 503);
+      assert.equal(ssrfRes.body.code, 'PENDING_CONFIGURATION');
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  const moduleScreen = readRepo('frontend/src/ModuleScreen.tsx');
+  const vite = readRepo('frontend/vite.config.ts');
+  assert.match(moduleScreen, /const showB2bPlatformPanel = bootstrap\.role === 'ADMIN' && moduleName === 'B2B_Orders'/);
+  assert.match(moduleScreen, /<B2bLivePanel/);
+  assert.match(vite, /'ERP_API_KEY'/);
+});
