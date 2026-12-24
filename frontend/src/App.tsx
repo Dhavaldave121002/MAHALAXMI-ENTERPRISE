@@ -52,6 +52,7 @@ const ProductLabelsPanel = lazy(() => import('./ProductLabelsPanel'));
 const AdminIntegrationsPanel = lazy(() => import('./AdminIntegrationsPanel'));
 const QuickMeetPanel = lazy(() => import('./QuickMeetPanel'));
 const InterviewHubPanel = lazy(() => import('./InterviewHubPanel'));
+const DailyTasksPanel = lazy(() => import('./DailyTasksPanel'));
 const CandidateAssessmentPage = lazy(() => import('./CandidateAssessmentPage'));
 const MeetingLobbyPage = lazy(() => import('./MeetingLobbyPage'));
 
@@ -735,6 +736,18 @@ function Overview({ bootstrap, snapshot, snapshotLoading, snapshotError, accessT
           <Suspense fallback={null}>
             <QuickMeetPanel accessToken={accessToken} language={language} role={bootstrap.role} />
           </Suspense>
+
+          {bootstrap.modules.includes('Tasks') && (
+            <Suspense fallback={null}>
+              <DailyTasksPanel
+                accessToken={accessToken}
+                language={language}
+                canUpdate={bootstrap.updatableModules.includes('Tasks')}
+                isAdmin={bootstrap.role === 'ADMIN'}
+                onOpenTasks={() => onOpenModule('Tasks')}
+              />
+            </Suspense>
+          )}
 
           {bootstrap.role === 'ADMIN' && (
             <Suspense fallback={null}>
