@@ -50,6 +50,9 @@ import type { Bootstrap, ConnectionItem, DashboardSnapshot, GstSummary, MonthlyA
 const ModuleScreen = lazy(() => import('./ModuleScreen'));
 const ProductLabelsPanel = lazy(() => import('./ProductLabelsPanel'));
 const AdminIntegrationsPanel = lazy(() => import('./AdminIntegrationsPanel'));
+const QuickMeetPanel = lazy(() => import('./QuickMeetPanel'));
+const InterviewHubPanel = lazy(() => import('./InterviewHubPanel'));
+const CandidateAssessmentPage = lazy(() => import('./CandidateAssessmentPage'));
 
 const WORKFLOW = [
   { title: 'Purchase · Raw Material', note: 'Supplier · PO · GRN', icon: ShoppingBag, color: 'blue' },
@@ -189,6 +192,13 @@ function isSalesDashboardRole(role: string): boolean {
 }
 
 export default function App() {
+  const assessmentToken = useMemo(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('assessment')?.trim() || '';
+    } catch {
+      return '';
+    }
+  }, []);
   const [language, setLanguage] = useState<UiLanguage>(savedLanguage);
   const [accessToken, setAccessToken] = useState('');
   const [authReady, setAuthReady] = useState(false);
@@ -205,6 +215,7 @@ export default function App() {
   }, [language]);
 
   useEffect(() => {
+    if (assessmentToken) return;
     let active = true;
     getAuthBootstrap().then((result) => {
       if (!active) return;
@@ -217,7 +228,7 @@ export default function App() {
       setAuthReady(true);
     });
     return () => { active = false; };
-  }, []);
+  }, [assessmentToken]);
 
   useEffect(() => {
     if (!accessToken) return;
@@ -363,6 +374,14 @@ export default function App() {
     bootstrap && (bootstrap.connection.spreadsheet?.status !== 'CONNECTED' || bootstrap.connection.drive?.status !== 'CONNECTED'),
   );
   const bootError = bootstrapQuery.error instanceof Error ? bootstrapQuery.error.message : '';
+
+  if (assessmentToken) {
+    return (
+      <Suspense fallback={<main className="loading-screen"><div className="loading-card">Loading assessment…</div></main>}>
+        <CandidateAssessmentPage token={assessmentToken} />
+      </Suspense>
+    );
+  }
 
   if (!authReady) {
     return <main className="auth-page"><div className="auth-loading"><span className="spinner" /><span>Checking your secure ERP session…</span></div></main>;
@@ -664,6 +683,16 @@ function Overview({ bootstrap, snapshot, snapshotLoading, snapshotError, accessT
         onOpenModule={onOpenModule}
         onPrefetchModule={onPrefetchModule}
       />
+
+      <Suspense fallback={null}>
+        <QuickMeetPanel accessToken={accessToken} language={language} role={bootstrap.role} />
+      </Suspense>
+
+      {bootstrap.role === 'ADMIN' && (
+        <Suspense fallback={null}>
+          <InterviewHubPanel accessToken={accessToken} language={language} />
+        </Suspense>
+      )}
 
       <ErpAssistantPanel
         bootstrap={bootstrap}

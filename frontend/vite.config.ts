@@ -60,6 +60,11 @@ function localApiPlugin(env: Record<string, string>) {
     'sendErpEmail',
     'sendDailySummaryEmail',
     'scheduleErpMeeting',
+    'cancelErpMeeting',
+    'listUpcomingErpMeetings',
+    'getMeetingContactOptions',
+    'createInterviewAssessment',
+    'listInterviewAssessments',
   ]);
 
   return {
@@ -76,6 +81,10 @@ function localApiPlugin(env: Record<string, string>) {
         }
         if (req.url === '/api/integrations' || req.url?.startsWith('/api/integrations?')) {
           await handleIntegrations(req, res, env);
+          return;
+        }
+        if (req.url === '/api/assessment' || req.url?.startsWith('/api/assessment?')) {
+          await handleAssessment(req, res, env);
           return;
         }
         next();
@@ -241,6 +250,20 @@ async function handleIntegrations(req: any, res: any, env: Record<string, string
   });
   const body = req.method === 'POST' ? await readJson(req) : {};
   const { default: handler } = await import('./api/integrations.js');
+  const mockRes = {
+    setHeader: (name: string, value: string) => res.setHeader(name, value),
+    status: (code: number) => ({
+      json: (payload: Record<string, unknown>) => sendJson(res, code, payload),
+    }),
+  };
+  await handler({ method: req.method, headers: req.headers, body }, mockRes);
+}
+
+async function handleAssessment(req: any, res: any, env: Record<string, string>) {
+  if (!process.env.GAS_API_URL && env.GAS_API_URL) process.env.GAS_API_URL = env.GAS_API_URL;
+  if (!process.env.ERP_PROXY_TOKEN && env.ERP_PROXY_TOKEN) process.env.ERP_PROXY_TOKEN = env.ERP_PROXY_TOKEN;
+  const body = req.method === 'POST' ? await readJson(req) : {};
+  const { default: handler } = await import('./api/assessment.js');
   const mockRes = {
     setHeader: (name: string, value: string) => res.setHeader(name, value),
     status: (code: number) => ({

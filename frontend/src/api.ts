@@ -29,7 +29,12 @@ export type ApiAction =
   | 'releaseQcStock'
   | 'sendErpEmail'
   | 'sendDailySummaryEmail'
-  | 'scheduleErpMeeting';
+  | 'scheduleErpMeeting'
+  | 'cancelErpMeeting'
+  | 'listUpcomingErpMeetings'
+  | 'getMeetingContactOptions'
+  | 'createInterviewAssessment'
+  | 'listInterviewAssessments';
 
 export type AuthorizedFilePreview = {
   fileId: string;
@@ -51,6 +56,8 @@ const ERP_WRITE_ACTIONS = new Set<ApiAction>([
   'sendErpEmail',
   'sendDailySummaryEmail',
   'scheduleErpMeeting',
+  'cancelErpMeeting',
+  'createInterviewAssessment',
 ]);
 
 const IN_FLIGHT_READS = new Map<string, Promise<unknown>>();

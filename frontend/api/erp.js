@@ -38,6 +38,11 @@ const ALLOWED_ACTIONS = new Set([
   'sendErpEmail',
   'sendDailySummaryEmail',
   'scheduleErpMeeting',
+  'cancelErpMeeting',
+  'listUpcomingErpMeetings',
+  'getMeetingContactOptions',
+  'createInterviewAssessment',
+  'listInterviewAssessments',
 ]);
 
 export default async function handler(req, res) {

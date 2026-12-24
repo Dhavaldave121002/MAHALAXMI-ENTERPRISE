@@ -8,6 +8,9 @@
     },
     "api/integrations.js": {
       "maxDuration": 30
+    },
+    "api/assessment.js": {
+      "maxDuration": 30
     }
   },
   "headers": [

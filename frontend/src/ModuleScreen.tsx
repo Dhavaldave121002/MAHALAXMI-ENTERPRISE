@@ -2,14 +2,11 @@ import { lazy, Suspense, useEffect, useMemo, useState, type FormEvent, type Reac
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
-  CalendarPlus,
   Camera,
   Check,
   ChevronLeft,
   ChevronRight,
-  Copy,
   Download,
-  ExternalLink,
   Eye,
   FileImage,
   FilePlus2,
@@ -35,6 +32,7 @@ import type { Bootstrap, BundleLookupResult, CuttingReport, ErpRecord, FileMetad
 
 const ShopifyLivePanel = lazy(() => import('./AdminIntegrationsPanel').then((mod) => ({ default: mod.ShopifyLivePanel })));
 const B2bLivePanel = lazy(() => import('./B2bLivePanel'));
+const SharedMeetingModal = lazy(() => import('./QuickMeetPanel').then((mod) => ({ default: mod.MeetingScheduleModal })));
 
 const PAGE_SIZE = 25;
 const MACHINE_OPERATION_OPTIONS = ['Production Machine', 'Stitching'];
@@ -1007,21 +1005,32 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
           }}
         />
       )}
-      {meetingFor && (
-        <MeetingScheduleModal
-          language={language}
-          moduleName={moduleName}
-          record={meetingFor}
-          accessToken={accessToken}
-          onClose={() => setMeetingFor(null)}
-          onBooked={async (message, updatedFollowup) => {
-            setNotice({ type: 'success', text: message });
-            if (updatedFollowup) {
-              await invalidateModuleQueries(queryClient, moduleName);
-            }
-          }}
-        />
-      )}
+      {meetingFor && (() => {
+        const partyName = String(
+          meetingFor.Customer_Name || meetingFor.Lead_Name || meetingFor.Supplier_Name
+          || meetingFor.Order_Number || meetingFor.Quotation_Number || meetingFor.PO_Number || '',
+        ).trim();
+        return (
+          <Suspense fallback={null}>
+            <SharedMeetingModal
+              language={language}
+              moduleName={moduleName}
+              recordId={String(meetingFor.ID || '')}
+              initialTitle={partyName ? `Business Meeting — ${partyName}` : `Mahalaxmi Enterprise Meeting (${moduleName.replace(/_/g, ' ')})`}
+              initialAttendees={String(meetingFor.Email || '')}
+              initialDescription={partyName ? `Discussion with ${partyName} regarding ${moduleName.replace(/_/g, ' ').toLowerCase()}.` : ''}
+              accessToken={accessToken}
+              onClose={() => setMeetingFor(null)}
+              onBooked={async (message, updatedFollowup) => {
+                setNotice({ type: 'success', text: message });
+                if (updatedFollowup) {
+                  await invalidateModuleQueries(queryClient, moduleName);
+                }
+              }}
+            />
+          </Suspense>
+        );
+      })()}
     </section>
   );
 }
@@ -2461,217 +2470,4 @@ function EmailComposeModal({ language, moduleName, record, accessToken, onClose,
 
 function BoxesIcon() {
   return <FilePlus2 size={15} />;
-}
-
-type ScheduleMeetingResult = {
-  booked: boolean;
-  eventId: string;
-  title: string;
-  startAt: string;
-  whenLabel: string;
-  durationMinutes: number;
-  attendees: string[];
-  meetLink: string;
-  calendarLink: string;
-  emailSent: boolean;
-  remainingDailyQuota: number | null;
-  mode: string;
-  meetNote: string;
-  followupUpdated: boolean;
-};
-
-function defaultNextMeetingSlot(): string {
-  const date = new Date(Date.now() + 60 * 60_000);
-  const minutes = date.getMinutes();
-  const rounded = minutes <= 30 ? 30 : 60;
-  date.setMinutes(rounded === 60 ? 0 : 30, 0, 0);
-  if (rounded === 60) date.setHours(date.getHours() + 1);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-function MeetingScheduleModal({ language, moduleName, record, accessToken, onClose, onBooked }: {
-  language: UiLanguage;
-  moduleName: string;
-  record: ErpRecord;
-  accessToken: string;
-  onClose: () => void;
-  onBooked: (message: string, updatedFollowup: boolean) => void;
-}) {
-  const partyName = String(
-    record.Customer_Name || record.Lead_Name || record.Supplier_Name || record.Order_Number || record.Quotation_Number || record.PO_Number || '',
-  ).trim();
-  const isFollowupModule = moduleName === 'Leads' || moduleName === 'Customers';
-  const [title, setTitle] = useState(
-    partyName ? `Business Meeting — ${partyName}` : `Mahalaxmi Enterprise Meeting (${moduleName.replace(/_/g, ' ')})`,
-  );
-  const [attendees, setAttendees] = useState(String(record.Email || ''));
-  const [startAt, setStartAt] = useState(defaultNextMeetingSlot);
-  const [durationMinutes, setDurationMinutes] = useState('30');
-  const [description, setDescription] = useState(
-    partyName ? `Discussion with ${partyName} regarding ${moduleName.replace(/_/g, ' ').toLowerCase()}.` : '',
-  );
-  const [createMeetLink, setCreateMeetLink] = useState(true);
-  const [sendConfirmationEmail, setSendConfirmationEmail] = useState(true);
-  const [updateFollowup, setUpdateFollowup] = useState(isFollowupModule);
-  const [error, setError] = useState('');
-  const [copied, setCopied] = useState(false);
-  const [bookedResult, setBookedResult] = useState<ScheduleMeetingResult | null>(null);
-
-  const bookMutation = useMutation({
-    mutationFn: () => callErp<ScheduleMeetingResult>(accessToken, 'scheduleErpMeeting', [{
-      moduleName,
-      recordId: String(record.ID || ''),
-      title: title.trim(),
-      attendees: attendees.trim(),
-      startAt,
-      durationMinutes: Number(durationMinutes) || 30,
-      description: description.trim(),
-      createMeetLink,
-      sendConfirmationEmail,
-      updateFollowup: isFollowupModule && updateFollowup,
-    }]),
-    onSuccess: (result) => {
-      setBookedResult(result);
-      onBooked(
-        `Meeting booked for ${result.whenLabel}${result.meetLink ? ' with Google Meet link' : ''}${result.emailSent ? ' & confirmation email sent' : ''}.`,
-        result.followupUpdated,
-      );
-    },
-    onError: (err) => setError(err instanceof Error ? err.message : 'Meeting could not be scheduled.'),
-  });
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!attendees.trim()) {
-      setError('Enter at least one valid customer or attendee email address.');
-      return;
-    }
-    if (!startAt) {
-      setError('Choose a valid meeting date and time.');
-      return;
-    }
-    setError('');
-    bookMutation.mutate();
-  }
-
-  async function copyMeetLink() {
-    if (!bookedResult?.meetLink) return;
-    try {
-      await navigator.clipboard.writeText(bookedResult.meetLink);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch { /* ignore clipboard errors */ }
-  }
-
-  if (bookedResult) {
-    return (
-      <Modal language={language} title={translate(language, 'Meeting Confirmed')} onClose={onClose} wide>
-        <div className="meeting-confirmed-card">
-          <div className="meeting-confirmed-head">
-            <Check size={18} />
-            <div>
-              <b>{bookedResult.title}</b>
-              <small>{bookedResult.whenLabel} · {bookedResult.durationMinutes} min</small>
-            </div>
-          </div>
-          <div className="meeting-confirmed-meta">
-            <span><b>{translate(language, 'Guests')}:</b> {bookedResult.attendees.join(', ')}</span>
-            <span>
-              <b>{translate(language, 'Email Invite')}:</b>{' '}
-              {bookedResult.emailSent
-                ? translate(language, 'Branded confirmation email & Calendar invite sent')
-                : translate(language, 'Google Calendar invite sent')}
-            </span>
-            {bookedResult.followupUpdated && (
-              <span><b>{translate(language, 'Follow-up')}:</b> {translate(language, 'Automatically updated on this record')}</span>
-            )}
-          </div>
-          {bookedResult.meetLink && (
-            <div className="meeting-link-box">
-              <Video size={15} />
-              <a href={bookedResult.meetLink} target="_blank" rel="noopener noreferrer">{bookedResult.meetLink}</a>
-              <button type="button" className="button secondary small" onClick={() => { void copyMeetLink(); }}>
-                <Copy size={13} /> {copied ? translate(language, 'Copied') : translate(language, 'Copy')}
-              </button>
-            </div>
-          )}
-          {bookedResult.meetNote && (
-            <p className="meeting-note">{bookedResult.meetNote}</p>
-          )}
-          <div className="modal-actions">
-            {bookedResult.calendarLink && (
-              <a href={bookedResult.calendarLink} target="_blank" rel="noopener noreferrer" className="button secondary">
-                <CalendarPlus size={14} /> {translate(language, 'Open Calendar')}
-              </a>
-            )}
-            {bookedResult.meetLink && (
-              <a href={bookedResult.meetLink} target="_blank" rel="noopener noreferrer" className="button primary">
-                <ExternalLink size={14} /> {translate(language, 'Join Google Meet')}
-              </a>
-            )}
-            <button type="button" className="button secondary" onClick={onClose}>{translate(language, 'Done')}</button>
-          </div>
-        </div>
-      </Modal>
-    );
-  }
-
-  return (
-    <Modal language={language} title={`${translate(language, 'Book Google Meet')} · ${translate(language, moduleName.replace(/_/g, ' '))}`} onClose={onClose} wide>
-      <form onSubmit={submit}>
-        <div className="form-grid">
-          <div className="field full">
-            <label className="required" htmlFor="erp-meet-title">{translate(language, 'Meeting Title')}</label>
-            <input id="erp-meet-title" type="text" value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={160} />
-          </div>
-          <div className="field full">
-            <label className="required" htmlFor="erp-meet-attendees">{translate(language, 'Guest Email(s)')}</label>
-            <input id="erp-meet-attendees" type="text" value={attendees} onChange={(e) => setAttendees(e.target.value)} required placeholder="customer@example.com, team@example.com" />
-          </div>
-          <div className="field">
-            <label className="required" htmlFor="erp-meet-start">{translate(language, 'Date & Time')}</label>
-            <input id="erp-meet-start" type="datetime-local" value={startAt} onChange={(e) => setStartAt(e.target.value)} required />
-          </div>
-          <div className="field">
-            <label htmlFor="erp-meet-duration">{translate(language, 'Duration')}</label>
-            <select id="erp-meet-duration" value={durationMinutes} onChange={(e) => setDurationMinutes(e.target.value)}>
-              <option value="15">15 min</option>
-              <option value="30">30 min</option>
-              <option value="45">45 min</option>
-              <option value="60">60 min</option>
-              <option value="90">90 min</option>
-            </select>
-          </div>
-          <div className="field full">
-            <label htmlFor="erp-meet-desc">{translate(language, 'Agenda / Notes')}</label>
-            <textarea id="erp-meet-desc" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={2000} rows={3} placeholder="Topics to discuss, product codes, pricing..." />
-          </div>
-          <div className="field full meeting-options">
-            <label className="meeting-checkbox">
-              <input type="checkbox" checked={createMeetLink} onChange={(e) => setCreateMeetLink(e.target.checked)} />
-              <span>{translate(language, 'Generate Google Meet video link automatically')}</span>
-            </label>
-            <label className="meeting-checkbox">
-              <input type="checkbox" checked={sendConfirmationEmail} onChange={(e) => setSendConfirmationEmail(e.target.checked)} />
-              <span>{translate(language, 'Send professional confirmation email to customer')}</span>
-            </label>
-            {isFollowupModule && (
-              <label className="meeting-checkbox">
-                <input type="checkbox" checked={updateFollowup} onChange={(e) => setUpdateFollowup(e.target.checked)} />
-                <span>{translate(language, 'Also update Next Follow-up reminder on this record')}</span>
-              </label>
-            )}
-          </div>
-          {error && <p className="dialog-error full" role="alert">{error}</p>}
-        </div>
-        <div className="modal-actions">
-          <button type="button" className="button secondary" onClick={onClose} disabled={bookMutation.isPending}>{translate(language, 'Cancel')}</button>
-          <button type="submit" className="button primary" disabled={bookMutation.isPending}>
-            <CalendarPlus size={14} /> {bookMutation.isPending ? translate(language, 'Booking…') : translate(language, 'Book Meet & Send Invite')}
-          </button>
-        </div>
-      </form>
-    </Modal>
-  );
 }

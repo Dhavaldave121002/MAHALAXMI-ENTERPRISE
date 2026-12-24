@@ -2285,6 +2285,178 @@ const MEETING_ALLOWED_MODULES_ = [
   'D2C_Orders', 'Marketplace_Orders', 'Purchase_Orders', 'Dispatch', 'Suppliers',
 ];
 
+function canScheduleStandaloneMeeting_(profile, permissions) {
+  const role = String((profile && profile.role) || '').toUpperCase().replace(/[\s-]+/g, '_');
+  if (role === 'ADMIN' || role === 'SUPERVISOR' || role.indexOf('SALES') === 0 || role.indexOf('ACCOUNT') === 0 || role.indexOf('STORE') === 0) {
+    return true;
+  }
+  return MEETING_ALLOWED_MODULES_.some(function (m) {
+    return permissions && Array.isArray(permissions.read) && permissions.read.indexOf(m) !== -1;
+  });
+}
+
+function getMeetingContactOptions() {
+  const identity = getIdentity_();
+  const profile = getRoleProfile_(identity);
+  const permissions = getPermissionSnapshot_(profile);
+  if (!canScheduleStandaloneMeeting_(profile, permissions)) {
+    throw new Error('Your role is not permitted to view meeting contacts.');
+  }
+  const cache = (typeof CacheService !== 'undefined' && typeof CacheService.getScriptCache === 'function')
+    ? CacheService.getScriptCache()
+    : null;
+  const empEpoch = cache ? (cache.get('erp-emp-epoch') || '0') : '0';
+  const roleEpoch = cache ? (cache.get('erp-role-epoch') || '0') : '0';
+  const cacheKey = 'erp-meet-contacts:' + empEpoch + ':' + roleEpoch;
+  if (cache) {
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      try { return JSON.parse(cached); } catch (_ignored) { /* ignore malformed cache */ }
+    }
+  }
+  const contacts = [];
+  const seen = {};
+  const addContact = function (name, rawEmail, label) {
+    const email = String(rawEmail || '').trim().toLowerCase();
+    if (!email || seen[email] || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return;
+    seen[email] = true;
+    contacts.push({
+      name: String(name || email.split('@')[0]).trim().slice(0, 80),
+      email: email,
+      label: String(label || 'Team').trim().slice(0, 40),
+    });
+  };
+  const spreadsheet = getSpreadsheet_();
+  const empSheet = spreadsheet.getSheetByName('Employees');
+  if (empSheet && empSheet.getLastRow() > 1) {
+    const headers = getHeaderMap_(empSheet);
+    if (headers.Email) {
+      const rows = typeof readSheetRowsMemo_ === 'function'
+        ? readSheetRowsMemo_(empSheet, 'Employees')
+        : empSheet.getRange(2, 1, empSheet.getLastRow() - 1, empSheet.getLastColumn()).getValues();
+      rows.forEach(function (row) {
+        const status = headers.Status ? String(row[headers.Status - 1] || 'ACTIVE').toUpperCase() : 'ACTIVE';
+        if (status === 'INACTIVE' || status === 'DISABLED') return;
+        const name = headers.Full_Name
+          ? row[headers.Full_Name - 1]
+          : (headers.Name ? row[headers.Name - 1] : '');
+        const dept = headers.Department ? row[headers.Department - 1] : (headers.Designation ? row[headers.Designation - 1] : 'Team');
+        addContact(name, row[headers.Email - 1], dept || 'Team');
+      });
+    }
+  }
+  const usersSheet = spreadsheet.getSheetByName('Users');
+  if (usersSheet && usersSheet.getLastRow() > 1) {
+    const headers = getHeaderMap_(usersSheet);
+    if (headers.Email) {
+      const rows = typeof readSheetRowsMemo_ === 'function'
+        ? readSheetRowsMemo_(usersSheet, 'Users')
+        : usersSheet.getRange(2, 1, usersSheet.getLastRow() - 1, usersSheet.getLastColumn()).getValues();
+      rows.forEach(function (row) {
+        const status = headers.Status ? String(row[headers.Status - 1] || 'ACTIVE').toUpperCase() : 'ACTIVE';
+        if (status !== 'ACTIVE') return;
+        addContact('', row[headers.Email - 1], 'ERP User');
+      });
+    }
+  }
+  const result = { contacts: contacts.slice(0, 60) };
+  if (cache) cache.put(cacheKey, JSON.stringify(result), 120);
+  return result;
+}
+
+function listUpcomingErpMeetings(limit) {
+  const identity = getIdentity_();
+  const profile = getRoleProfile_(identity);
+  const permissions = getPermissionSnapshot_(profile);
+  if (!canScheduleStandaloneMeeting_(profile, permissions)) {
+    throw new Error('Your role is not permitted to view upcoming meetings.');
+  }
+  const maxItems = Math.min(12, Math.max(1, Math.round(Number(limit) || 6)));
+  const cache = (typeof CacheService !== 'undefined' && typeof CacheService.getScriptCache === 'function')
+    ? CacheService.getScriptCache()
+    : null;
+  const epoch = cache ? (cache.get('erp-meetings-epoch') || '0') : '0';
+  const cacheKey = 'erp-upcoming-meets:' + epoch + ':' + maxItems;
+  if (cache) {
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      try { return JSON.parse(cached); } catch (_ignored) { /* ignore malformed cache */ }
+    }
+  }
+
+  const now = new Date();
+  const horizon = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000);
+  const tz = (typeof Session !== 'undefined' && typeof Session.getScriptTimeZone === 'function' && Session.getScriptTimeZone())
+    ? Session.getScriptTimeZone()
+    : 'Asia/Kolkata';
+  const format = function (date, pattern) {
+    return typeof Utilities !== 'undefined' && typeof Utilities.formatDate === 'function'
+      ? Utilities.formatDate(date, tz, pattern)
+      : date.toISOString();
+  };
+
+  let meetings = [];
+  let mode = '';
+  const hasCalendarApi = typeof Calendar !== 'undefined'
+    && Calendar
+    && Calendar.Events
+    && typeof Calendar.Events.list === 'function';
+
+  if (hasCalendarApi) {
+    const res = Calendar.Events.list('primary', {
+      timeMin: now.toISOString(),
+      timeMax: horizon.toISOString(),
+      singleEvents: true,
+      orderBy: 'startTime',
+      maxResults: maxItems,
+    });
+    const items = (res && Array.isArray(res.items)) ? res.items : [];
+    meetings = items.map(function (ev) {
+      const startRaw = (ev.start && (ev.start.dateTime || ev.start.date)) || '';
+      const startDate = parseMeetingStartDate_(startRaw);
+      let meetLink = safeHttpsUrl_(ev.hangoutLink);
+      if (!meetLink && ev.conferenceData && Array.isArray(ev.conferenceData.entryPoints)) {
+        const videoEntry = ev.conferenceData.entryPoints.filter(function (ep) {
+          return ep && ep.entryPointType === 'video' && ep.uri;
+        })[0];
+        if (videoEntry) meetLink = safeHttpsUrl_(videoEntry.uri);
+      }
+      return {
+        id: String(ev.id || ''),
+        title: String(ev.summary || 'Scheduled Meeting').slice(0, 120),
+        startAt: startDate ? format(startDate, "yyyy-MM-dd'T'HH:mm") : startRaw,
+        whenLabel: startDate ? format(startDate, 'dd MMM, hh:mm a') : startRaw,
+        meetLink: meetLink,
+        calendarLink: safeHttpsUrl_(ev.htmlLink),
+        attendeeCount: Array.isArray(ev.attendees) ? ev.attendees.length : 0,
+      };
+    });
+    mode = 'CALENDAR_API_V3';
+  } else if (typeof CalendarApp !== 'undefined' && typeof CalendarApp.getDefaultCalendar === 'function') {
+    const events = CalendarApp.getDefaultCalendar().getEvents(now, horizon).slice(0, maxItems);
+    meetings = events.map(function (ev) {
+      const startDate = ev.getStartTime();
+      const guests = typeof ev.getGuestList === 'function' ? ev.getGuestList() : [];
+      return {
+        id: String(ev.getId() || ''),
+        title: String(ev.getTitle() || 'Scheduled Meeting').slice(0, 120),
+        startAt: format(startDate, "yyyy-MM-dd'T'HH:mm"),
+        whenLabel: format(startDate, 'dd MMM, hh:mm a'),
+        meetLink: '',
+        calendarLink: '',
+        attendeeCount: guests.length,
+      };
+    });
+    mode = 'CALENDAR_APP';
+  } else {
+    return { meetings: [], mode: 'UNAVAILABLE', message: 'Google Calendar is not enabled yet.' };
+  }
+
+  const output = { meetings: meetings, mode: mode, timeZone: tz };
+  if (cache) cache.put(cacheKey, JSON.stringify(output), 60);
+  return output;
+}
+
 function safeHttpsUrl_(url) {
   const value = String(url || '').trim();
   return /^https:\/\/[^\s"'<>]+$/i.test(value) ? value : '';
@@ -2388,12 +2560,15 @@ function scheduleErpMeeting(payload) {
   const recordId = String(payload.recordId || '').trim();
 
   const isAdmin = profile.role === 'ADMIN';
+  const isStandalone = recordModule === 'Team' || recordModule === 'Dashboard';
   const isAllowedModule = MEETING_ALLOWED_MODULES_.indexOf(recordModule) !== -1;
-  const canBook = isAdmin || (isAllowedModule && (
-    permissions.read.indexOf(recordModule) !== -1
-    || permissions.create.indexOf(recordModule) !== -1
-    || permissions.update.indexOf(recordModule) !== -1
-  ));
+  const canBook = isAdmin
+    || (isStandalone && canScheduleStandaloneMeeting_(profile, permissions))
+    || (isAllowedModule && (
+      permissions.read.indexOf(recordModule) !== -1
+      || permissions.create.indexOf(recordModule) !== -1
+      || permissions.update.indexOf(recordModule) !== -1
+    ));
   if (!canBook) {
     throw new Error('Your role is not permitted to schedule meetings for this module.');
   }
@@ -2597,6 +2772,13 @@ function scheduleErpMeeting(payload) {
     } catch (_ignoredAudit) { /* Do not fail after meeting is already booked */ }
   }
 
+  if (typeof CacheService !== 'undefined' && typeof CacheService.getScriptCache === 'function') {
+    try {
+      const nextMeetEpoch = typeof Utilities !== 'undefined' ? Utilities.getUuid() : String(new Date().getTime());
+      CacheService.getScriptCache().put('erp-meetings-epoch', nextMeetEpoch, 300);
+    } catch (_ignoredEpoch) { /* ignore cache errors */ }
+  }
+
   return {
     booked: true,
     eventId: eventId,
@@ -2613,4 +2795,58 @@ function scheduleErpMeeting(payload) {
     meetNote: meetNote,
     followupUpdated: followupUpdated,
   };
+}
+
+function cancelErpMeeting(eventId) {
+  const id = String(eventId || '').trim();
+  if (!id || id.length > 256) {
+    throw new Error('A valid meeting event ID is required.');
+  }
+  const identity = getIdentity_();
+  const profile = getRoleProfile_(identity);
+  const permissions = getPermissionSnapshot_(profile);
+  if (!canScheduleStandaloneMeeting_(profile, permissions)) {
+    throw new Error('Your role is not permitted to cancel meetings.');
+  }
+
+  let mode = '';
+  let cancelledTitle = '';
+  const hasCalendarApi = typeof Calendar !== 'undefined'
+    && Calendar
+    && Calendar.Events
+    && typeof Calendar.Events.remove === 'function';
+
+  if (hasCalendarApi) {
+    try {
+      if (typeof Calendar.Events.get === 'function') {
+        const existing = Calendar.Events.get('primary', id);
+        cancelledTitle = String((existing && existing.summary) || '').slice(0, 120);
+      }
+    } catch (_ignoredGet) { /* proceed to delete */ }
+    Calendar.Events.remove('primary', id, { sendUpdates: 'all' });
+    mode = 'CALENDAR_API_V3';
+  } else if (typeof CalendarApp !== 'undefined' && typeof CalendarApp.getDefaultCalendar === 'function') {
+    const ev = CalendarApp.getDefaultCalendar().getEventById(id);
+    if (!ev) throw new Error('Meeting event was not found.');
+    cancelledTitle = typeof ev.getTitle === 'function' ? String(ev.getTitle() || '').slice(0, 120) : '';
+    ev.deleteEvent();
+    mode = 'CALENDAR_APP';
+  } else {
+    throw new Error('Google Calendar service is unavailable.');
+  }
+
+  if (typeof CacheService !== 'undefined' && typeof CacheService.getScriptCache === 'function') {
+    try {
+      const nextMeetEpoch = typeof Utilities !== 'undefined' ? Utilities.getUuid() : String(new Date().getTime());
+      CacheService.getScriptCache().put('erp-meetings-epoch', nextMeetEpoch, 300);
+    } catch (_ignoredEpoch) { /* ignore cache errors */ }
+  }
+
+  if (typeof appendAuditLog_ === 'function') {
+    try {
+      appendAuditLog_(identity, 'CANCEL_MEETING', 'Calendar', id, { title: cancelledTitle }, null);
+    } catch (_ignoredAudit) { /* do not fail after cancellation */ }
+  }
+
+  return { cancelled: true, eventId: id, title: cancelledTitle, mode: mode };
 }

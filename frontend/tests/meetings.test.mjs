@@ -211,10 +211,103 @@ test('scheduleErpMeeting blocks unsafe non-HTTPS meet/calendar URLs from email H
   assert.equal(sentEmails[0].htmlBody.includes('javascript:'), false);
 });
 
-test('ModuleScreen wires Meet button and MeetingScheduleModal', () => {
-  const src = readRepo('frontend/src/ModuleScreen.tsx');
-  assert.match(src, /const MEETING_SUPPORTED_MODULES = new Set/);
-  assert.match(src, /function MeetingScheduleModal\(/);
-  assert.match(src, /'scheduleErpMeeting'/);
-  assert.match(src, /Join Google Meet/);
+test('ModuleScreen wires Meet button and shares QuickMeetPanel modal with Dashboard', () => {
+  const modSrc = readRepo('frontend/src/ModuleScreen.tsx');
+  assert.match(modSrc, /const MEETING_SUPPORTED_MODULES = new Set/);
+  assert.match(modSrc, /QuickMeetPanel/);
+  assert.match(modSrc, /SharedMeetingModal/);
+
+  const appSrc = readRepo('frontend/src/App.tsx');
+  assert.match(appSrc, /QuickMeetPanel/);
+
+  const panelSrc = readRepo('frontend/src/QuickMeetPanel.tsx');
+  assert.match(panelSrc, /export function MeetingScheduleModal\(/);
+  assert.match(panelSrc, /'scheduleErpMeeting'/);
+  assert.match(panelSrc, /'getMeetingContactOptions'/);
+  assert.match(panelSrc, /'listUpcomingErpMeetings'/);
+  assert.match(panelSrc, /Join Google Meet/);
+});
+
+test('standalone Team meeting, getMeetingContactOptions, and listUpcomingErpMeetings work securely', () => {
+  for (const file of ['WebApp.gs', 'frontend/api/erp.js', 'frontend/vite.config.ts', 'frontend/src/api.ts']) {
+    const src = readRepo(file);
+    assert.match(src, /listUpcomingErpMeetings/, `${file} must register listUpcomingErpMeetings`);
+    assert.match(src, /getMeetingContactOptions/, `${file} must register getMeetingContactOptions`);
+  }
+
+  const { context, calendarInserts } = loadMeetingSandbox({
+    Calendar: {
+      Events: {
+        insert: (resource, calId, opts) => {
+          calendarInserts.push({ resource, calId, opts });
+          return {
+            id: 'evt-team-1',
+            htmlLink: 'https://calendar.google.com/event?eid=team1',
+            hangoutLink: 'https://meet.google.com/tea-mmee-t01',
+          };
+        },
+        list: () => ({
+          items: [{
+            id: 'evt-up-1',
+            summary: 'Morning Team Sync',
+            start: { dateTime: '2026-12-25T10:00:00+05:30' },
+            hangoutLink: 'https://meet.google.com/mor-ning-01',
+            htmlLink: 'https://calendar.google.com/event?eid=up1',
+            attendees: [{ email: 'a@mahalaxmi.test' }, { email: 'b@mahalaxmi.test' }],
+          }],
+        }),
+      },
+    },
+  });
+
+  const booked = context.scheduleErpMeeting({
+    moduleName: 'Team',
+    title: 'Morning Standup',
+    startAt: '2026-12-25T10:00',
+    durationMinutes: 30,
+    attendees: 'a@mahalaxmi.test, b@mahalaxmi.test',
+  });
+  assert.equal(booked.booked, true);
+  assert.equal(booked.meetLink, 'https://meet.google.com/tea-mmee-t01');
+
+  const upcoming = context.listUpcomingErpMeetings(5);
+  assert.equal(upcoming.mode, 'CALENDAR_API_V3');
+  assert.equal(upcoming.meetings.length, 1);
+  assert.equal(upcoming.meetings[0].title, 'Morning Team Sync');
+  assert.equal(upcoming.meetings[0].attendeeCount, 2);
+
+  const blocked = loadMeetingSandbox({
+    getRoleProfile_: () => ({ role: 'BACK_OFFICE', email: 'bo@mahalaxmi.test' }),
+    getPermissionSnapshot_: () => ({ read: ['Inventory'], create: [], update: [] }),
+  });
+  assert.throws(() => blocked.context.scheduleErpMeeting({
+    moduleName: 'Team',
+    title: 'Unauthorized',
+    startAt: '2026-12-25T10:00',
+    attendees: 'a@mahalaxmi.test',
+  }), /not permitted/i);
+  assert.throws(() => blocked.context.listUpcomingErpMeetings(5), /not permitted/i);
+  assert.throws(() => blocked.context.getMeetingContactOptions(), /not permitted/i);
+  assert.throws(() => blocked.context.cancelErpMeeting('evt-1'), /not permitted/i);
+});
+
+test('cancelErpMeeting is registered everywhere, cancels via Calendar v3, and logs audit', () => {
+  for (const file of ['WebApp.gs', 'frontend/api/erp.js', 'frontend/vite.config.ts', 'frontend/src/api.ts']) {
+    assert.match(readRepo(file), /cancelErpMeeting/, `${file} must register cancelErpMeeting`);
+  }
+  const removed = [];
+  const { context, audits } = loadMeetingSandbox({
+    Calendar: {
+      Events: {
+        get: () => ({ id: 'evt-del-1', summary: 'Client Demo' }),
+        remove: (calId, id, opts) => { removed.push({ calId, id, opts }); },
+      },
+    },
+  });
+  const res = context.cancelErpMeeting('evt-del-1');
+  assert.equal(res.cancelled, true);
+  assert.equal(res.title, 'Client Demo');
+  assert.equal(removed.length, 1);
+  assert.equal(removed[0].opts.sendUpdates, 'all');
+  assert.equal(audits[0][1], 'CANCEL_MEETING');
 });

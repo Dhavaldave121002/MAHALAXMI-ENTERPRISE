@@ -659,6 +659,60 @@ tbody tr:hover { background: #fbfdff; }
 .meeting-link-box a { flex: 1 1 180px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #145da8; font-weight: 600; font-size: 12px; }
 .meeting-note { margin: 0; padding: 9px 11px; border: 1px solid #eed8aa; border-radius: 8px; background: #fffaf0; color: #7e520e; font-size: 11px; }
 .button.small { min-height: 30px; padding: 5px 10px; font-size: 11px; }
+.meeting-contact-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 7px; }
+.meeting-chip-label { display: inline-flex; align-items: center; gap: 4px; color: #5b7189; font-size: 10px; font-weight: 700; }
+.meet-hub-panel { display: grid; gap: 10px; margin: 0 0 14px; padding: 12px 14px; border: 1px solid #d4e2f2; border-radius: 12px; background: linear-gradient(108deg, #f5f9ff, #fff); box-shadow: var(--shadow); }
+.meet-hub-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.meet-hub-head b { display: inline-flex; align-items: center; gap: 7px; color: var(--navy); font-size: 13px; }
+.meet-hub-head b svg { color: #17764b; }
+.meet-hub-head small { display: block; margin-top: 2px; color: var(--muted); font-size: 10px; }
+.meet-hub-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.meet-hub-banner { margin: 0; padding: 8px 11px; border: 1px solid #c3e4d0; border-radius: 8px; background: #f2fbf5; color: #16653c; font-size: 11px; font-weight: 600; }
+.meet-upcoming-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px; padding-top: 4px; border-top: 1px solid #e7eef6; }
+.meet-upcoming-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 11px; border: 1px solid #dfe8f3; border-radius: 9px; background: #fbfdff; }
+.meet-upcoming-item > div:first-child { min-width: 0; }
+.meet-upcoming-item b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--navy); font-size: 11px; }
+.meet-upcoming-item small { display: block; margin-top: 2px; color: var(--muted); font-size: 10px; }
+.meet-upcoming-links { display: flex; flex: none; gap: 5px; }
+
+.interview-tabs { display: flex; flex-wrap: wrap; gap: 7px; }
+.interview-tabs .assistant-chip { display: inline-flex; align-items: center; gap: 5px; }
+.interview-results-list { display: grid; gap: 8px; }
+.interview-result-row { flex-wrap: wrap; }
+.interview-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; align-items: center; }
+.interview-flag { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; background: #fff3d6; color: #8c5508; font-size: 9px; font-weight: 700; }
+.interview-summary-bar { display: flex; flex-wrap: wrap; gap: 6px; }
+.interview-search { width: 100%; min-height: 36px; padding: 6px 11px; border: 1px solid #d6e0ec; border-radius: 8px; color: var(--navy); font-size: 12px; }
+.integration-badge.is-fail { background: #ffe4e6; color: #a61b2d; }
+.assistant-chip.is-pass.is-active { border-color: #198754; background: #e8f8ef; color: #146c43; }
+.assistant-chip.is-review.is-active { border-color: #d6a53f; background: #fff6df; color: #8c5508; }
+.assistant-chip.is-fail.is-active { border-color: #cf3f4f; background: #ffe9ec; color: #a61b2d; }
+
+.assessment-shell { min-height: 100vh; padding: 24px 14px 48px; background: linear-gradient(155deg, #edf3fb, #f7f9fc); display: grid; place-items: start center; }
+.assessment-card { width: min(780px, 100%); background: #fff; border: 1px solid #d5e1ef; border-radius: 14px; padding: 22px; box-shadow: 0 14px 40px rgb(15 45 84 / 9%); display: grid; gap: 16px; }
+.assessment-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid #e6edf5; }
+.assessment-header h1 { margin: 0 0 4px; color: var(--navy); font-size: 21px; }
+.assessment-header p { margin: 0; color: var(--muted); font-size: 12px; }
+.assessment-timer { display: inline-flex; align-items: center; gap: 6px; padding: 9px 14px; border-radius: 10px; background: #edf4ff; border: 1px solid #bdd4f2; color: #0b3c75; font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.assessment-timer.is-low { background: #fff1f2; border-color: #f2bcc2; color: #b42334; }
+.assessment-meta-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 12px; border-radius: 9px; background: #f5f9ff; border: 1px solid #dfe8f3; font-size: 12px; color: #2b4562; }
+.assessment-meta-bar span { display: inline-flex; align-items: center; gap: 5px; }
+.assessment-warn { color: #8c5508; font-weight: 700; }
+.assessment-questions { display: grid; gap: 14px; user-select: none; -webkit-user-select: none; }
+.assessment-question { padding: 14px; border: 1px solid #dfe8f3; border-radius: 10px; background: #fbfdff; display: grid; gap: 10px; }
+.assessment-question h3 { margin: 0; color: #162e4b; font-size: 14px; line-height: 1.5; }
+.assessment-question h3 span { color: var(--blue); }
+.assessment-options { display: grid; gap: 7px; }
+.assessment-option { display: flex; align-items: flex-start; gap: 9px; padding: 9px 11px; border: 1px solid #d9e3ee; border-radius: 8px; background: #fff; color: #27415f; font-size: 13px; cursor: pointer; }
+.assessment-option.is-selected { border-color: #1762ad; background: #eef5ff; color: var(--navy); font-weight: 600; }
+.assessment-option input { margin-top: 3px; accent-color: #1762ad; }
+.assessment-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 12px; border-top: 1px solid #e6edf5; }
+.assessment-footer small { color: var(--muted); font-size: 11px; }
+.assessment-done { text-align: center; padding: 28px 16px; display: grid; gap: 8px; place-items: center; color: #16653c; }
+.assessment-done h2 { margin: 0; color: #0e4a2b; }
+.assessment-done p { margin: 0; color: #2c4a3a; font-size: 14px; }
+.assessment-done small { color: var(--muted); }
+.assessment-status { margin: 0; color: var(--muted); font-size: 13px; }
 
 @media (max-width: 640px) {
   .quick-actions-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

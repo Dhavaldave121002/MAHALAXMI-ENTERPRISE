@@ -32,6 +32,8 @@ function doPost(event) {
     authenticateErpUser: function () { return authenticateErpUser_(request.email, request.password); },
     refreshErpSession: function () { return refreshErpSession_(request.refreshToken); },
     revokeErpSession: function () { return revokeErpSession_(request.refreshToken); },
+    getPublicAssessment: function () { return getPublicAssessment_(request.token); },
+    submitPublicAssessment: function () { return submitPublicAssessment_(request.token, request.answers, request.tabSwitches); },
   };
   if (authHandlers[action]) {
     try {
@@ -88,6 +90,11 @@ function doPost(event) {
     sendErpEmail: function (args) { return sendErpEmail(args[0]); },
     sendDailySummaryEmail: function () { return sendDailySummaryEmail(); },
     scheduleErpMeeting: function (args) { return scheduleErpMeeting(args[0]); },
+    cancelErpMeeting: function (args) { return cancelErpMeeting(args[0]); },
+    listUpcomingErpMeetings: function (args) { return listUpcomingErpMeetings(args[0]); },
+    getMeetingContactOptions: function () { return getMeetingContactOptions(); },
+    createInterviewAssessment: function (args) { return createInterviewAssessment(args[0]); },
+    listInterviewAssessments: function () { return listInterviewAssessments(); },
   };
   const handler = handlers[action];
   if (!handler) return jsonOutput_({ ok: false, error: 'Unsupported ERP API action.' });
