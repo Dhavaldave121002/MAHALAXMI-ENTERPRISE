@@ -127,10 +127,13 @@ export default function CandidateAssessmentPage({ token }: { token: string }) {
     <main className="assessment-shell">
       <div className="assessment-card">
         <header className="assessment-header">
-          <div>
-            <p className="eyebrow">MAHALAXMI ENTERPRISE · HIRING ASSESSMENT</p>
-            <h1>{data ? `${data.roleApplied.replace(/_/g, ' ')} Practical Test` : 'Candidate Assessment'}</h1>
-            {data && <p>Candidate: <strong>{data.candidateName}</strong> · Single-use proctored test</p>}
+          <div className="branded-header-left">
+            <img src="/mahalaxmi-logo.jpeg" alt="Mahalaxmi Enterprise" className="branded-page-logo is-light" />
+            <div>
+              <p className="eyebrow">MAHALAXMI ENTERPRISE · HIRING ASSESSMENT</p>
+              <h1>{data ? `${data.roleApplied.replace(/_/g, ' ')} Practical Test` : 'Candidate Assessment'}</h1>
+              {data && <p>Candidate: <strong>{data.candidateName}</strong> · Single-use proctored test</p>}
+            </div>
           </div>
           {data && !submittedMsg && (
             <div className={`assessment-timer ${secondsLeft <= 120 ? 'is-low' : ''}`}>

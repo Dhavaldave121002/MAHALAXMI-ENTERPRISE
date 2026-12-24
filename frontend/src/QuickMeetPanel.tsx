@@ -23,6 +23,7 @@ export type ScheduleMeetingResult = {
   durationMinutes: number;
   attendees: string[];
   meetLink: string;
+  lobbyUrl?: string;
   calendarLink: string;
   emailSent: boolean;
   remainingDailyQuota: number | null;
@@ -144,6 +145,7 @@ export function MeetingScheduleModal({
       createMeetLink,
       sendConfirmationEmail,
       updateFollowup: isFollowupModule && updateFollowup,
+      appOrigin: window.location.origin,
     }]),
     onSuccess: (result) => {
       setBookedResult(result);
@@ -170,12 +172,13 @@ export function MeetingScheduleModal({
     bookMutation.mutate();
   }
 
-  async function copyMeetLink() {
-    if (!bookedResult?.meetLink) return;
+  async function copyText(text: string, key: 'meet' | 'lobby') {
+    if (!text) return;
     try {
-      await navigator.clipboard.writeText(bookedResult.meetLink);
+      await navigator.clipboard.writeText(text);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
+      void key;
     } catch { /* ignore clipboard errors */ }
   }
 
@@ -218,24 +221,38 @@ export function MeetingScheduleModal({
                   <span><b>{translate(language, 'Follow-up')}:</b> {translate(language, 'Automatically updated on this record')}</span>
                 )}
               </div>
+              {bookedResult.lobbyUrl && (
+                <div className="meeting-link-box">
+                  <CalendarPlus size={15} />
+                  <a href={bookedResult.lobbyUrl} target="_blank" rel="noopener noreferrer">{bookedResult.lobbyUrl}</a>
+                  <button type="button" className="button secondary small" onClick={() => { void copyText(bookedResult.lobbyUrl || '', 'lobby'); }}>
+                    <Copy size={13} /> {copied ? translate(language, 'Copied') : 'Copy Room'}
+                  </button>
+                </div>
+              )}
               {bookedResult.meetLink && (
                 <div className="meeting-link-box">
                   <Video size={15} />
                   <a href={bookedResult.meetLink} target="_blank" rel="noopener noreferrer">{bookedResult.meetLink}</a>
-                  <button type="button" className="button secondary small" onClick={() => { void copyMeetLink(); }}>
+                  <button type="button" className="button secondary small" onClick={() => { void copyText(bookedResult.meetLink, 'meet'); }}>
                     <Copy size={13} /> {copied ? translate(language, 'Copied') : translate(language, 'Copy')}
                   </button>
                 </div>
               )}
               {bookedResult.meetNote && <p className="meeting-note">{bookedResult.meetNote}</p>}
               <div className="modal-actions">
+                {bookedResult.lobbyUrl && (
+                  <a href={bookedResult.lobbyUrl} target="_blank" rel="noopener noreferrer" className="button primary">
+                    <Video size={14} /> Open Branded Room
+                  </a>
+                )}
                 {bookedResult.calendarLink && (
                   <a href={bookedResult.calendarLink} target="_blank" rel="noopener noreferrer" className="button secondary">
                     <CalendarPlus size={14} /> {translate(language, 'Open Calendar')}
                   </a>
                 )}
                 {bookedResult.meetLink && (
-                  <a href={bookedResult.meetLink} target="_blank" rel="noopener noreferrer" className="button primary">
+                  <a href={bookedResult.meetLink} target="_blank" rel="noopener noreferrer" className={`button ${bookedResult.lobbyUrl ? 'secondary' : 'primary'}`}>
                     <ExternalLink size={14} /> {translate(language, 'Join Google Meet')}
                   </a>
                 )}
@@ -380,31 +397,34 @@ export default function QuickMeetPanel({
 
   return (
     <section className="assistant-panel meet-hub-panel" aria-label="Google Meet & Calendar Hub">
-      <div className="meet-hub-toggle-row">
-        <button type="button" className="assistant-toggle" onClick={() => setOpen((v) => !v)}>
-          <span className="assistant-title">
-            <Video size={16} />
-            <b>{translate(language, 'Google Meet & Calendar')}</b>
-            <small>
-              {meetings.length > 0
-                ? `${meetings.length} upcoming meeting${meetings.length > 1 ? 's' : ''}`
-                : translate(language, 'Schedule team or customer meetings in 2 clicks with instant Meet link & email invite.')}
-            </small>
-          </span>
-          {open ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-        </button>
-        <button
-          type="button"
-          className="button primary small meet-header-cta"
-          onClick={() => { setBanner(''); setPreset(MEET_PRESETS[0]); }}
-        >
-          <CalendarPlus size={13} /> {translate(language, 'Book Meet')}
-        </button>
-      </div>
+      <button
+        type="button"
+        className="assistant-toggle"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+      >
+        <span className="assistant-title">
+          <Video size={16} />
+          <b>{translate(language, 'Google Meet & Calendar')}</b>
+          <small>
+            {meetings.length > 0
+              ? `${meetings.length} upcoming meeting${meetings.length > 1 ? 's' : ''}`
+              : translate(language, 'Schedule team or customer calls with branded Meet room')}
+          </small>
+        </span>
+        {open ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+      </button>
 
       {open && (
         <div className="assistant-body">
           <div className="meet-hub-actions">
+            <button
+              type="button"
+              className="button primary small"
+              onClick={() => { setBanner(''); setPreset(MEET_PRESETS[0]); }}
+            >
+              <CalendarPlus size={13} /> {translate(language, 'Book Meet')}
+            </button>
             {MEET_PRESETS.map((item) => (
               <button
                 key={item.label}

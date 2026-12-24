@@ -2422,6 +2422,7 @@ function EmailComposeModal({ language, moduleName, record, accessToken, onClose,
       to: to.trim(),
       subject: subject.trim(),
       message: message.trim(),
+      appOrigin: window.location.origin,
     }]),
     onSuccess: (result) => {
       onSent(`Email sent to ${result.to}.${result.remainingDailyQuota !== undefined ? ` Daily quota left: ${result.remainingDailyQuota}.` : ''}`);

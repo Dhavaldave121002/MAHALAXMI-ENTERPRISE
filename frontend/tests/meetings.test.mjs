@@ -311,3 +311,87 @@ test('cancelErpMeeting is registered everywhere, cancels via Calendar v3, and lo
   assert.equal(removed[0].opts.sendUpdates, 'all');
   assert.equal(audits[0][1], 'CANCEL_MEETING');
 });
+
+test('branded Meeting Lobby creates hashed token, embeds logo & Open Meeting Room button, leaks zero PII, and hides link on cancel', () => {
+  const lobbySheets = {};
+  let uuidSeq = 0;
+  const makeSheet = (headers = []) => {
+    const rows = headers.length ? [headers.slice()] : [];
+    return {
+      rows,
+      getLastRow: () => rows.length,
+      getLastColumn: () => (rows[0] ? rows[0].length : 0),
+      setFrozenRows: () => {},
+      hideSheet: () => {},
+      appendRow: (r) => { rows.push(r.slice()); },
+      getRange: (r, c, nr, nc) => ({
+        getValues: () => rows.slice(r - 1, r - 1 + nr).map((row) => row.slice(c - 1, c - 1 + nc)),
+        setValues: (vals) => {
+          vals.forEach((vRow, i) => {
+            const target = rows[r - 1 + i] || [];
+            vRow.forEach((val, j) => { target[c - 1 + j] = val; });
+            rows[r - 1 + i] = target;
+          });
+        },
+        setValue: (val) => { rows[r - 1][c - 1] = val; },
+      }),
+    };
+  };
+
+  const { context, sentEmails } = loadMeetingSandbox({
+    Utilities: {
+      DigestAlgorithm: { SHA_256: 'SHA_256' },
+      computeDigest: (_alg, text) => Array.from(String(text)).map((ch, idx) => (ch.charCodeAt(0) + idx) % 127),
+      getUuid: () => `meetlobby-${++uuidSeq}-${'z'.repeat(20)}`,
+      formatDate: () => '25 Dec 2026, 03:30 PM',
+    },
+    getSpreadsheet_: () => ({
+      getSheetByName: (name) => lobbySheets[name] || null,
+      insertSheet: (name) => {
+        const s = makeSheet();
+        lobbySheets[name] = s;
+        return s;
+      },
+    }),
+    getHeaderMap_: (sheet) => {
+      const m = {};
+      (sheet.rows[0] || []).forEach((h, i) => { if (h) m[h] = i + 1; });
+      return m;
+    },
+  });
+
+  const booked = context.scheduleErpMeeting({
+    moduleName: 'Team',
+    title: 'VIP Buyer Call',
+    startAt: '2026-12-25T15:30',
+    durationMinutes: 30,
+    attendees: 'secretbuyer@example.com',
+    description: 'Wholesale fabric pricing',
+    appOrigin: 'https://mahalaxmi-enterprise-yabd.vercel.app',
+  });
+
+  assert.match(booked.lobbyUrl, /^https:\/\/mahalaxmi-enterprise-yabd\.vercel\.app\/m\/[A-Za-z0-9]{10,12}$/);
+  assert.match(sentEmails[0].htmlBody, /mahalaxmi-logo\.jpeg/);
+  assert.match(sentEmails[0].htmlBody, /Open Meeting Room/);
+
+  const rawToken = decodeURIComponent(booked.lobbyUrl.split('/m/')[1]);
+  const pub = context.getPublicMeeting_(rawToken);
+  assert.equal(pub.title, 'VIP Buyer Call');
+  assert.equal(pub.meetLink, 'https://meet.google.com/abc-defg-hij');
+  assert.equal(pub.status, 'ACTIVE');
+  assert.equal(pub.attendees, undefined);
+  assert.equal(JSON.stringify(pub).includes('secretbuyer@example.com'), false);
+
+  // Cancel invalidates lobby Meet link immediately
+  context.markMeetingLobbyCancelled_(booked.eventId);
+  const afterCancel = context.getPublicMeeting_(rawToken);
+  assert.equal(afterCancel.status, 'CANCELLED');
+  assert.equal(afterCancel.meetLink, '');
+
+  // Verify frontend & API wiring
+  assert.match(readRepo('WebApp.gs'), /getPublicMeeting/);
+  assert.match(readRepo('frontend/api/assessment.js'), /getPublicMeeting/);
+  assert.match(readRepo('frontend/src/App.tsx'), /MeetingLobbyPage/);
+  assert.match(readRepo('frontend/src/MeetingLobbyPage.tsx'), /mahalaxmi-logo\.jpeg/);
+  assert.match(readRepo('frontend/src/CandidateAssessmentPage.tsx'), /mahalaxmi-logo\.jpeg/);
+});

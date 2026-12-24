@@ -2140,6 +2140,112 @@ const EMAIL_ALLOWED_MODULES_ = [
   'D2C_Orders', 'Marketplace_Orders', 'Dispatch', 'Purchase_Orders',
 ];
 
+function buildBrandedEmailHeader_(origin, subtitle, badge) {
+  const safeOrigin = safeHttpsUrl_(origin).replace(/\/+$/, '');
+  const logoHtml = safeOrigin
+    ? '<img src="' + escapeEmailHtml_(safeOrigin + '/mahalaxmi-logo.jpeg') + '" alt="Mahalaxmi Enterprise" width="44" height="44" style="display:block;width:44px;height:44px;border-radius:50%;border:2px solid rgba(255,255,255,0.4);background:#ffffff;object-fit:contain" />'
+    : '';
+  return '<div style="background:linear-gradient(105deg,#082958,#184d86);color:#ffffff;padding:18px 22px">'
+    + '<table role="presentation" style="width:100%;border-collapse:collapse"><tr>'
+    + (logoHtml ? '<td style="width:56px;vertical-align:middle">' + logoHtml + '</td>' : '')
+    + '<td style="vertical-align:middle">'
+    + '<div style="font-size:11px;letter-spacing:1.4px;opacity:.9;font-weight:700">' + escapeEmailHtml_(badge || 'MAHALAXMI ENTERPRISE') + '</div>'
+    + '<div style="font-size:18px;font-weight:700;margin-top:3px">' + escapeEmailHtml_(subtitle || 'Official Communication') + '</div>'
+    + '</td></tr></table></div>';
+}
+
+const MEETING_LOBBY_SHEET_NAME_ = 'Meeting_Lobbies';
+const MEETING_LOBBY_HEADERS_ = [
+  'ID',
+  'Created_At',
+  'Updated_At',
+  'Event_ID',
+  'Token_Hash',
+  'Title',
+  'Start_ISO',
+  'When_Label',
+  'Duration_Minutes',
+  'Agenda',
+  'Meet_Link',
+  'Calendar_Link',
+  'Doc_URL',
+  'Host_Label',
+  'Status',
+];
+
+function ensureMeetingLobbySheet_() {
+  const spreadsheet = getSpreadsheet_();
+  let sheet = spreadsheet.getSheetByName(MEETING_LOBBY_SHEET_NAME_);
+  if (!sheet) {
+    sheet = spreadsheet.insertSheet(MEETING_LOBBY_SHEET_NAME_);
+    sheet.getRange(1, 1, 1, MEETING_LOBBY_HEADERS_.length).setValues([MEETING_LOBBY_HEADERS_]);
+    sheet.setFrozenRows(1);
+    sheet.hideSheet();
+  } else if (typeof ensureHeaders_ === 'function') {
+    ensureHeaders_(sheet, MEETING_LOBBY_HEADERS_);
+  }
+  return sheet;
+}
+
+function hashLobbyToken_(token) {
+  const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(token || ''));
+  return digest.map(function (b) {
+    const v = b < 0 ? b + 256 : b;
+    return (v < 16 ? '0' : '') + v.toString(16);
+  }).join('');
+}
+
+function getPublicMeeting_(rawToken) {
+  const token = String(rawToken || '').trim();
+  if (!token || !/^[A-Za-z0-9_-]{8,128}$/.test(token)) {
+    throw new Error('This meeting room link is invalid.');
+  }
+  const sheet = ensureMeetingLobbySheet_();
+  const headers = getHeaderMap_(sheet);
+  if (!headers.Token_Hash || sheet.getLastRow() < 2) {
+    throw new Error('This meeting room was not found.');
+  }
+  const tokenHash = hashLobbyToken_(token);
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[i];
+    if (String(row[headers.Token_Hash - 1] || '') !== tokenHash) continue;
+    const status = String(row[headers.Status - 1] || 'ACTIVE');
+    const startRaw = row[headers.Start_ISO - 1];
+    const startIso = startRaw instanceof Date ? startRaw.toISOString() : String(startRaw || '');
+    return {
+      title: String(row[headers.Title - 1] || 'Mahalaxmi Enterprise Meeting'),
+      startIso: startIso,
+      whenLabel: String(row[headers.When_Label - 1] || ''),
+      durationMinutes: Number(row[headers.Duration_Minutes - 1] || 30),
+      agenda: String(row[headers.Agenda - 1] || ''),
+      meetLink: status === 'CANCELLED' ? '' : safeHttpsUrl_(row[headers.Meet_Link - 1]),
+      calendarLink: status === 'CANCELLED' ? '' : safeHttpsUrl_(row[headers.Calendar_Link - 1]),
+      docUrl: status === 'CANCELLED' ? '' : safeHttpsUrl_(row[headers.Doc_URL - 1]),
+      hostLabel: String(row[headers.Host_Label - 1] || 'Mahalaxmi Enterprise'),
+      status: status,
+    };
+  }
+  throw new Error('This meeting room was not found or has expired.');
+}
+
+function markMeetingLobbyCancelled_(eventId) {
+  if (!eventId) return;
+  try {
+    const sheet = getSpreadsheet_().getSheetByName(MEETING_LOBBY_SHEET_NAME_);
+    if (!sheet || sheet.getLastRow() < 2) return;
+    const headers = getHeaderMap_(sheet);
+    if (!headers.Event_ID || !headers.Status) return;
+    const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+    for (let i = 0; i < rows.length; i += 1) {
+      if (String(rows[i][headers.Event_ID - 1] || '') === String(eventId)) {
+        sheet.getRange(i + 2, headers.Status).setValue('CANCELLED');
+        if (headers.Updated_At) sheet.getRange(i + 2, headers.Updated_At).setValue(new Date());
+      }
+    }
+  } catch (_ignoredLobbyCancel) { /* do not block calendar cancellation */ }
+}
+
 function escapeEmailHtml_(value) {
   return String(value || '')
     .replace(/&/g, '&amp;')
@@ -2193,11 +2299,12 @@ function sendErpEmail(payload) {
     throw new Error('Daily email quota is exhausted for today. Please try again tomorrow.');
   }
 
-  const htmlBody = '<div style="font-family:Arial,sans-serif;color:#172d4a;max-width:600px;margin:0 auto;border:1px solid #dfe6ef;border-radius:10px;overflow:hidden">'
-    + '<div style="background:#092d60;color:#fff;padding:14px 18px;font-weight:700;font-size:15px">MAHALAXMI ENTERPRISE</div>'
-    + '<div style="padding:18px;line-height:1.55;font-size:14px;white-space:pre-wrap">' + escapeEmailHtml_(message) + '</div>'
-    + '<div style="background:#f3f6fa;color:#67798f;padding:10px 18px;font-size:11px">Sent securely via Mahalaxmi Enterprise ERP</div>'
-    + '</div>';
+  const htmlBody = '<div style="font-family:Arial,sans-serif;background:#f3f6fa;padding:18px">'
+    + '<div style="color:#172d4a;max-width:600px;margin:0 auto;background:#fff;border:1px solid #dfe6ef;border-radius:12px;overflow:hidden">'
+    + buildBrandedEmailHeader_(payload.appOrigin, subject, 'MAHALAXMI ENTERPRISE')
+    + '<div style="padding:20px 22px;line-height:1.6;font-size:14px;white-space:pre-wrap">' + escapeEmailHtml_(message) + '</div>'
+    + '<div style="background:#f6f9fc;color:#67798f;padding:11px 22px;font-size:11px;border-top:1px solid #e6edf5">Sent securely via Mahalaxmi Enterprise ERP</div>'
+    + '</div></div>';
 
   MailApp.sendEmail({
     to: to,
@@ -2501,6 +2608,7 @@ function normalizeMeetingAttendees_(raw) {
 }
 
 function buildMeetingConfirmationHtml_(details) {
+  const lobbyUrl = safeHttpsUrl_(details.lobbyUrl);
   const meetUrl = safeHttpsUrl_(details.meetLink);
   const calUrl = safeHttpsUrl_(details.calendarLink);
   const rows = [
@@ -2520,6 +2628,11 @@ function buildMeetingConfirmationHtml_(details) {
   }).join('');
 
   const buttons = [];
+  if (lobbyUrl) {
+    buttons.push(
+      '<a href="' + escapeEmailHtml_(lobbyUrl) + '" style="display:inline-block;padding:11px 20px;border-radius:8px;background:#092d60;color:#ffffff;text-decoration:none;font-weight:700;font-size:13px;margin:4px 8px 4px 0">Open Meeting Room</a>'
+    );
+  }
   if (meetUrl) {
     buttons.push(
       '<a href="' + escapeEmailHtml_(meetUrl) + '" style="display:inline-block;padding:11px 20px;border-radius:8px;background:#17764b;color:#ffffff;text-decoration:none;font-weight:700;font-size:13px;margin:4px 8px 4px 0">Join Google Meet</a>'
@@ -2533,10 +2646,7 @@ function buildMeetingConfirmationHtml_(details) {
 
   return '<div style="font-family:Arial,sans-serif;background:#f3f6fa;padding:18px">'
     + '<div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #dfe6ef;border-radius:12px;overflow:hidden">'
-    + '<div style="background:linear-gradient(105deg,#082958,#184d86);color:#ffffff;padding:18px 22px">'
-    + '<div style="font-size:11px;letter-spacing:1.4px;opacity:.85;font-weight:700">MAHALAXMI ENTERPRISE</div>'
-    + '<div style="font-size:18px;font-weight:700;margin-top:4px">Meeting Confirmation</div>'
-    + '</div>'
+    + buildBrandedEmailHeader_(details.appOrigin, 'Meeting Confirmation', 'MAHALAXMI ENTERPRISE')
     + '<div style="padding:20px 22px;color:#172d4a;font-size:13px;line-height:1.55">'
     + '<p style="margin:0 0 12px">Namaste,</p>'
     + '<p style="margin:0 0 14px">Your meeting with <strong>Mahalaxmi Enterprise</strong> has been scheduled. Please find the details below:</p>'
@@ -2672,6 +2782,46 @@ function scheduleErpMeeting(payload) {
     throw new Error('Google Calendar service is unavailable. Enable Calendar access in Apps Script and redeploy.');
   }
 
+  let lobbyUrl = '';
+  const appOrigin = safeHttpsUrl_(payload.appOrigin).replace(/\/+$/, '');
+  const docUrl = safeHttpsUrl_(payload.docUrl);
+  try {
+    const rawLobbyToken = (typeof generateShortCode_ === 'function')
+      ? generateShortCode_(10)
+      : ((typeof Utilities !== 'undefined' && typeof Utilities.getUuid === 'function')
+        ? Utilities.getUuid().replace(/-/g, '').slice(0, 12).toUpperCase()
+        : '');
+    if (rawLobbyToken && typeof Utilities !== 'undefined' && typeof Utilities.computeDigest === 'function') {
+      const lobbySheet = ensureMeetingLobbySheet_();
+      const lobbyHeaders = getHeaderMap_(lobbySheet);
+      const nowLobby = new Date();
+      const lobbyRecord = {
+        ID: Utilities.getUuid(),
+        Created_At: nowLobby,
+        Updated_At: nowLobby,
+        Event_ID: eventId,
+        Token_Hash: hashLobbyToken_(rawLobbyToken),
+        Title: title,
+        Start_ISO: startDate.toISOString(),
+        When_Label: whenLabel,
+        Duration_Minutes: durationMinutes,
+        Agenda: description,
+        Meet_Link: meetLink,
+        Calendar_Link: calendarLink,
+        Doc_URL: docUrl,
+        Host_Label: 'Mahalaxmi Enterprise',
+        Status: 'ACTIVE',
+      };
+      lobbySheet.appendRow(Object.keys(lobbyHeaders).map(function (h) {
+        const val = lobbyRecord[h] !== undefined ? lobbyRecord[h] : '';
+        return typeof safeSheetValue_ === 'function' ? safeSheetValue_(val) : val;
+      }));
+      if (appOrigin) {
+        lobbyUrl = appOrigin + '/m/' + encodeURIComponent(rawLobbyToken);
+      }
+    }
+  } catch (_ignoredLobby) { /* keep booked calendar event even if lobby save fails */ }
+
   let emailSent = false;
   let emailQuotaLeft = null;
   if (sendConfirmationEmail && typeof MailApp !== 'undefined' && typeof MailApp.sendEmail === 'function') {
@@ -2689,7 +2839,8 @@ function scheduleErpMeeting(payload) {
           'Duration: ' + durationMinutes + ' minutes',
         ];
         if (description) plainLines.push('Agenda / Notes: ' + description);
-        if (meetLink) plainLines.push('', 'Join Google Meet: ' + meetLink);
+        if (lobbyUrl) plainLines.push('', 'Open Meeting Room: ' + lobbyUrl);
+        if (meetLink) plainLines.push('Join Google Meet: ' + meetLink);
         if (calendarLink) plainLines.push('Google Calendar: ' + calendarLink);
         plainLines.push('', 'Regards,', 'Team Mahalaxmi Enterprise');
 
@@ -2698,8 +2849,10 @@ function scheduleErpMeeting(payload) {
           whenLabel: whenLabel,
           durationMinutes: durationMinutes,
           description: description,
+          lobbyUrl: lobbyUrl,
           meetLink: meetLink,
           calendarLink: calendarLink,
+          appOrigin: appOrigin,
         });
         MailApp.sendEmail({
           to: attendees.join(','),
@@ -2790,6 +2943,7 @@ function scheduleErpMeeting(payload) {
     durationMinutes: durationMinutes,
     attendees: attendees,
     meetLink: meetLink,
+    lobbyUrl: lobbyUrl,
     calendarLink: calendarLink,
     emailSent: emailSent,
     remainingDailyQuota: emailQuotaLeft,
@@ -2837,6 +2991,7 @@ function cancelErpMeeting(eventId) {
     throw new Error('Google Calendar service is unavailable.');
   }
 
+  markMeetingLobbyCancelled_(id);
   if (typeof CacheService !== 'undefined' && typeof CacheService.getScriptCache === 'function') {
     try {
       const nextMeetEpoch = typeof Utilities !== 'undefined' ? Utilities.getUuid() : String(new Date().getTime());

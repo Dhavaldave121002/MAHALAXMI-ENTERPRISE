@@ -53,6 +53,7 @@ const AdminIntegrationsPanel = lazy(() => import('./AdminIntegrationsPanel'));
 const QuickMeetPanel = lazy(() => import('./QuickMeetPanel'));
 const InterviewHubPanel = lazy(() => import('./InterviewHubPanel'));
 const CandidateAssessmentPage = lazy(() => import('./CandidateAssessmentPage'));
+const MeetingLobbyPage = lazy(() => import('./MeetingLobbyPage'));
 
 const WORKFLOW = [
   { title: 'Purchase · Raw Material', note: 'Supplier · PO · GRN', icon: ShoppingBag, color: 'blue' },
@@ -194,7 +195,18 @@ function isSalesDashboardRole(role: string): boolean {
 export default function App() {
   const assessmentToken = useMemo(() => {
     try {
+      const pathMatch = /^\/t\/([A-Za-z0-9_-]{8,128})\/?$/.exec(window.location.pathname);
+      if (pathMatch) return pathMatch[1];
       return new URLSearchParams(window.location.search).get('assessment')?.trim() || '';
+    } catch {
+      return '';
+    }
+  }, []);
+  const meetingToken = useMemo(() => {
+    try {
+      const pathMatch = /^\/m\/([A-Za-z0-9_-]{8,128})\/?$/.exec(window.location.pathname);
+      if (pathMatch) return pathMatch[1];
+      return new URLSearchParams(window.location.search).get('meeting')?.trim() || '';
     } catch {
       return '';
     }
@@ -215,7 +227,7 @@ export default function App() {
   }, [language]);
 
   useEffect(() => {
-    if (assessmentToken) return;
+    if (assessmentToken || meetingToken) return;
     let active = true;
     getAuthBootstrap().then((result) => {
       if (!active) return;
@@ -228,7 +240,7 @@ export default function App() {
       setAuthReady(true);
     });
     return () => { active = false; };
-  }, [assessmentToken]);
+  }, [assessmentToken, meetingToken]);
 
   useEffect(() => {
     if (!accessToken) return;
@@ -379,6 +391,14 @@ export default function App() {
     return (
       <Suspense fallback={<main className="loading-screen"><div className="loading-card">Loading assessment…</div></main>}>
         <CandidateAssessmentPage token={assessmentToken} />
+      </Suspense>
+    );
+  }
+
+  if (meetingToken) {
+    return (
+      <Suspense fallback={<main className="loading-screen"><div className="loading-card">Opening Mahalaxmi meeting room…</div></main>}>
+        <MeetingLobbyPage token={meetingToken} />
       </Suspense>
     );
   }
@@ -696,31 +716,38 @@ function Overview({ bootstrap, snapshot, snapshotLoading, snapshotError, accessT
         />
       )}
 
-      <div className="dashboard-tools-stack" aria-label="Smart ERP tools">
-        <ErpAssistantPanel
-          bootstrap={bootstrap}
-          snapshot={snapshot}
-          gst={gstQuery.data}
-          pnl={profitAndLossQuery.data}
-          language={language}
-          onOpenModule={(mod) => onOpenModule(mod)}
+      <div className="dashboard-tools-section">
+        <SectionHeading
+          icon={LayoutDashboard}
+          title={translate(language, 'Smart tools')}
+          description={translate(language, 'Tap any card to open — clean, fast, one workspace.')}
         />
+        <div className="dashboard-tools-grid" aria-label="Smart ERP tools">
+          <ErpAssistantPanel
+            bootstrap={bootstrap}
+            snapshot={snapshot}
+            gst={gstQuery.data}
+            pnl={profitAndLossQuery.data}
+            language={language}
+            onOpenModule={(mod) => onOpenModule(mod)}
+          />
 
-        <Suspense fallback={null}>
-          <QuickMeetPanel accessToken={accessToken} language={language} role={bootstrap.role} />
-        </Suspense>
-
-        {bootstrap.role === 'ADMIN' && (
           <Suspense fallback={null}>
-            <InterviewHubPanel accessToken={accessToken} language={language} />
+            <QuickMeetPanel accessToken={accessToken} language={language} role={bootstrap.role} />
           </Suspense>
-        )}
 
-        {bootstrap.role === 'ADMIN' && (
-          <Suspense fallback={null}>
-            <AdminIntegrationsPanel accessToken={accessToken} language={language} />
-          </Suspense>
-        )}
+          {bootstrap.role === 'ADMIN' && (
+            <Suspense fallback={null}>
+              <InterviewHubPanel accessToken={accessToken} language={language} />
+            </Suspense>
+          )}
+
+          {bootstrap.role === 'ADMIN' && (
+            <Suspense fallback={null}>
+              <AdminIntegrationsPanel accessToken={accessToken} language={language} />
+            </Suspense>
+          )}
+        </div>
       </div>
 
       {bootstrap.role === 'ADMIN' && <section className="accounting-panel">

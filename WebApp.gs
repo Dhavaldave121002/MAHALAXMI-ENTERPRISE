@@ -34,6 +34,7 @@ function doPost(event) {
     revokeErpSession: function () { return revokeErpSession_(request.refreshToken); },
     getPublicAssessment: function () { return getPublicAssessment_(request.token); },
     submitPublicAssessment: function () { return submitPublicAssessment_(request.token, request.answers, request.tabSwitches); },
+    getPublicMeeting: function () { return getPublicMeeting_(request.token); },
   };
   if (authHandlers[action]) {
     try {

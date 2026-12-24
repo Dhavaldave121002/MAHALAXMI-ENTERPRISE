@@ -137,7 +137,8 @@ test('createInterviewAssessment creates hashed token, schedules Meet, sends bran
   assert.equal(created.questionCount, 6);
   assert.equal(created.meetLink, 'https://meet.google.com/int-view-001');
   assert.equal(created.emailSent, true);
-  assert.match(created.testUrl, /\?assessment=/);
+  assert.match(created.testUrl, /\/t\/[A-Z0-9]{10}$/);
+  assert.equal(created.difficultyMix.easy + created.difficultyMix.medium + created.difficultyMix.hard, 6);
   assert.equal(sentEmails.length, 1);
   assert.match(sentEmails[0].htmlBody, /Join Google Meet/);
   assert.match(sentEmails[0].htmlBody, /Start Assessment Test/);
@@ -219,6 +220,27 @@ test('experience levels auto-adjust question counts, pass cutoff, dynamic questi
   assert.equal(seniorRow.tabSwitches, 4);
 });
 
+test('all 10 roles including Graphic Design, HR, Customer Support, and Dispatch generate mixed Easy/Medium/Hard tests with short URLs', () => {
+  const { context } = loadInterviewSandbox();
+  for (const role of ['GRAPHIC_DESIGN', 'HR', 'CUSTOMER_SUPPORT', 'DISPATCH', 'ECOMMERCE', 'SALES', 'ACCOUNTS', 'PRODUCTION', 'STORE', 'BACK_OFFICE']) {
+    const res = context.createInterviewAssessment({
+      candidateName: `${role} Candidate`,
+      candidateEmail: `${role.toLowerCase()}@example.com`,
+      roleApplied: role,
+      experienceLevel: 'JUNIOR',
+      scheduleMeet: false,
+      sendInviteEmail: false,
+      appOrigin: 'https://mahalaxmi-enterprise-yabd.vercel.app',
+    });
+    assert.equal(res.roleApplied, role);
+    assert.equal(res.questionCount, 6);
+    assert.match(res.testUrl, /^https:\/\/mahalaxmi-enterprise-yabd\.vercel\.app\/t\/[2-9A-HJ-NP-Z]{10}$/);
+    assert.ok(res.difficultyMix.easy >= 1, `${role} must include EASY question`);
+    assert.ok(res.difficultyMix.medium >= 1, `${role} must include MEDIUM question`);
+    assert.ok(res.difficultyMix.hard >= 1, `${role} must include HARD question`);
+  }
+});
+
 test('createInterviewAssessment rejects non-admin and unsafe doc URLs', () => {
   const nonAdmin = loadInterviewSandbox({
     requireAdmin_: () => { throw new Error('Administrator access is required for this operation.'); },
@@ -240,6 +262,7 @@ test('App.tsx, InterviewHubPanel, and CandidateAssessmentPage are wired cleanly'
   const appSrc = readRepo('frontend/src/App.tsx');
   assert.match(appSrc, /CandidateAssessmentPage/);
   assert.match(appSrc, /InterviewHubPanel/);
+  assert.ok(appSrc.includes('\\/t\\/') || appSrc.includes('/t/'));
   assert.match(appSrc, /get\('assessment'\)/);
 
   const pageSrc = readRepo('frontend/src/CandidateAssessmentPage.tsx');

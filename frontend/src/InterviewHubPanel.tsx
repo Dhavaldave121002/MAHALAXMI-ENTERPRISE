@@ -46,8 +46,10 @@ type CreateAssessmentResult = {
   passCutoff?: number;
   questionCount: number;
   dynamicQuestionCount?: number;
+  difficultyMix?: { easy: number; medium: number; hard: number };
   durationMinutes: number;
   meetLink: string;
+  lobbyUrl?: string;
   docUrl: string;
   whenLabel: string;
   testUrl: string;
@@ -62,10 +64,14 @@ const EXPERIENCE_LEVELS = [
 ];
 const INTERVIEW_ROLES = [
   { key: 'SALES', label: 'Sales & B2B CRM' },
+  { key: 'ECOMMERCE', label: 'E-commerce & Marketplaces' },
+  { key: 'GRAPHIC_DESIGN', label: 'Graphic Design & Catalog' },
+  { key: 'HR', label: 'HR & Recruitment' },
   { key: 'ACCOUNTS', label: 'Accounts & GST' },
   { key: 'PRODUCTION', label: 'Production & QC' },
   { key: 'STORE', label: 'Store & Inventory' },
-  { key: 'ECOMMERCE', label: 'E-commerce & Marketplaces' },
+  { key: 'DISPATCH', label: 'Dispatch & Logistics' },
+  { key: 'CUSTOMER_SUPPORT', label: 'Customer Support & Returns' },
   { key: 'BACK_OFFICE', label: 'Back Office & Operations' },
 ];
 
@@ -274,9 +280,23 @@ export default function InterviewHubPanel({
                     <ClipboardCheck size={17} />
                     <div>
                       <b>{created.candidateName} ({created.roleApplied} · {created.experienceLevel || 'JUNIOR'}) — Ready!</b>
-                      <small>{created.questionCount} unique MCQs ({created.dynamicQuestionCount || 0} dynamic live-math) · {created.durationMinutes} min · Pass ≥ {created.passCutoff || 65}%{created.emailSent ? ' · Invite emailed!' : ''}</small>
+                      <small>
+                        {created.questionCount} unique MCQs
+                        {created.difficultyMix ? ` (Easy: ${created.difficultyMix.easy} · Med: ${created.difficultyMix.medium} · Hard: ${created.difficultyMix.hard})` : ''}
+                        {' · '}{created.durationMinutes} min · Pass ≥ {created.passCutoff || 65}%
+                        {created.emailSent ? ' · Invite emailed!' : ''}
+                      </small>
                     </div>
                   </div>
+                  {created.lobbyUrl && (
+                    <div className="meeting-link-box">
+                      <CalendarPlus size={14} />
+                      <a href={created.lobbyUrl} target="_blank" rel="noopener noreferrer">{created.lobbyUrl}</a>
+                      <button type="button" className="button secondary small" onClick={() => { void copyText(created.lobbyUrl || '', 'lobby'); }}>
+                        <Copy size={12} /> {copiedKey === 'lobby' ? 'Copied' : 'Copy Room'}
+                      </button>
+                    </div>
+                  )}
                   {created.testUrl && (
                     <div className="meeting-link-box">
                       <FileText size={14} />

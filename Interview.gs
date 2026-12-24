@@ -439,13 +439,355 @@ const INTERVIEW_QUESTION_BANK_ = {
       answer: 1,
     },
   ],
+  GRAPHIC_DESIGN: [
+    {
+      id: 'GFX-1',
+      difficulty: 'EASY',
+      prompt: 'Which image dimensions are BEST for Mahalaxmi Enterprise square product cards on Amazon, Flipkart, and ERP?',
+      options: [
+        '1500 x 1500 px (1:1 square)',
+        '1920 x 400 px (ultra-wide banner)',
+        '300 x 300 px (low-res thumbnail)',
+        '800 x 1800 px (tall strip)',
+      ],
+      answer: 0,
+    },
+    {
+      id: 'GFX-2',
+      difficulty: 'EASY',
+      prompt: 'Which color mode MUST be used when exporting a product catalog or label for commercial offset printing?',
+      options: [
+        'CMYK',
+        'RGB',
+        'Indexed GIF',
+        'WebP Animation',
+      ],
+      answer: 0,
+    },
+    {
+      id: 'GFX-3',
+      difficulty: 'MEDIUM',
+      prompt: 'Amazon rejects a main product image with promotional text "50% OFF" and a bright red starburst. Why?',
+      options: [
+        'File size was under 5 MB',
+        'Main listing images require a clean white background with no promotional badges or extra text overlays',
+        'PNG files are illegal on Amazon',
+        'Only vertical videos are allowed',
+      ],
+      answer: 1,
+    },
+    {
+      id: 'GFX-4',
+      difficulty: 'MEDIUM',
+      prompt: 'A 1500x1500 cotton roti cover photo looks stretched and cut off inside a short wide container. Best CSS/design fix?',
+      options: [
+        'Use a 1:1 square frame with object-fit: contain so full product & borders remain visible',
+        'Apply blur filter until text hides',
+        'Stretch the width to 300%',
+        'Rotate the image 45 degrees',
+      ],
+      answer: 0,
+    },
+    {
+      id: 'GFX-5',
+      difficulty: 'HARD',
+      prompt: 'A printable box sleeve measures 10 x 6 inches at 300 DPI. What EXACT pixel size (before bleed) must the canvas be?',
+      options: [
+        '1000 x 600 px',
+        '3000 x 1800 px',
+        '1500 x 900 px',
+        '6000 x 3600 px',
+      ],
+      answer: 1,
+    },
+    {
+      id: 'GFX-6',
+      difficulty: 'HARD',
+      prompt: 'You prepare 12 festival social banners in 2 hours. Best workflow to keep Mahalaxmi branding consistent without errors?',
+      options: [
+        'Draw every logo, font, and color from scratch on each file',
+        'Use a locked brand master template (approved logo, hex colors, fonts, safe margins) and export versioned PNG/JPG sets',
+        'Copy a random competitor template with their watermark',
+        'Skip proof-reading product names and prices',
+      ],
+      answer: 1,
+    },
+  ],
+  HR: [
+    {
+      id: 'HR-1',
+      difficulty: 'EASY',
+      prompt: 'A new employee joins today. Which documents/steps should HR verify during onboarding?',
+      options: [
+        'ID proof, bank details, emergency contact, signed offer letter, and ERP role access request',
+        'Only their Instagram handle',
+        'Skip all records until year-end',
+        'Share the Admin password verbally',
+      ],
+      answer: 0,
+    },
+    {
+      id: 'HR-2',
+      difficulty: 'EASY',
+      prompt: 'A candidate asks for another employee’s salary during an interview. What should HR do?',
+      options: [
+        'Open the payroll sheet and show everyone’s salary',
+        'Politely decline because employee compensation is strictly confidential, and explain the role’s offered band',
+        'Post the salary list on WhatsApp group',
+        'Guess a higher number to impress them',
+      ],
+      answer: 1,
+    },
+    {
+      id: 'HR-3',
+      difficulty: 'MEDIUM',
+      prompt: 'Two karigars disagree over piece-rate credit for a shared 120-pc bundle. Best HR action?',
+      options: [
+        'Pay both workers for 120 pcs each (240 total)',
+        'Verify the ERP bundle scan/production log with the Supervisor and resolve neutrally based on actual recorded output',
+        'Ignore both complaints permanently',
+        'Deduct the full amount from both workers',
+      ],
+      answer: 1,
+    },
+    {
+      id: 'HR-4',
+      difficulty: 'MEDIUM',
+      prompt: 'An employee resigns and leaves the company today. Most urgent security step for HR to trigger with Admin?',
+      options: [
+        'Leave their ERP login active for 6 months',
+        'Immediately deactivate/revoke their ERP user access & collect company assets while completing full-and-final records',
+        'Give their password to the next new joinee',
+        'Delete all historical audit logs linked to them',
+      ],
+      answer: 1,
+    },
+    {
+      id: 'HR-5',
+      difficulty: 'HARD',
+      prompt: 'A Sales Executive applicant scores 90% on the test but shows 6 tab switches during the 12-minute timed assessment. Best hiring decision?',
+      options: [
+        'Auto-hire immediately without an interview',
+        'Flag as REVIEW and verify genuine skill with live screen-shared scenario questions during the Google Meet interview',
+        'Delete the candidate record forever without checking',
+        'Lower the pass cutoff to 10%',
+      ],
+      answer: 1,
+    },
+    {
+      id: 'HR-6',
+      difficulty: 'HARD',
+      prompt: 'Monthly salary budget is Rs 2,50,000 for 10 staff; 1 staff takes 3 unpaid days off in a 30-day month (base salary Rs 24,000). Exact pro-rata salary?',
+      options: [
+        'Rs 24,000',
+        'Rs 21,600',
+        'Rs 22,400',
+        'Rs 20,000',
+      ],
+      answer: 1,
+    },
+  ],
+  CUSTOMER_SUPPORT: [
+    {
+      id: 'CS-1',
+      difficulty: 'EASY',
+      prompt: 'A customer messages angrily saying their roti cover zip arrived broken. Best FIRST response?',
+      options: [
+        'Blame the customer for opening the box badly',
+        'Apologize sincerely, ask for a clear photo + order number, and assure quick replacement/resolution per policy',
+        'Ignore the message for 4 days',
+        'Ask them to buy a new piece first',
+      ],
+      answer: 1,
+    },
+    {
+      id: 'CS-2',
+      difficulty: 'EASY',
+      prompt: 'Which customer data should NEVER be posted publicly in a reply or open WhatsApp group?',
+      options: [
+        'Product color options',
+        'Full home address, phone number, payment IDs, or invoice PDFs',
+        'Standard delivery window',
+        'Company support hours',
+      ],
+      answer: 1,
+    },
+    {
+      id: 'CS-3',
+      difficulty: 'MEDIUM',
+      prompt: 'A customer requests a refund BEFORE an order is shipped, and ERP shows status = PACKED (not yet dispatched). Right step?',
+      options: [
+        'Mark delivered and close the ticket',
+        'Coordinate immediately with Dispatch to hold shipment, cancel cleanly, release reserved stock, then initiate refund',
+        'Ship it anyway and ignore the ticket',
+        'Delete the order record silently',
+      ],
+      answer: 1,
+    },
+    {
+      id: 'CS-4',
+      difficulty: 'MEDIUM',
+      prompt: 'Your team resolves 45 out of 50 customer tickets within the 24-hour SLA. Exact SLA compliance rate?',
+      options: [
+        '85%',
+        '90%',
+        '95%',
+        '80%',
+      ],
+      answer: 1,
+    },
+    {
+      id: 'CS-5',
+      difficulty: 'HARD',
+      prompt: 'A repeat B2B buyer reports 18 missing pieces out of a 300-pc bulk carton. Best escalation workflow?',
+      options: [
+        'Argue without checking dispatch weight',
+        'Log formal shortage claim, cross-check packing slip, carton weight & QC log, then escalate approved replacement/credit note via Admin',
+        'Send 50 extra pcs unrecorded',
+        'Close the ticket as resolved with no reply',
+      ],
+      answer: 1,
+    },
+    {
+      id: 'CS-6',
+      difficulty: 'HARD',
+      prompt: 'A marketplace return arrives without tags and heavily used. Policy requires evidence before denying refund. Correct ERP action?',
+      options: [
+        'Approve full refund and add item to resellable stock',
+        'Upload clear unboxing photos/notes to the Return record, mark NON-RESELLABLE, and file marketplace claim within deadline',
+        'Throw the item away without logging',
+        'Edit the original sales invoice total to Rs 0',
+      ],
+      answer: 1,
+    },
+  ],
+  DISPATCH: [
+    {
+      id: 'DSP-1',
+      difficulty: 'EASY',
+      prompt: 'Before handing a parcel to the courier, which check prevents wrong-order delivery?',
+      options: [
+        'Verify order number, SKU/quantity inside, customer label/AWB scan, and sealed packaging',
+        'Guess by box color only',
+        'Skip scanning when busy',
+        'Put two orders under one barcode',
+      ],
+      answer: 0,
+    },
+    {
+      id: 'DSP-2',
+      difficulty: 'EASY',
+      prompt: 'What does AWB stand for in courier shipping?',
+      options: [
+        'Air Waybill (unique courier tracking number)',
+        'Account Warehouse Balance',
+        'Auto Weight Box',
+        'Advance Work Batch',
+      ],
+      answer: 0,
+    },
+    {
+      id: 'DSP-3',
+      difficulty: 'MEDIUM',
+      prompt: 'An order of 120 pcs is dispatched partially: 75 pcs in shipment #1. Exact remaining pending dispatch balance?',
+      options: [
+        '55 pcs',
+        '45 pcs',
+        '40 pcs',
+        '35 pcs',
+      ],
+      answer: 1,
+    },
+    {
+      id: 'DSP-4',
+      difficulty: 'MEDIUM',
+      prompt: 'Which practical step reduces courier RTO (Return to Origin) on COD orders?',
+      options: [
+        'Never confirm phone numbers or addresses',
+        'Confirm address & delivery availability before dispatch and share live tracking link promptly',
+        'Delay dispatch by 10 days',
+        'Write fake pin codes on labels',
+      ],
+      answer: 1,
+    },
+    {
+      id: 'DSP-5',
+      difficulty: 'HARD',
+      prompt: 'A carton measures 50 x 40 x 30 cm. Standard volumetric divisor is 5000. Dead weight is 8 kg. What weight will the courier BILL?',
+      options: [
+        '8 kg',
+        '10 kg',
+        '12 kg (whichever is higher between volumetric and dead weight)',
+        '15 kg',
+      ],
+      answer: 2,
+    },
+    {
+      id: 'DSP-6',
+      difficulty: 'HARD',
+      prompt: 'A courier manifest shows 28 parcels handed over, but only 26 appear scanned at pickup hub by evening. Correct immediate step?',
+      options: [
+        'Ignore the 2 missing parcels until customer complains',
+        'Flag the 2 AWB numbers against signed pickup manifest & escalate to courier hub immediately before SLA expires',
+        'Mark both orders as DELIVERED in ERP',
+        'Delete the 2 dispatch records',
+      ],
+      answer: 1,
+    },
+  ],
 };
 
 const EXPERIENCE_PROFILES_ = {
-  INTERN: { label: 'Intern / Fresher', durationMinutes: 10, passCutoff: 60, bankCount: 4, dynamicCount: 1 },
-  JUNIOR: { label: 'Junior (1-2 yrs)', durationMinutes: 12, passCutoff: 65, bankCount: 4, dynamicCount: 2 },
-  EXPERIENCED: { label: 'Experienced (3+ yrs)', durationMinutes: 15, passCutoff: 75, bankCount: 5, dynamicCount: 3 },
+  INTERN: { label: 'Intern / Fresher', durationMinutes: 10, passCutoff: 60, bankCount: 4, dynamicCount: 1, easyTarget: 2, mediumTarget: 2, hardTarget: 0 },
+  JUNIOR: { label: 'Junior (1-2 yrs)', durationMinutes: 12, passCutoff: 65, bankCount: 4, dynamicCount: 2, easyTarget: 2, mediumTarget: 1, hardTarget: 1 },
+  EXPERIENCED: { label: 'Experienced (3+ yrs)', durationMinutes: 15, passCutoff: 75, bankCount: 5, dynamicCount: 3, easyTarget: 1, mediumTarget: 2, hardTarget: 2 },
 };
+
+function generateShortCode_(length) {
+  const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const seed = (Utilities.getUuid() || '') + ':' + Date.now() + ':' + Math.random();
+  const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, seed);
+  let out = '';
+  for (let i = 0; i < (length || 10); i += 1) {
+    const raw = digest[i % digest.length];
+    const byteVal = raw < 0 ? raw + 256 : raw;
+    out += alphabet.charAt(byteVal % alphabet.length);
+  }
+  return out;
+}
+
+function inferQuestionDifficulty_(q, index, total) {
+  if (q && (q.difficulty === 'EASY' || q.difficulty === 'MEDIUM' || q.difficulty === 'HARD')) {
+    return q.difficulty;
+  }
+  if (index < 2) return 'EASY';
+  if (index >= total - 2) return 'HARD';
+  return 'MEDIUM';
+}
+
+function selectBalancedBankQuestions_(questions, levelProfile, seedText) {
+  const tagged = questions.map(function (q, idx) {
+    return { q: q, diff: inferQuestionDifficulty_(q, idx, questions.length) };
+  });
+  const easy = deterministicShuffle_(tagged.filter(function (t) { return t.diff === 'EASY'; }), seedText + ':E');
+  const med = deterministicShuffle_(tagged.filter(function (t) { return t.diff === 'MEDIUM'; }), seedText + ':M');
+  const hard = deterministicShuffle_(tagged.filter(function (t) { return t.diff === 'HARD'; }), seedText + ':H');
+
+  const picked = []
+    .concat(easy.slice(0, levelProfile.easyTarget || 1))
+    .concat(med.slice(0, levelProfile.mediumTarget || 2))
+    .concat(hard.slice(0, levelProfile.hardTarget || 1));
+
+  const used = {};
+  picked.forEach(function (t) { used[t.q.id] = true; });
+  const extras = deterministicShuffle_(tagged.filter(function (t) { return !used[t.q.id]; }), seedText + ':X');
+  while (picked.length < levelProfile.bankCount && extras.length) {
+    picked.push(extras.shift());
+  }
+  return picked.slice(0, levelProfile.bankCount).map(function (t) {
+    return Object.assign({}, t.q, { difficulty: t.diff });
+  });
+}
 
 function randomInt_(min, max) {
   return min + Math.floor(Math.random() * (max - min + 1));
@@ -588,6 +930,157 @@ function generateDynamicQuestions_(roleKey, levelKey) {
         answer: 0,
       };
     });
+  } else if (roleKey === 'GRAPHIC_DESIGN') {
+    generators.push(function () {
+      const wIn = randomInt_(4, 12);
+      const hIn = randomInt_(3, 8);
+      const dpi = [150, 300][randomInt_(0, 1)];
+      const wPx = wIn * dpi;
+      const hPx = hIn * dpi;
+      return {
+        id: uid('DPI'),
+        prompt: 'A printed label measures ' + wIn + ' x ' + hIn + ' inches at ' + dpi + ' DPI (no bleed). Exact pixel canvas size?',
+        options: [
+          wPx + ' x ' + hPx + ' px',
+          (wPx * 2) + ' x ' + (hPx * 2) + ' px',
+          Math.round(wPx / 2) + ' x ' + Math.round(hPx / 2) + ' px',
+          (wIn * 72) + ' x ' + (hIn * 72) + ' px',
+        ],
+        answer: 0,
+      };
+    });
+    generators.push(function () {
+      const orig = [1500, 2000, 2400][randomInt_(0, 2)];
+      const pct = [20, 40, 50][randomInt_(0, 2)];
+      const resized = Math.round(orig * (1 - pct / 100));
+      return {
+        id: uid('RSZ'),
+        prompt: 'A square master product photo is ' + orig + ' x ' + orig + ' px. You downscale it by ' + pct + '% for web thumbnail. Exact new size?',
+        options: [
+          resized + ' x ' + resized + ' px',
+          Math.round(orig * pct / 100) + ' x ' + orig + ' px',
+          (resized + 100) + ' x ' + (resized + 100) + ' px',
+          Math.round(resized * 0.8) + ' x ' + Math.round(resized * 0.8) + ' px',
+        ],
+        answer: 0,
+      };
+    });
+    generators.push(function () {
+      const banners = randomInt_(8, 16);
+      const minsEach = [10, 15, 20][randomInt_(0, 2)];
+      const totalMins = banners * minsEach;
+      return {
+        id: uid('SLA'),
+        prompt: 'You have ' + banners + ' marketplace images to export at ' + minsEach + ' min each. Exact total time needed (in minutes)?',
+        options: buildNumericOptions_(totalMins, [minsEach, -minsEach, minsEach * 2], '', ' min'),
+        answer: 0,
+      };
+    });
+  } else if (roleKey === 'HR') {
+    generators.push(function () {
+      const salary = randomInt_(15, 36) * 1000;
+      const absentDays = randomInt_(2, 5);
+      const net = Math.round(salary * ((30 - absentDays) / 30));
+      return {
+        id: uid('SAL'),
+        prompt: 'Monthly salary is Rs ' + salary.toLocaleString('en-IN') + ' (30-day basis). Employee has ' + absentDays + ' unpaid leave day(s). Exact pro-rata salary?',
+        options: buildNumericOptions_(net, [Math.round(salary / 30), -Math.round(salary / 30), 1000], 'Rs '),
+        answer: 0,
+      };
+    });
+    generators.push(function () {
+      const applicants = randomInt_(20, 50);
+      const pct = [20, 25, 30][randomInt_(0, 2)];
+      const shortlisted = Math.round(applicants * pct / 100);
+      return {
+        id: uid('SHRT'),
+        prompt: 'Out of ' + applicants + ' applicants, ' + pct + '% cleared the online assessment test. Exact shortlisted count?',
+        options: buildNumericOptions_(shortlisted, [2, -2, 4], '', ' candidates'),
+        answer: 0,
+      };
+    });
+    generators.push(function () {
+      const staff = randomInt_(10, 25);
+      const rate = randomInt_(4, 8) * 100;
+      const total = staff * rate;
+      return {
+        id: uid('OT'),
+        prompt: staff + ' workers each worked overtime earning Rs ' + rate + ' extra this week. Exact total weekly overtime payout?',
+        options: buildNumericOptions_(total, [rate, -rate, rate * 2], 'Rs '),
+        answer: 0,
+      };
+    });
+  } else if (roleKey === 'CUSTOMER_SUPPORT') {
+    generators.push(function () {
+      const total = [20, 40, 50][randomInt_(0, 2)];
+      const missed = randomInt_(2, 6);
+      const pct = Math.round(((total - missed) / total) * 100);
+      return {
+        id: uid('CSAT'),
+        prompt: 'Support team closed ' + (total - missed) + ' out of ' + total + ' tickets within 24-hour SLA. Exact SLA %?',
+        options: buildNumericOptions_(pct, [5, -5, 10], '', '%'),
+        answer: 0,
+      };
+    });
+    generators.push(function () {
+      const orderVal = randomInt_(6, 15) * 100;
+      const qty = randomInt_(3, 6);
+      const missing = randomInt_(1, 2);
+      const refund = Math.round((orderVal / qty) * missing);
+      return {
+        id: uid('REF'),
+        prompt: 'Order of ' + qty + ' identical sets totaled Rs ' + orderVal + '. Customer received ' + missing + ' damaged set(s). Exact pro-rata refund?',
+        options: buildNumericOptions_(refund, [Math.round(orderVal / qty), 50, -50], 'Rs '),
+        answer: 0,
+      };
+    });
+    generators.push(function () {
+      const shipped = randomInt_(10, 20) * 10;
+      const rtoPct = [5, 10, 15][randomInt_(0, 2)];
+      const rtoCount = Math.round(shipped * rtoPct / 100);
+      return {
+        id: uid('RTO'),
+        prompt: shipped + ' COD orders were dispatched this week and ' + rtoPct + '% returned as RTO. Exact RTO parcel count?',
+        options: buildNumericOptions_(rtoCount, [5, -5, 10], '', ' parcels'),
+        answer: 0,
+      };
+    });
+  } else if (roleKey === 'DISPATCH') {
+    generators.push(function () {
+      const l = [40, 50, 60][randomInt_(0, 2)];
+      const w = [25, 40][randomInt_(0, 1)];
+      const h = [20, 25, 30][randomInt_(0, 2)];
+      const volWt = (l * w * h) / 5000;
+      const deadWt = Math.max(2, Math.floor(volWt - randomInt_(1, 3)));
+      return {
+        id: uid('VOL'),
+        prompt: 'Carton is ' + l + ' x ' + w + ' x ' + h + ' cm (divisor 5000). Dead weight is ' + deadWt + ' kg. Exact courier BILLABLE weight?',
+        options: buildNumericOptions_(volWt, [deadWt - volWt, 2, -1], '', ' kg'),
+        answer: 0,
+      };
+    });
+    generators.push(function () {
+      const ord = randomInt_(10, 20) * 10;
+      const sent = randomInt_(4, 8) * 10;
+      const rem = ord - sent;
+      return {
+        id: uid('PDSP'),
+        prompt: 'Order requires ' + ord + ' pcs. Partial shipment #1 dispatched ' + sent + ' pcs. Exact remaining pending dispatch?',
+        options: buildNumericOptions_(rem, [10, -10, 20], '', ' pcs'),
+        answer: 0,
+      };
+    });
+    generators.push(function () {
+      const handed = randomInt_(25, 50);
+      const unscan = randomInt_(2, 5);
+      const ok = handed - unscan;
+      return {
+        id: uid('AWB'),
+        prompt: 'Signed pickup manifest lists ' + handed + ' parcels, but ' + unscan + ' AWBs are missing hub scan. Exact scanned parcels?',
+        options: buildNumericOptions_(ok, [unscan, -unscan, 1], '', ' parcels'),
+        answer: 0,
+      };
+    });
   } else {
     generators.push(function () {
       const onHand = randomInt_(6, 14) * 10;
@@ -695,6 +1188,18 @@ function getQuestionsForRole_(roleKey) {
   if (normalized.indexOf('BACK') === 0 || normalized.indexOf('OFFICE') === 0) {
     return { roleKey: 'BACK_OFFICE', questions: INTERVIEW_QUESTION_BANK_.BACK_OFFICE };
   }
+  if (normalized.indexOf('GRAPH') === 0 || normalized.indexOf('DESIGN') !== -1) {
+    return { roleKey: 'GRAPHIC_DESIGN', questions: INTERVIEW_QUESTION_BANK_.GRAPHIC_DESIGN };
+  }
+  if (normalized === 'HR' || normalized.indexOf('HR_') === 0 || normalized.indexOf('HUMAN') !== -1 || normalized.indexOf('RECRUIT') !== -1) {
+    return { roleKey: 'HR', questions: INTERVIEW_QUESTION_BANK_.HR };
+  }
+  if (normalized.indexOf('SUPPORT') !== -1 || normalized.indexOf('SERVICE') !== -1 || normalized.indexOf('CUSTOMER') !== -1) {
+    return { roleKey: 'CUSTOMER_SUPPORT', questions: INTERVIEW_QUESTION_BANK_.CUSTOMER_SUPPORT };
+  }
+  if (normalized.indexOf('DISPATCH') !== -1 || normalized.indexOf('LOGIST') !== -1 || normalized.indexOf('PACK') !== -1) {
+    return { roleKey: 'DISPATCH', questions: INTERVIEW_QUESTION_BANK_.DISPATCH };
+  }
   return { roleKey: 'SALES', questions: INTERVIEW_QUESTION_BANK_.SALES };
 }
 
@@ -753,6 +1258,9 @@ function buildInterviewInviteHtml_(details) {
   }).join('');
 
   const buttons = [];
+  if (safeHttpsUrl_(details.lobbyUrl)) {
+    buttons.push('<a href="' + escapeEmailHtml_(safeHttpsUrl_(details.lobbyUrl)) + '" style="display:inline-block;padding:11px 18px;border-radius:8px;background:#092d60;color:#fff;text-decoration:none;font-weight:700;font-size:13px;margin:4px 8px 4px 0">Open Meeting Room</a>');
+  }
   if (meetUrl) {
     buttons.push('<a href="' + escapeEmailHtml_(meetUrl) + '" style="display:inline-block;padding:11px 18px;border-radius:8px;background:#17764b;color:#fff;text-decoration:none;font-weight:700;font-size:13px;margin:4px 8px 4px 0">Join Google Meet</a>');
   }
@@ -763,11 +1271,15 @@ function buildInterviewInviteHtml_(details) {
     buttons.push('<a href="' + escapeEmailHtml_(docUrl) + '" style="display:inline-block;padding:11px 16px;border-radius:8px;background:#edf4ff;border:1px solid #b9d3f2;color:#092d60;text-decoration:none;font-weight:700;font-size:13px;margin:4px 0">Open Interview Doc</a>');
   }
 
+  const headerHtml = typeof buildBrandedEmailHeader_ === 'function'
+    ? buildBrandedEmailHeader_(details.appOrigin, 'Interview & Assessment Invitation', 'MAHALAXMI ENTERPRISE · HIRING')
+    : ('<div style="background:linear-gradient(105deg,#082958,#184d86);color:#fff;padding:18px 22px">'
+      + '<div style="font-size:11px;letter-spacing:1.4px;opacity:.85;font-weight:700">MAHALAXMI ENTERPRISE · HIRING</div>'
+      + '<div style="font-size:18px;font-weight:700;margin-top:4px">Interview & Assessment Invitation</div></div>');
+
   return '<div style="font-family:Arial,sans-serif;background:#f3f6fa;padding:18px">'
     + '<div style="max-width:600px;margin:0 auto;background:#fff;border:1px solid #dfe6ef;border-radius:12px;overflow:hidden">'
-    + '<div style="background:linear-gradient(105deg,#082958,#184d86);color:#fff;padding:18px 22px">'
-    + '<div style="font-size:11px;letter-spacing:1.4px;opacity:.85;font-weight:700">MAHALAXMI ENTERPRISE · HIRING</div>'
-    + '<div style="font-size:18px;font-weight:700;margin-top:4px">Interview & Assessment Invitation</div></div>'
+    + headerHtml
     + '<div style="padding:20px 22px;color:#172d4a;font-size:13px;line-height:1.55">'
     + '<p style="margin:0 0 12px">Hello <strong>' + escapeEmailHtml_(details.candidateName) + '</strong>,</p>'
     + '<p style="margin:0 0 14px">Thank you for your interest in joining <strong>Mahalaxmi Enterprise</strong>. Below are your interview and practical assessment details:</p>'
@@ -804,15 +1316,22 @@ function createInterviewAssessment(payload) {
   const scheduleMeet = payload.scheduleMeet !== false && Boolean(payload.interviewAt);
   const sendInviteEmail = payload.sendInviteEmail !== false;
 
-  const rawToken = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+  const rawToken = generateShortCode_(10);
   const tokenHash = hashAssessmentToken_(rawToken);
-  const testUrl = baseUrl ? (baseUrl.replace(/\/+$/, '') + '/?assessment=' + encodeURIComponent(rawToken)) : '';
+  const testUrl = baseUrl ? (baseUrl.replace(/\/+$/, '') + '/t/' + encodeURIComponent(rawToken)) : '';
 
-  const pickedBank = deterministicShuffle_(rolePack.questions, rawToken).slice(0, levelProfile.bankCount);
-  const generatedList = generateDynamicQuestions_(rolePack.roleKey, experienceLevel);
+  const pickedBank = selectBalancedBankQuestions_(rolePack.questions, levelProfile, rawToken);
+  const generatedList = generateDynamicQuestions_(rolePack.roleKey, experienceLevel).map(function (gq, idx) {
+    return Object.assign({}, gq, { difficulty: idx === 0 ? 'MEDIUM' : 'HARD' });
+  });
   const generatedMap = {};
   generatedList.forEach(function (gq) { generatedMap[gq.id] = gq; });
   const shuffledQuestions = deterministicShuffle_(pickedBank.concat(generatedList), rawToken + ':all');
+  const difficultyMix = shuffledQuestions.reduce(function (acc, q) {
+    const d = q.difficulty === 'EASY' ? 'easy' : (q.difficulty === 'HARD' ? 'hard' : 'medium');
+    acc[d] += 1;
+    return acc;
+  }, { easy: 0, medium: 0, hard: 0 });
   const questionIds = shuffledQuestions.map(function (q) { return q.id; });
   const optionOrders = {};
   shuffledQuestions.forEach(function (q) {
@@ -821,6 +1340,7 @@ function createInterviewAssessment(payload) {
   });
 
   let meetLink = '';
+  let lobbyUrl = '';
   let calendarLink = '';
   let whenLabel = '';
   let meetNote = '';
@@ -834,11 +1354,14 @@ function createInterviewAssessment(payload) {
       description: 'Interview for ' + rolePack.roleKey + ' role.'
         + (docUrl ? '\nResume / Doc: ' + docUrl : '')
         + (testUrl ? '\nAssessment Link: ' + testUrl : ''),
+      docUrl: docUrl,
+      appOrigin: baseUrl,
       createMeetLink: true,
       sendConfirmationEmail: false,
       updateFollowup: false,
     });
     meetLink = meetResult.meetLink || '';
+    lobbyUrl = meetResult.lobbyUrl || '';
     calendarLink = meetResult.calendarLink || '';
     whenLabel = meetResult.whenLabel || '';
     meetNote = meetResult.meetNote || '';
@@ -912,9 +1435,11 @@ function createInterviewAssessment(payload) {
             roleApplied: rolePack.roleKey,
             whenLabel: whenLabel,
             durationMinutes: durationMinutes,
+            lobbyUrl: lobbyUrl,
             meetLink: meetLink,
             docUrl: docUrl,
             testUrl: testUrl,
+            appOrigin: baseUrl,
           }),
           name: 'Mahalaxmi Enterprise',
         });
@@ -945,7 +1470,9 @@ function createInterviewAssessment(payload) {
     durationMinutes: durationMinutes,
     questionCount: questionIds.length,
     dynamicQuestionCount: generatedList.length,
+    difficultyMix: difficultyMix,
     meetLink: meetLink,
+    lobbyUrl: lobbyUrl,
     calendarLink: calendarLink,
     docUrl: docUrl,
     whenLabel: whenLabel,
@@ -1002,7 +1529,7 @@ function listInterviewAssessments() {
 
 function getPublicAssessment_(rawToken) {
   const token = String(rawToken || '').trim();
-  if (!token || token.length < 24 || token.length > 128) {
+  if (!token || !/^[A-Za-z0-9_-]{8,128}$/.test(token)) {
     throw new Error('This assessment link is invalid.');
   }
   const sheet = ensureInterviewSheet_();
@@ -1053,7 +1580,7 @@ function getPublicAssessment_(rawToken) {
 
 function submitPublicAssessment_(rawToken, answers, tabSwitches) {
   const token = String(rawToken || '').trim();
-  if (!token || token.length < 24 || token.length > 128) {
+  if (!token || !/^[A-Za-z0-9_-]{8,128}$/.test(token)) {
     throw new Error('This assessment link is invalid.');
   }
   const lock = LockService.getScriptLock();

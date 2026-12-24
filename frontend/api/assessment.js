@@ -40,10 +40,10 @@ export default async function handler(req, res) {
 
   const action = String(req.body?.action || '');
   const token = String(req.body?.token || '').trim();
-  if (action !== 'getPublicAssessment' && action !== 'submitPublicAssessment') {
+  if (action !== 'getPublicAssessment' && action !== 'submitPublicAssessment' && action !== 'getPublicMeeting') {
     return res.status(400).json({ error: 'Unsupported assessment action.' });
   }
-  if (!token || token.length < 24 || token.length > 128) {
+  if (!token || !/^[A-Za-z0-9_-]{8,128}$/.test(token)) {
     return res.status(400).json({ error: 'Invalid assessment token.' });
   }
 
