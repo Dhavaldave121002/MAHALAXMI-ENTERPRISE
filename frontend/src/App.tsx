@@ -530,6 +530,7 @@ export default function App() {
 
         {bootstrap && (
           <ErpAssistantPanel
+            accessToken={accessToken}
             bootstrap={bootstrap}
             snapshot={snapshot}
             language={language}
@@ -778,6 +779,7 @@ function Overview({ bootstrap, snapshot, snapshotLoading, snapshotError, accessT
             />
             <div className="dashboard-tools-grid" aria-label="Smart ERP tools">
               <ErpAssistantPanel
+                accessToken={accessToken}
                 bootstrap={bootstrap}
                 snapshot={snapshot}
                 gst={gstQuery.data}

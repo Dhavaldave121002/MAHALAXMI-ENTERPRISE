@@ -1,5 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { ArrowRight, ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
+import { callErp, newIdempotencyKey } from './api';
 import { translate, type UiLanguage } from './i18n';
 import type { Bootstrap, DashboardSnapshot, GstSummary, MonthlyProfitAndLoss } from './types';
 
@@ -276,6 +277,7 @@ function detectIntent(query: string): PresetKey | null {
 }
 
 export default function ErpAssistantPanel({
+  accessToken,
   bootstrap,
   snapshot,
   gst,
@@ -284,6 +286,7 @@ export default function ErpAssistantPanel({
   onOpenModule,
   floating = false,
 }: {
+  accessToken?: string;
   bootstrap: Bootstrap;
   snapshot?: DashboardSnapshot;
   gst?: GstSummary;
@@ -296,6 +299,74 @@ export default function ErpAssistantPanel({
   const [input, setInput] = useState('');
   const [activeKey, setActiveKey] = useState<PresetKey | null>(null);
   const [unmatched, setUnmatched] = useState(false);
+  const [qCustomer, setQCustomer] = useState('');
+  const [qPhone, setQPhone] = useState('');
+  const [qTitle, setQTitle] = useState('');
+  const [qQty, setQQty] = useState('1');
+  const [qAmount, setQAmount] = useState('');
+  const [qNotes, setQNotes] = useState('');
+  const [savingAction, setSavingAction] = useState(false);
+  const [saveFeedback, setSaveFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const isActionKey =
+    activeKey === 'book_order' ||
+    activeKey === 'add_lead' ||
+    activeKey === 'add_expense' ||
+    activeKey === 'daily_report' ||
+    activeKey === 'create_task';
+
+  async function handleQuickSave(e: FormEvent) {
+    e.preventDefault();
+    if (!accessToken || !activeKey || !answer?.actionModule) return;
+    setSavingAction(true);
+    setSaveFeedback(null);
+    try {
+      const data: Record<string, string | number> = {};
+      if (activeKey === 'book_order') {
+        data.customer_name = qCustomer.trim() || 'Walk-in Customer';
+        if (qPhone.trim()) data.phone = qPhone.trim();
+        data.product_name = qTitle.trim() || 'Standard Order';
+        data.quantity = Number(qQty) || 1;
+        if (qAmount.trim()) data.total_amount = Number(qAmount) || 0;
+        if (qNotes.trim()) data.notes = qNotes.trim();
+      } else if (activeKey === 'add_lead') {
+        data.name = qCustomer.trim() || 'New Lead';
+        if (qPhone.trim()) data.phone = qPhone.trim();
+        if (qNotes.trim()) data.notes = qNotes.trim();
+        data.status = 'New';
+      } else if (activeKey === 'add_expense') {
+        data.title = qTitle.trim() || 'General Expense';
+        data.amount = Number(qAmount) || 0;
+        if (qNotes.trim()) data.notes = qNotes.trim();
+      } else if (activeKey === 'daily_report') {
+        data.summary = qTitle.trim() || qNotes.trim() || 'Daily work completed';
+        if (qNotes.trim()) data.notes = qNotes.trim();
+      } else if (activeKey === 'create_task') {
+        data.title = qTitle.trim() || 'New Task';
+        if (qNotes.trim()) data.description = qNotes.trim();
+        data.status = 'Pending';
+      }
+      await callErp(accessToken, 'saveRecord', [{
+        sheetName: answer.actionModule,
+        data,
+        idempotencyKey: newIdempotencyKey(),
+      }]);
+      setSaveFeedback({ ok: true, text: translate(language, 'Saved directly to ERP!') });
+      setQCustomer('');
+      setQPhone('');
+      setQTitle('');
+      setQQty('1');
+      setQAmount('');
+      setQNotes('');
+    } catch (err) {
+      setSaveFeedback({
+        ok: false,
+        text: err instanceof Error ? err.message : translate(language, 'Could not save record.'),
+      });
+    } finally {
+      setSavingAction(false);
+    }
+  }
 
   const presets = useMemo(() => {
     const canOpen = (mod: string) => bootstrap.modules.includes(mod);
@@ -423,6 +494,65 @@ export default function ErpAssistantPanel({
                 >
                   {answer.actionLabel} <ArrowRight size={13} />
                 </button>
+              )}
+              {isActionKey && answer.actionModule && accessToken && (
+                <form className="assistant-form" style={{ marginTop: 10, flexDirection: 'column', alignItems: 'stretch', gap: 6 }} onSubmit={handleQuickSave}>
+                  {(activeKey === 'book_order' || activeKey === 'add_lead') && (
+                    <input
+                      type="text"
+                      value={qCustomer}
+                      onChange={(e) => setQCustomer(e.target.value)}
+                      placeholder={translate(language, 'Customer / Party name')}
+                      required
+                    />
+                  )}
+                  {(activeKey === 'book_order' || activeKey === 'add_lead') && (
+                    <input
+                      type="text"
+                      value={qPhone}
+                      onChange={(e) => setQPhone(e.target.value)}
+                      placeholder={translate(language, 'Phone number')}
+                    />
+                  )}
+                  {(activeKey === 'book_order' || activeKey === 'add_expense' || activeKey === 'daily_report' || activeKey === 'create_task') && (
+                    <input
+                      type="text"
+                      value={qTitle}
+                      onChange={(e) => setQTitle(e.target.value)}
+                      placeholder={
+                        activeKey === 'book_order'
+                          ? translate(language, 'Product / Item name')
+                          : activeKey === 'daily_report'
+                            ? translate(language, 'Today work summary')
+                            : translate(language, 'Title / Description')
+                      }
+                      required
+                    />
+                  )}
+                  {activeKey === 'book_order' && (
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <input type="number" min={1} value={qQty} onChange={(e) => setQQty(e.target.value)} placeholder="Qty" />
+                      <input type="number" min={0} value={qAmount} onChange={(e) => setQAmount(e.target.value)} placeholder="Amount ₹" />
+                    </div>
+                  )}
+                  {activeKey === 'add_expense' && (
+                    <input type="number" min={0} value={qAmount} onChange={(e) => setQAmount(e.target.value)} placeholder="Amount ₹" required />
+                  )}
+                  <input
+                    type="text"
+                    value={qNotes}
+                    onChange={(e) => setQNotes(e.target.value)}
+                    placeholder={translate(language, 'Notes (optional)')}
+                  />
+                  <button type="submit" className="button primary compact" disabled={savingAction}>
+                    {savingAction ? translate(language, 'Saving...') : translate(language, 'Save Now')}
+                  </button>
+                  {saveFeedback && (
+                    <div style={{ fontSize: 12, fontWeight: 600, color: saveFeedback.ok ? '#15803d' : '#b91c1c' }}>
+                      {saveFeedback.text}
+                    </div>
+                  )}
+                </form>
               )}
             </div>
           )}
