@@ -671,6 +671,11 @@ tbody tr:hover { background: #fbfdff; }
 .meet-hub-panel { margin: 0; padding: 0; border-color: #d4e2f2; }
 .admin-view-tabs { display: flex; flex-wrap: wrap; gap: 7px; margin: 0 0 14px; }
 .admin-view-tabs .assistant-chip { min-height: 36px; padding: 7px 14px; font-size: 11px; }
+.assistant-floating-wrap { position: fixed; right: 18px; bottom: 18px; z-index: 40; max-width: calc(100vw - 24px); }
+.assistant-fab { display: inline-flex; align-items: center; gap: 8px; min-height: 46px; padding: 10px 16px; border: 1px solid #1e5ea3; border-radius: 999px; background: linear-gradient(120deg, #092d60, #1762ad); color: #fff; font-size: 12px; font-weight: 700; box-shadow: 0 12px 30px rgb(9 45 96 / 28%); }
+.assistant-fab:hover { transform: translateY(-2px); box-shadow: 0 16px 34px rgb(9 45 96 / 34%); }
+.assistant-fab-dot { width: 9px; height: 9px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 3px rgb(34 197 94 / 30%); flex: none; }
+.assistant-floating-drawer { width: min(400px, calc(100vw - 24px)); max-height: 75vh; overflow-y: auto; margin: 0; box-shadow: 0 20px 50px rgb(9 35 72 / 26%); border-color: #9dc0e6; }
 .dashboard-tools-section { margin: 16px 0 0; }
 .dashboard-tools-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; align-items: stretch; }
 .dashboard-tools-grid .assistant-panel { margin: 0; display: flex; flex-direction: column; border-color: #dce6f2; transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease; }

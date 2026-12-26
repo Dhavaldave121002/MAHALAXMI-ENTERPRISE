@@ -528,6 +528,16 @@ export default function App() {
           </>
         )}
 
+        {bootstrap && (
+          <ErpAssistantPanel
+            bootstrap={bootstrap}
+            snapshot={snapshot}
+            language={language}
+            onOpenModule={showModule}
+            floating
+          />
+        )}
+
         {bootstrap && snapshotQuery.isError && page !== 'overview' && (
           <div className="inline-error">{translate(language, 'Dashboard summary is unavailable; module records remain independently accessible.')}</div>
         )}

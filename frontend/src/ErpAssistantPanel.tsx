@@ -205,6 +205,7 @@ export default function ErpAssistantPanel({
   pnl,
   language,
   onOpenModule,
+  floating = false,
 }: {
   bootstrap: Bootstrap;
   snapshot?: DashboardSnapshot;
@@ -212,6 +213,7 @@ export default function ErpAssistantPanel({
   pnl?: MonthlyProfitAndLoss;
   language: UiLanguage;
   onOpenModule: (moduleName: string) => void;
+  floating?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
@@ -250,8 +252,28 @@ export default function ErpAssistantPanel({
     setActiveKey(intent);
   }
 
+  if (floating && !open) {
+    return (
+      <div className="assistant-floating-wrap">
+        <button
+          type="button"
+          className="assistant-fab"
+          onClick={() => setOpen(true)}
+          aria-label={translate(language, 'Open ERP Bot')}
+        >
+          <span className="assistant-fab-dot" aria-hidden="true" />
+          <Sparkles size={16} aria-hidden="true" />
+          <span>{translate(language, 'ERP Bot')}</span>
+        </button>
+      </div>
+    );
+  }
+
   return (
-    <section className="assistant-panel" aria-label="Read-only ERP smart assistant">
+    <section
+      className={floating ? 'assistant-panel assistant-floating-drawer' : 'assistant-panel'}
+      aria-label="Read-only ERP smart assistant"
+    >
       <button
         type="button"
         className="assistant-toggle"
