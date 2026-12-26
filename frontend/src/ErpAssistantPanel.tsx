@@ -478,6 +478,13 @@ export default function ErpAssistantPanel({
   function runQuery(raw: string) {
     const trimmed = raw.trim();
     if (!trimmed) return;
+    if (/^(hi|hy|hii|hello|hey|namaste|kem cho|help)$/i.test(trimmed)) {
+      setMatchedModule(null);
+      setActiveKey(null);
+      setUnmatched(false);
+      setAiReply('Namaste! Main aapka Mahalaxmi ERP Bot hoon. Aap upar ke buttons (Owner Brief, Book Order, Add Lead, Add Expense, Create Task, Add Employee) ya Mic (🎙️) se kuch bhi kar sakte hain!');
+      return;
+    }
     const intent = detectIntent(trimmed);
     if (intent) {
       setMatchedModule(null);
