@@ -305,6 +305,8 @@ export default function ErpAssistantPanel({
   const [qQty, setQQty] = useState('1');
   const [qAmount, setQAmount] = useState('');
   const [qNotes, setQNotes] = useState('');
+  const [qChannel, setQChannel] = useState('B2B');
+  const [cart, setCart] = useState<Array<{ name: string; qty: number; amount: number }>>([]);
   const [savingAction, setSavingAction] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -323,11 +325,17 @@ export default function ErpAssistantPanel({
     try {
       const data: Record<string, string | number> = {};
       if (activeKey === 'book_order') {
+        const items = cart.length > 0
+          ? cart
+          : [{ name: qTitle.trim() || 'Standard Order', qty: Number(qQty) || 1, amount: Number(qAmount) || 0 }];
+        const totalQty = items.reduce((s, it) => s + it.qty, 0);
+        const totalAmt = items.reduce((s, it) => s + it.amount, 0);
         data.customer_name = qCustomer.trim() || 'Walk-in Customer';
         if (qPhone.trim()) data.phone = qPhone.trim();
-        data.product_name = qTitle.trim() || 'Standard Order';
-        data.quantity = Number(qQty) || 1;
-        if (qAmount.trim()) data.total_amount = Number(qAmount) || 0;
+        data.channel = qChannel;
+        data.product_name = items.map((it) => `${it.name} x${it.qty}`).join(', ');
+        data.quantity = totalQty;
+        data.total_amount = totalAmt;
         if (qNotes.trim()) data.notes = qNotes.trim();
       } else if (activeKey === 'add_lead') {
         data.name = qCustomer.trim() || 'New Lead';
@@ -358,6 +366,7 @@ export default function ErpAssistantPanel({
       setQQty('1');
       setQAmount('');
       setQNotes('');
+      setCart([]);
     } catch (err) {
       setSaveFeedback({
         ok: false,
@@ -514,6 +523,15 @@ export default function ErpAssistantPanel({
                       />
                     </div>
                   )}
+                  {activeKey === 'book_order' && (
+                    <select value={qChannel} onChange={(e) => setQChannel(e.target.value)} aria-label="Order Channel">
+                      <option value="B2B">B2B Order</option>
+                      <option value="D2C">D2C / Website</option>
+                      <option value="Amazon">Amazon</option>
+                      <option value="Flipkart">Flipkart</option>
+                      <option value="Meesho">Meesho</option>
+                    </select>
+                  )}
                   {(activeKey === 'book_order' || activeKey === 'add_expense' || activeKey === 'daily_report' || activeKey === 'create_task') && (
                     <input
                       type="text"
@@ -526,14 +544,46 @@ export default function ErpAssistantPanel({
                             ? translate(language, 'Today work summary')
                             : translate(language, 'Title / Description')
                       }
-                      required
+                      required={activeKey !== 'book_order' || cart.length === 0}
                     />
                   )}
                   {activeKey === 'book_order' && (
-                    <div className="assistant-quick-row">
-                      <input type="number" min={1} value={qQty} onChange={(e) => setQQty(e.target.value)} placeholder="Qty" />
-                      <input type="number" min={0} value={qAmount} onChange={(e) => setQAmount(e.target.value)} placeholder="Amount ₹" />
-                    </div>
+                    <>
+                      <div className="assistant-quick-row">
+                        <input type="number" min={1} value={qQty} onChange={(e) => setQQty(e.target.value)} placeholder="Qty" />
+                        <input type="number" min={0} value={qAmount} onChange={(e) => setQAmount(e.target.value)} placeholder="Amount ₹" />
+                      </div>
+                      <button
+                        type="button"
+                        className="button secondary compact"
+                        onClick={() => {
+                          if (!qTitle.trim()) return;
+                          setCart((prev) => [...prev, { name: qTitle.trim(), qty: Number(qQty) || 1, amount: Number(qAmount) || 0 }]);
+                          setQTitle('');
+                          setQQty('1');
+                          setQAmount('');
+                        }}
+                      >
+                        + {translate(language, 'Add to Cart')}
+                      </button>
+                      {cart.length > 0 && (
+                        <div className="assistant-cart-list">
+                          {cart.map((item, idx) => (
+                            <div key={`${item.name}-${idx}`} className="assistant-cart-item">
+                              <span>{item.name} × {item.qty} (₹{item.amount})</span>
+                              <button
+                                type="button"
+                                className="assistant-cart-remove"
+                                onClick={() => setCart((prev) => prev.filter((_, i) => i !== idx))}
+                                aria-label="Remove item"
+                              >
+                                ×
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </>
                   )}
                   {activeKey === 'add_expense' && (
                     <input type="number" min={0} value={qAmount} onChange={(e) => setQAmount(e.target.value)} placeholder="Amount ₹" required />
