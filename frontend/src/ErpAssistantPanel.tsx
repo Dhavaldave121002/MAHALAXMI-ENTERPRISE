@@ -551,39 +551,44 @@ export default function ErpAssistantPanel({
                       <option value="Meesho">Meesho</option>
                     </select>
                   )}
-                  {(activeKey === 'book_order' || activeKey === 'add_expense' || activeKey === 'daily_report' || activeKey === 'create_task') && (
-                    <>
-                      <input
-                        type="text"
-                        list={activeKey === 'book_order' ? 'erp-bot-products' : undefined}
-                        value={qTitle}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setQTitle(val);
-                          if (activeKey === 'book_order') {
-                            const match = productsList.find((p) => p.name.toLowerCase() === val.trim().toLowerCase());
-                            if (match && match.price > 0) {
-                              setQAmount(String(match.price * (Number(qQty) || 1)));
-                            }
-                          }
-                        }}
-                        placeholder={
-                          activeKey === 'book_order'
-                            ? translate(language, 'Select or type product...')
-                            : activeKey === 'daily_report'
-                              ? translate(language, 'Today work summary')
-                              : translate(language, 'Title / Description')
+                  {activeKey === 'book_order' && (
+                    <select
+                      value={qTitle}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setQTitle(val);
+                        const match = productsList.find((p) => p.name === val);
+                        if (match && match.price > 0) {
+                          setQAmount(String(match.price * (Number(qQty) || 1)));
                         }
-                        required={activeKey !== 'book_order' || cart.length === 0}
-                      />
-                      {activeKey === 'book_order' && productsList.length > 0 && (
-                        <datalist id="erp-bot-products">
-                          {productsList.map((p) => (
-                            <option key={p.name} value={p.name} />
-                          ))}
-                        </datalist>
-                      )}
-                    </>
+                      }}
+                      aria-label="Select product"
+                      required={cart.length === 0}
+                    >
+                      <option value="">
+                        {productsList.length > 0
+                          ? translate(language, 'Select product...')
+                          : translate(language, 'Loading products...')}
+                      </option>
+                      {productsList.map((p) => (
+                        <option key={p.name} value={p.name}>
+                          {p.price > 0 ? `${p.name} (₹${p.price})` : p.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {(activeKey === 'add_expense' || activeKey === 'daily_report' || activeKey === 'create_task') && (
+                    <input
+                      type="text"
+                      value={qTitle}
+                      onChange={(e) => setQTitle(e.target.value)}
+                      placeholder={
+                        activeKey === 'daily_report'
+                          ? translate(language, 'Today work summary')
+                          : translate(language, 'Title / Description')
+                      }
+                      required
+                    />
                   )}
                   {activeKey === 'book_order' && (
                     <>
