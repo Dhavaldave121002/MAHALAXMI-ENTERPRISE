@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { ArrowRight, ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
+import { ArrowRight, ChevronDown, ChevronUp, Mic, MicOff, Sparkles } from 'lucide-react';
 import { callErp, newIdempotencyKey } from './api';
 import { translate, type UiLanguage } from './i18n';
 import type { Bootstrap, DashboardSnapshot, GstSummary, MonthlyProfitAndLoss } from './types';
@@ -313,6 +313,7 @@ export default function ErpAssistantPanel({
   const [activeKey, setActiveKey] = useState<PresetKey | null>(null);
   const [matchedModule, setMatchedModule] = useState<string | null>(null);
   const [unmatched, setUnmatched] = useState(false);
+  const [listening, setListening] = useState(false);
   const [qCustomer, setQCustomer] = useState('');
   const [qPhone, setQPhone] = useState('');
   const [qTitle, setQTitle] = useState('');
@@ -449,9 +450,8 @@ export default function ErpAssistantPanel({
     return buildAnswer(activeKey, bootstrap, snapshot, gst, pnl, language);
   }, [activeKey, bootstrap, gst, language, pnl, snapshot]);
 
-  function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const trimmed = input.trim();
+  function runQuery(raw: string) {
+    const trimmed = raw.trim();
     if (!trimmed) return;
     const intent = detectIntent(trimmed);
     if (intent) {
@@ -473,6 +473,45 @@ export default function ErpAssistantPanel({
     setMatchedModule(null);
     setActiveKey(null);
     setUnmatched(true);
+  }
+
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    runQuery(input);
+  }
+
+  function startVoiceCommand() {
+    const SpeechRec =
+      (window as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown }).SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
+    if (!SpeechRec || listening) return;
+    const rec = new SpeechRec() as {
+      lang: string;
+      interimResults: boolean;
+      maxAlternatives: number;
+      onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+      onerror: (() => void) | null;
+      onend: (() => void) | null;
+      start: () => void;
+    };
+    rec.lang = language === 'gu' ? 'gu-IN' : language === 'hi' ? 'hi-IN' : 'en-IN';
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    setListening(true);
+    rec.onresult = (e) => {
+      const transcript = e.results?.[0]?.[0]?.transcript || '';
+      if (transcript) {
+        setInput(transcript);
+        runQuery(transcript);
+      }
+    };
+    rec.onerror = () => setListening(false);
+    rec.onend = () => setListening(false);
+    try {
+      rec.start();
+    } catch {
+      setListening(false);
+    }
   }
 
   if (floating && !open) {
@@ -534,9 +573,22 @@ export default function ErpAssistantPanel({
               type="search"
               value={input}
               onChange={(event) => setInput(event.target.value)}
-              placeholder={translate(language, 'Ask: low stock, pending orders, machines, bundles, GST, profit…')}
+              placeholder={
+                listening
+                  ? translate(language, 'Listening… speak now')
+                  : translate(language, 'Ask or speak: book order, low stock, pending…')
+              }
               aria-label={translate(language, 'Ask ERP assistant')}
             />
+            <button
+              type="button"
+              className={`button secondary compact${listening ? ' is-active' : ''}`}
+              onClick={startVoiceCommand}
+              title={translate(language, 'Voice command')}
+              aria-label={translate(language, 'Voice command')}
+            >
+              {listening ? <MicOff size={14} /> : <Mic size={14} />}
+            </button>
             <button type="submit" className="button primary compact" disabled={!input.trim()}>
               {translate(language, 'Check')}
             </button>
