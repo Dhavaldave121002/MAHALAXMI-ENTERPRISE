@@ -307,7 +307,8 @@ export default function ErpAssistantPanel({
   const [qNotes, setQNotes] = useState('');
   const [qChannel, setQChannel] = useState('B2B');
   const [cart, setCart] = useState<Array<{ name: string; qty: number; amount: number }>>([]);
-  const [productsList, setProductsList] = useState<Array<{ name: string; price: number }>>([]);
+  const [productsList, setProductsList] = useState<Array<{ name: string; price: number; imageUrl: string }>>([]);
+  const [showProductDropdown, setShowProductDropdown] = useState(false);
   const [savingAction, setSavingAction] = useState(false);
 
   useEffect(() => {
@@ -325,6 +326,7 @@ export default function ErpAssistantPanel({
           .map((r) => ({
             name: String(r.product_name || r.Product_Name || r.name || r.Name || r.title || r.sku || r.SKU || '').trim(),
             price: Number(r.selling_price || r.b2b_price || r.price || r.rate || r.MRP || 0) || 0,
+            imageUrl: String(r.image_url || r.Image_URL || r.image || r.photo_url || r.thumbnail || '').trim(),
           }))
           .filter((p) => p.name);
         setProductsList(mapped);
@@ -557,30 +559,52 @@ export default function ErpAssistantPanel({
                     </select>
                   )}
                   {activeKey === 'book_order' && (
-                    <select
-                      value={qTitle}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setQTitle(val);
-                        const match = productsList.find((p) => p.name === val);
-                        if (match && match.price > 0) {
-                          setQAmount(String(match.price * (Number(qQty) || 1)));
+                    <>
+                      <input
+                        type="text"
+                        value={qTitle}
+                        onFocus={() => setShowProductDropdown(true)}
+                        onChange={(e) => {
+                          setQTitle(e.target.value);
+                          setShowProductDropdown(true);
+                        }}
+                        placeholder={
+                          productsList.length > 0
+                            ? translate(language, 'Search & select product...')
+                            : translate(language, 'Loading products...')
                         }
-                      }}
-                      aria-label="Select product"
-                      required={cart.length === 0}
-                    >
-                      <option value="">
-                        {productsList.length > 0
-                          ? translate(language, 'Select product...')
-                          : translate(language, 'Loading products...')}
-                      </option>
-                      {productsList.map((p) => (
-                        <option key={p.name} value={p.name}>
-                          {p.price > 0 ? `${p.name} (₹${p.price})` : p.name}
-                        </option>
-                      ))}
-                    </select>
+                        required={cart.length === 0}
+                      />
+                      {showProductDropdown && productsList.length > 0 && (
+                        <div className="assistant-product-results">
+                          {productsList
+                            .filter((p) => !qTitle.trim() || p.name.toLowerCase().includes(qTitle.trim().toLowerCase()))
+                            .slice(0, 12)
+                            .map((p) => (
+                              <button
+                                key={p.name}
+                                type="button"
+                                className={`assistant-product-item${qTitle === p.name ? ' is-selected' : ''}`}
+                                onClick={() => {
+                                  setQTitle(p.name);
+                                  if (p.price > 0) setQAmount(String(p.price * (Number(qQty) || 1)));
+                                  setShowProductDropdown(false);
+                                }}
+                              >
+                                {p.imageUrl ? (
+                                  <img src={p.imageUrl} alt={p.name} className="assistant-product-thumb" />
+                                ) : (
+                                  <span className="assistant-product-thumb" aria-hidden="true" />
+                                )}
+                                <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {p.name}
+                                </span>
+                                {p.price > 0 && <b style={{ fontSize: 11 }}>₹{p.price}</b>}
+                              </button>
+                            ))}
+                        </div>
+                      )}
+                    </>
                   )}
                   {(activeKey === 'add_expense' || activeKey === 'daily_report' || activeKey === 'create_task') && (
                     <input
