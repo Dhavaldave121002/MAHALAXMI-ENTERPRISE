@@ -12,7 +12,19 @@ type Answer = {
   tone?: 'ok' | 'warn' | 'info';
 };
 
-type PresetKey = 'pending' | 'stock' | 'orders' | 'machines' | 'bundles' | 'gst' | 'profit';
+type PresetKey =
+  | 'pending'
+  | 'stock'
+  | 'orders'
+  | 'machines'
+  | 'bundles'
+  | 'gst'
+  | 'profit'
+  | 'book_order'
+  | 'add_lead'
+  | 'add_expense'
+  | 'daily_report'
+  | 'create_task';
 
 function formatNum(value: number) {
   return new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(value);
@@ -26,9 +38,69 @@ function buildAnswer(
   pnl: MonthlyProfitAndLoss | undefined,
   language: UiLanguage,
 ): Answer {
+  const canOpen = (mod: string) => bootstrap.modules.includes(mod);
+
+  if (key === 'book_order') {
+    const mod = canOpen('Sales_Orders') ? 'Sales_Orders' : canOpen('D2C_Orders') ? 'D2C_Orders' : undefined;
+    return {
+      question: translate(language, 'Book a new order'),
+      headline: mod
+        ? translate(language, 'Ready to book a new order.')
+        : translate(language, 'Order booking is not enabled for your role.'),
+      details: mod
+        ? [translate(language, 'Click below to open the Order Booking form directly.')]
+        : [],
+      actionLabel: mod ? translate(language, mod === 'Sales_Orders' ? 'Open Sales Orders' : 'Open D2C Orders') : undefined,
+      actionModule: mod,
+      tone: mod ? 'ok' : 'warn',
+    };
+  }
+  if (key === 'add_lead') {
+    const mod = canOpen('Leads') ? 'Leads' : undefined;
+    return {
+      question: translate(language, 'Add a new lead'),
+      headline: mod ? translate(language, 'Open Leads to add a new customer inquiry.') : translate(language, 'Leads module is not enabled for your role.'),
+      details: [],
+      actionLabel: mod ? translate(language, 'Open Leads') : undefined,
+      actionModule: mod,
+      tone: mod ? 'ok' : 'warn',
+    };
+  }
+  if (key === 'add_expense') {
+    const mod = canOpen('Expenses') ? 'Expenses' : undefined;
+    return {
+      question: translate(language, 'Record an expense'),
+      headline: mod ? translate(language, 'Open Expenses to record a new expense.') : translate(language, 'Expenses module is not enabled for your role.'),
+      details: [],
+      actionLabel: mod ? translate(language, 'Open Expenses') : undefined,
+      actionModule: mod,
+      tone: mod ? 'ok' : 'warn',
+    };
+  }
+  if (key === 'daily_report') {
+    const mod = canOpen('Daily_Reports') ? 'Daily_Reports' : undefined;
+    return {
+      question: translate(language, 'Submit daily report'),
+      headline: mod ? translate(language, 'Open Daily Reports to submit today’s work.') : translate(language, 'Daily Reports module is not enabled for your role.'),
+      details: [],
+      actionLabel: mod ? translate(language, 'Open Daily Reports') : undefined,
+      actionModule: mod,
+      tone: mod ? 'ok' : 'warn',
+    };
+  }
+  if (key === 'create_task') {
+    const mod = canOpen('Tasks') ? 'Tasks' : undefined;
+    return {
+      question: translate(language, 'Create or assign a task'),
+      headline: mod ? translate(language, 'Open Tasks to create or update a task.') : translate(language, 'Tasks module is not enabled for your role.'),
+      details: [],
+      actionLabel: mod ? translate(language, 'Open Tasks') : undefined,
+      actionModule: mod,
+      tone: mod ? 'ok' : 'warn',
+    };
+  }
   const alerts = snapshot?.alerts;
   const kpis = snapshot?.kpis;
-  const canOpen = (mod: string) => bootstrap.modules.includes(mod);
 
   if (key === 'pending') {
     const details: string[] = [];
@@ -188,6 +260,11 @@ function buildAnswer(
 
 function detectIntent(query: string): PresetKey | null {
   const q = query.toLowerCase();
+  if (/(book|new|create|add).*(order)|order.*(book|new|create)/.test(q)) return 'book_order';
+  if (/(add|new|create).*(lead)|lead.*(add|new)/.test(q)) return 'add_lead';
+  if (/(add|new|record).*(expense)|kharch|ખર્ચ|खर्च/.test(q)) return 'add_expense';
+  if (/(daily.*report|submit.*report|report)/.test(q)) return 'daily_report';
+  if (/(create|add|assign|new).*(task)/.test(q)) return 'create_task';
   if (/(low|stock|material|fabric|reorder|સ્ટોક|स्टॉक|મટીરીયલ)/.test(q)) return 'stock';
   if (/(machine|breakdown|maint|downtime|મશીન|मशीन)/.test(q)) return 'machines';
   if (/(bundle|qr|lot|બંડલ|बंडल)/.test(q)) return 'bundles';
@@ -221,7 +298,13 @@ export default function ErpAssistantPanel({
   const [unmatched, setUnmatched] = useState(false);
 
   const presets = useMemo(() => {
+    const canOpen = (mod: string) => bootstrap.modules.includes(mod);
     const items: Array<{ key: PresetKey; label: string; visible: boolean }> = [
+      { key: 'book_order', label: translate(language, 'Book Order'), visible: canOpen('Sales_Orders') || canOpen('D2C_Orders') },
+      { key: 'add_lead', label: translate(language, 'Add Lead'), visible: canOpen('Leads') },
+      { key: 'add_expense', label: translate(language, 'Add Expense'), visible: canOpen('Expenses') },
+      { key: 'daily_report', label: translate(language, 'Daily Report'), visible: canOpen('Daily_Reports') },
+      { key: 'create_task', label: translate(language, 'Create Task'), visible: canOpen('Tasks') },
       { key: 'pending', label: translate(language, 'Pending work today'), visible: true },
       { key: 'stock', label: translate(language, 'Low stock materials'), visible: snapshot?.alerts?.lowStockCount != null },
       { key: 'orders', label: translate(language, 'Orders & dispatch'), visible: snapshot?.kpis?.totalOrders != null || snapshot?.alerts?.pendingDispatchCount != null },
@@ -231,7 +314,7 @@ export default function ErpAssistantPanel({
       { key: 'profit', label: translate(language, 'Profit & loss'), visible: Boolean(pnl) },
     ];
     return items.filter((item) => item.visible);
-  }, [gst, language, pnl, snapshot]);
+  }, [bootstrap.modules, gst, language, pnl, snapshot]);
 
   const answer = useMemo(() => {
     if (!activeKey) return null;
@@ -333,7 +416,10 @@ export default function ErpAssistantPanel({
                 <button
                   type="button"
                   className="button secondary compact"
-                  onClick={() => onOpenModule(answer.actionModule!)}
+                  onClick={() => {
+                    onOpenModule(answer.actionModule!);
+                    if (floating) setOpen(false);
+                  }}
                 >
                   {answer.actionLabel} <ArrowRight size={13} />
                 </button>
