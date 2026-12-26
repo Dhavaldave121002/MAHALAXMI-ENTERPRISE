@@ -1,0 +1,127 @@
+export default async function handler(req, res) {
+  if (req.method === 'OPTIONS') {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    return res.status(204).end();
+  }
+
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  const expectedSecret = process.env.ERP_MCP_SECRET;
+  const authHeader = req.headers.authorization || '';
+  if (!expectedSecret || authHeader !== `Bearer ${expectedSecret}`) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+
+  const body = req.body || {};
+  const { id = null, method, params = {} } = body;
+
+  if (method === 'initialize') {
+    return res.status(200).json({
+      jsonrpc: '2.0',
+      id,
+      result: {
+        protocolVersion: '2024-11-05',
+        capabilities: { tools: {} },
+        serverInfo: { name: 'mahalaxmi-erp-mcp', version: '1.0.0' },
+      },
+    });
+  }
+
+  if (method === 'tools/list') {
+    return res.status(200).json({
+      jsonrpc: '2.0',
+      id,
+      result: {
+        tools: [
+          {
+            name: 'erp_list_records',
+            description: 'List records from an authorized Mahalaxmi ERP sheet (e.g. Sales_Orders, Leads, Products, Tasks, Employees).',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                sheetName: { type: 'string' },
+                pageSize: { type: 'number' },
+              },
+              required: ['sheetName'],
+            },
+          },
+          {
+            name: 'erp_save_record',
+            description: 'Create or update a record in Mahalaxmi ERP.',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                sheetName: { type: 'string' },
+                data: { type: 'object' },
+              },
+              required: ['sheetName', 'data'],
+            },
+          },
+        ],
+      },
+    });
+  }
+
+  if (method === 'tools/call') {
+    const webappUrl = process.env.APPS_SCRIPT_WEBAPP_URL;
+    const serviceToken = process.env.ERP_MCP_USER_TOKEN;
+    if (!webappUrl || !serviceToken) {
+      return res.status(500).json({
+        jsonrpc: '2.0',
+        id,
+        error: { code: -32000, message: 'Server missing APPS_SCRIPT_WEBAPP_URL or ERP_MCP_USER_TOKEN' },
+      });
+    }
+
+    const toolName = params.name;
+    const args = params.arguments || {};
+    let action = '';
+    let payloadArgs = [];
+
+    if (toolName === 'erp_list_records') {
+      action = 'listRecords';
+      payloadArgs = [args.sheetName, { pageSize: args.pageSize || 50 }];
+    } else if (toolName === 'erp_save_record') {
+      action = 'saveRecord';
+      payloadArgs = [{ sheetName: args.sheetName, data: args.data, idempotencyKey: `mcp-${Date.now()}` }];
+    } else {
+      return res.status(400).json({
+        jsonrpc: '2.0',
+        id,
+        error: { code: -32601, message: `Unknown tool: ${toolName}` },
+      });
+    }
+
+    try {
+      const upstream = await fetch(webappUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: serviceToken, action, args: payloadArgs }),
+      });
+      const json = await upstream.json();
+      return res.status(200).json({
+        jsonrpc: '2.0',
+        id,
+        result: {
+          content: [{ type: 'text', text: JSON.stringify(json, null, 2) }],
+        },
+      });
+    } catch (err) {
+      return res.status(500).json({
+        jsonrpc: '2.0',
+        id,
+        error: { code: -32000, message: err instanceof Error ? err.message : 'Upstream error' },
+      });
+    }
+  }
+
+  return res.status(400).json({
+    jsonrpc: '2.0',
+    id,
+    error: { code: -32601, message: `Unsupported method: ${method}` },
+  });
+}

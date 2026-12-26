@@ -26,7 +26,8 @@ type PresetKey =
   | 'add_expense'
   | 'daily_report'
   | 'create_task'
-  | 'add_employee';
+  | 'add_employee'
+  | 'owner_brief';
 
 function formatNum(value: number) {
   return new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(value);
@@ -115,6 +116,26 @@ function buildAnswer(
   const alerts = snapshot?.alerts;
   const kpis = snapshot?.kpis;
 
+  if (key === 'owner_brief') {
+    const details: string[] = [];
+    if (kpis?.totalOrders != null) details.push(`Total orders: ${formatNum(kpis.totalOrders)}`);
+    if (kpis?.todayProduction != null) details.push(`Today's production: ${formatNum(kpis.todayProduction)}`);
+    if (alerts?.pendingDispatchCount != null) details.push(`Pending dispatch: ${formatNum(alerts.pendingDispatchCount)}`);
+    if (kpis?.overdueTasks != null) details.push(`Overdue tasks: ${formatNum(kpis.overdueTasks)}`);
+    if (alerts?.lowStockCount != null) details.push(`Low stock alerts: ${formatNum(alerts.lowStockCount)}`);
+    if (pnl) {
+      details.push(`Net sales: ₹${formatNum(pnl.netSales)}`);
+      details.push(pnl.isComplete ? `Net profit: ₹${formatNum(pnl.netProfit || 0)}` : 'Net profit: Pending cost/expense completion');
+    }
+    return {
+      question: translate(language, 'CEO / Owner Daily Brief'),
+      headline: translate(language, 'Live executive summary across operations & finance:'),
+      details,
+      actionLabel: canOpen('Daily_Reports') ? translate(language, 'Open Daily Reports') : undefined,
+      actionModule: canOpen('Daily_Reports') ? 'Daily_Reports' : undefined,
+      tone: (kpis?.overdueTasks || 0) > 0 || (alerts?.lowStockCount || 0) > 0 ? 'warn' : 'ok',
+    };
+  }
   if (key === 'pending') {
     const details: string[] = [];
     if (kpis?.overdueTasks != null) details.push(`${translate(language, 'Overdue tasks')}: ${formatNum(kpis.overdueTasks)}`);
@@ -279,6 +300,7 @@ function detectIntent(query: string): PresetKey | null {
   if (/(daily.*report|submit.*report|report)/.test(q)) return 'daily_report';
   if (/(create|add|assign|new).*(task)/.test(q)) return 'create_task';
   if (/(add|new|create).*(employee|staff|worker)|employee/.test(q)) return 'add_employee';
+  if (/(owner|ceo|brief|summary|overview|health)/.test(q)) return 'owner_brief';
   if (/(low|stock|material|fabric|reorder|સ્ટોક|स्टॉक|મટીરીયલ)/.test(q)) return 'stock';
   if (/(machine|breakdown|maint|downtime|મશીન|मशीन)/.test(q)) return 'machines';
   if (/(bundle|qr|lot|બંડલ|बंडल)/.test(q)) return 'bundles';
@@ -428,6 +450,7 @@ export default function ErpAssistantPanel({
   const presets = useMemo(() => {
     const canOpen = (mod: string) => bootstrap.modules.includes(mod);
     const items: Array<{ key: PresetKey; label: string; visible: boolean }> = [
+      { key: 'owner_brief', label: translate(language, 'Owner Brief'), visible: bootstrap.role === 'ADMIN' || Boolean(pnl) },
       { key: 'book_order', label: translate(language, 'Book Order'), visible: canOpen('Sales_Orders') || canOpen('D2C_Orders') },
       { key: 'add_lead', label: translate(language, 'Add Lead'), visible: canOpen('Leads') },
       { key: 'add_expense', label: translate(language, 'Add Expense'), visible: canOpen('Expenses') },
