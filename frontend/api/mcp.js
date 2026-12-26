@@ -6,14 +6,18 @@ export default async function handler(req, res) {
     return res.status(204).end();
   }
 
-  if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Method not allowed' });
-  }
-
   const expectedSecret = process.env.ERP_MCP_SECRET;
   const authHeader = req.headers.authorization || '';
   if (!expectedSecret || authHeader !== `Bearer ${expectedSecret}`) {
     return res.status(401).json({ error: 'Unauthorized' });
+  }
+
+  if (req.method === 'GET') {
+    return res.status(200).json({ ok: true, server: 'mahalaxmi-erp-mcp', version: '1.0.0' });
+  }
+
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed' });
   }
 
   const body = req.body || {};
