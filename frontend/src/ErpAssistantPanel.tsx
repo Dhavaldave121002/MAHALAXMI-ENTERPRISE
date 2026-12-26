@@ -520,6 +520,8 @@ export default function ErpAssistantPanel({
                 className={`assistant-chip${activeKey === preset.key ? ' is-active' : ''}`}
                 onClick={() => {
                   setUnmatched(false);
+                  setMatchedModule(null);
+                  setSaveFeedback(null);
                   setActiveKey(preset.key);
                 }}
               >
@@ -539,6 +541,27 @@ export default function ErpAssistantPanel({
               {translate(language, 'Check')}
             </button>
           </form>
+          {bootstrap.modules.length > 0 && (
+            <div className="assistant-quick-form" style={{ marginTop: 8 }}>
+              <select
+                value=""
+                onChange={(e) => {
+                  const mod = e.target.value;
+                  if (!mod) return;
+                  onOpenModule(mod);
+                  if (floating) setOpen(false);
+                }}
+                aria-label="Quick open any module"
+              >
+                <option value="">{translate(language, 'Quick open any module...')}</option>
+                {bootstrap.modules.map((mod) => (
+                  <option key={mod} value={mod}>
+                    {mod.replace(/_/g, ' ')}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           {matchedModule && (
             <div className="assistant-answer ok">
               <b>{translate(language, 'Found matching module:')} {matchedModule.replace(/_/g, ' ')}</b>
