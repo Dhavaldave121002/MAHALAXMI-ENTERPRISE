@@ -313,13 +313,18 @@ export default function ErpAssistantPanel({
   useEffect(() => {
     if (!open || activeKey !== 'book_order' || !accessToken || productsList.length > 0) return;
     let cancelled = false;
-    callErp<{ records?: Array<Record<string, unknown>> }>(accessToken, 'listRecords', ['Products', { limit: 100 }])
+    callErp<{ rows?: Array<Record<string, unknown>>; records?: Array<Record<string, unknown>> }>(
+      accessToken,
+      'listRecords',
+      ['Products', { pageSize: 100 }],
+    )
       .then((res) => {
-        if (cancelled || !res?.records) return;
-        const mapped = res.records
+        const list = res?.rows || res?.records || [];
+        if (cancelled) return;
+        const mapped = list
           .map((r) => ({
-            name: String(r.product_name || r.name || r.title || r.sku || '').trim(),
-            price: Number(r.selling_price || r.b2b_price || r.price || r.rate || 0) || 0,
+            name: String(r.product_name || r.Product_Name || r.name || r.Name || r.title || r.sku || r.SKU || '').trim(),
+            price: Number(r.selling_price || r.b2b_price || r.price || r.rate || r.MRP || 0) || 0,
           }))
           .filter((p) => p.name);
         setProductsList(mapped);
