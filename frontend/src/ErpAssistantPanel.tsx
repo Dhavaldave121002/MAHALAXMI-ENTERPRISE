@@ -335,6 +335,8 @@ export default function ErpAssistantPanel({
   const [activeKey, setActiveKey] = useState<PresetKey | null>(null);
   const [matchedModule, setMatchedModule] = useState<string | null>(null);
   const [unmatched, setUnmatched] = useState(false);
+  const [aiReply, setAiReply] = useState<string | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
   const [listening, setListening] = useState(false);
   const [qCustomer, setQCustomer] = useState('');
   const [qPhone, setQPhone] = useState('');
@@ -495,7 +497,26 @@ export default function ErpAssistantPanel({
     }
     setMatchedModule(null);
     setActiveKey(null);
+    setAiReply(null);
     setUnmatched(true);
+    setAiLoading(true);
+    fetch('/api/ai-chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        prompt: trimmed,
+        context: { role: bootstrap.role, kpis: snapshot?.kpis, alerts: snapshot?.alerts },
+      }),
+    })
+      .then((r) => r.json())
+      .then((res) => {
+        if (res?.configured && res?.reply) {
+          setUnmatched(false);
+          setAiReply(res.reply);
+        }
+      })
+      .catch(() => {})
+      .finally(() => setAiLoading(false));
   }
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -653,7 +674,18 @@ export default function ErpAssistantPanel({
               </button>
             </div>
           )}
-          {unmatched && (
+          {aiLoading && (
+            <div className="assistant-answer info">
+              <p>{translate(language, 'Thinking…')}</p>
+            </div>
+          )}
+          {aiReply && (
+            <div className="assistant-answer ok">
+              <b>{translate(language, 'ERP AI')}</b>
+              <p style={{ marginTop: 4, whiteSpace: 'pre-wrap' }}>{aiReply}</p>
+            </div>
+          )}
+          {unmatched && !aiLoading && (
             <div className="assistant-answer info">
               <p>{translate(language, 'Try one of the quick questions above (stock, pending work, orders, machines, bundles, GST, or profit). This assistant only reads real authorized ERP data and never guesses or modifies records.')}</p>
             </div>
