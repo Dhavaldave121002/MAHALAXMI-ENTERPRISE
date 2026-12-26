@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ArrowRight, ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
 import { callErp, newIdempotencyKey } from './api';
 import { translate, type UiLanguage } from './i18n';
@@ -307,7 +307,26 @@ export default function ErpAssistantPanel({
   const [qNotes, setQNotes] = useState('');
   const [qChannel, setQChannel] = useState('B2B');
   const [cart, setCart] = useState<Array<{ name: string; qty: number; amount: number }>>([]);
+  const [productsList, setProductsList] = useState<Array<{ name: string; price: number }>>([]);
   const [savingAction, setSavingAction] = useState(false);
+
+  useEffect(() => {
+    if (!open || activeKey !== 'book_order' || !accessToken || productsList.length > 0) return;
+    let cancelled = false;
+    callErp<{ records?: Array<Record<string, unknown>> }>(accessToken, 'listRecords', ['Products', { limit: 100 }])
+      .then((res) => {
+        if (cancelled || !res?.records) return;
+        const mapped = res.records
+          .map((r) => ({
+            name: String(r.product_name || r.name || r.title || r.sku || '').trim(),
+            price: Number(r.selling_price || r.b2b_price || r.price || r.rate || 0) || 0,
+          }))
+          .filter((p) => p.name);
+        setProductsList(mapped);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [accessToken, activeKey, open, productsList.length]);
   const [saveFeedback, setSaveFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   const isActionKey =
@@ -533,19 +552,38 @@ export default function ErpAssistantPanel({
                     </select>
                   )}
                   {(activeKey === 'book_order' || activeKey === 'add_expense' || activeKey === 'daily_report' || activeKey === 'create_task') && (
-                    <input
-                      type="text"
-                      value={qTitle}
-                      onChange={(e) => setQTitle(e.target.value)}
-                      placeholder={
-                        activeKey === 'book_order'
-                          ? translate(language, 'Product / Item name')
-                          : activeKey === 'daily_report'
-                            ? translate(language, 'Today work summary')
-                            : translate(language, 'Title / Description')
-                      }
-                      required={activeKey !== 'book_order' || cart.length === 0}
-                    />
+                    <>
+                      <input
+                        type="text"
+                        list={activeKey === 'book_order' ? 'erp-bot-products' : undefined}
+                        value={qTitle}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setQTitle(val);
+                          if (activeKey === 'book_order') {
+                            const match = productsList.find((p) => p.name.toLowerCase() === val.trim().toLowerCase());
+                            if (match && match.price > 0) {
+                              setQAmount(String(match.price * (Number(qQty) || 1)));
+                            }
+                          }
+                        }}
+                        placeholder={
+                          activeKey === 'book_order'
+                            ? translate(language, 'Select or type product...')
+                            : activeKey === 'daily_report'
+                              ? translate(language, 'Today work summary')
+                              : translate(language, 'Title / Description')
+                        }
+                        required={activeKey !== 'book_order' || cart.length === 0}
+                      />
+                      {activeKey === 'book_order' && productsList.length > 0 && (
+                        <datalist id="erp-bot-products">
+                          {productsList.map((p) => (
+                            <option key={p.name} value={p.name} />
+                          ))}
+                        </datalist>
+                      )}
+                    </>
                   )}
                   {activeKey === 'book_order' && (
                     <>
