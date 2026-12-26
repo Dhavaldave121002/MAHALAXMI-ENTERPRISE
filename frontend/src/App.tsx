@@ -136,11 +136,19 @@ const DEPARTMENTS = [
   },
   {
     name: 'Team & Reports',
-    description: '9 · Attendance, tasks, daily reports and design',
+    description: '9 · Employees, tasks, daily reports and alerts',
     icon: UsersRound,
     color: 'teal',
-    modules: ['Employees', 'Attendance', 'Tasks', 'Daily_Reports', 'Reports', 'Notifications', 'Design_Tasks', 'Social_Media_Plans'],
-    metrics: ['Employees', 'Attendance'],
+    modules: ['Employees', 'Attendance', 'Tasks', 'Daily_Reports', 'Reports', 'Notifications'],
+    metrics: ['Employees', 'Tasks'],
+  },
+  {
+    name: 'Design & Social',
+    description: '10 · Creative tasks and social media plans',
+    icon: Image,
+    color: 'violet',
+    modules: ['Design_Tasks', 'Social_Media_Plans'],
+    metrics: ['Design_Tasks', 'Social_Media_Plans'],
   },
 ];
 
