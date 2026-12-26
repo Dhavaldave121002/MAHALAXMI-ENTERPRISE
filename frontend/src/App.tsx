@@ -609,6 +609,7 @@ function Overview({ bootstrap, snapshot, snapshotLoading, snapshotError, accessT
 }) {
   const [accountingMonth, setAccountingMonth] = useState(getCurrentMonth);
   const [accountingPage, setAccountingPage] = useState(0);
+  const [adminTab, setAdminTab] = useState<'overview' | 'finance' | 'catalog'>('overview');
   const hasAccountingAccess = bootstrap.role === 'ADMIN'
     && (bootstrap.modules.includes('Finance') || bootstrap.modules.includes('Expenses'));
   const canViewSalesTargets = bootstrap.role === 'ADMIN' || isSalesDashboardRole(bootstrap.role);
@@ -704,74 +705,110 @@ function Overview({ bootstrap, snapshot, snapshotLoading, snapshotError, accessT
       </section>
       <HelpGuide language={language} steps={guideSteps(language, 'overview')} />
 
-      <QuickActionsBar
-        role={bootstrap.role}
-        modules={bootstrap.modules}
-        recentModules={recentModules}
-        language={language}
-        onOpenModule={onOpenModule}
-        onPrefetchModule={onPrefetchModule}
-      />
-
-      <section className="stats-grid" aria-label="ERP overview statistics" aria-busy={snapshotLoading}>
-        {stats.map((item) => <StatCard key={item.title} title={translate(language, item.title)} value={item.value} note={translate(language, item.note)} icon={item.icon} color={item.color} />)}
-      </section>
-
-      {snapshot?.alerts && (
-        <BusinessAlertsStrip
-          alerts={snapshot.alerts}
-          modules={bootstrap.modules}
-          onOpenModule={onOpenModule}
-        />
+      {bootstrap.role === 'ADMIN' && (
+        <div className="admin-view-tabs" role="tablist" aria-label="Admin dashboard sections">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={adminTab === 'overview'}
+            className={`assistant-chip ${adminTab === 'overview' ? 'is-active' : ''}`}
+            onClick={() => setAdminTab('overview')}
+          >
+            Overview & Tools
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={adminTab === 'finance'}
+            className={`assistant-chip ${adminTab === 'finance' ? 'is-active' : ''}`}
+            onClick={() => setAdminTab('finance')}
+          >
+            Finance, P&L & Targets
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={adminTab === 'catalog'}
+            className={`assistant-chip ${adminTab === 'catalog' ? 'is-active' : ''}`}
+            onClick={() => setAdminTab('catalog')}
+          >
+            Products, Channels & Shipping
+          </button>
+        </div>
       )}
 
-      <div className="dashboard-tools-section">
-        <SectionHeading
-          icon={LayoutDashboard}
-          title={translate(language, 'Smart tools')}
-          description={translate(language, 'Tap any card to open — clean, fast, one workspace.')}
-        />
-        <div className="dashboard-tools-grid" aria-label="Smart ERP tools">
-          <ErpAssistantPanel
-            bootstrap={bootstrap}
-            snapshot={snapshot}
-            gst={gstQuery.data}
-            pnl={profitAndLossQuery.data}
+      {(bootstrap.role !== 'ADMIN' || adminTab === 'overview') && (
+        <>
+          <QuickActionsBar
+            role={bootstrap.role}
+            modules={bootstrap.modules}
+            recentModules={recentModules}
             language={language}
-            onOpenModule={(mod) => onOpenModule(mod)}
+            onOpenModule={onOpenModule}
+            onPrefetchModule={onPrefetchModule}
           />
 
-          <Suspense fallback={null}>
-            <QuickMeetPanel accessToken={accessToken} language={language} role={bootstrap.role} />
-          </Suspense>
+          <section className="stats-grid" aria-label="ERP overview statistics" aria-busy={snapshotLoading}>
+            {stats.map((item) => <StatCard key={item.title} title={translate(language, item.title)} value={item.value} note={translate(language, item.note)} icon={item.icon} color={item.color} />)}
+          </section>
 
-          {bootstrap.modules.includes('Tasks') && (
-            <Suspense fallback={null}>
-              <DailyTasksPanel
-                accessToken={accessToken}
+          {snapshot?.alerts && (
+            <BusinessAlertsStrip
+              alerts={snapshot.alerts}
+              modules={bootstrap.modules}
+              onOpenModule={onOpenModule}
+            />
+          )}
+
+          <div className="dashboard-tools-section">
+            <SectionHeading
+              icon={LayoutDashboard}
+              title={translate(language, 'Smart tools')}
+              description={translate(language, 'Tap any card to open — clean, fast, one workspace.')}
+            />
+            <div className="dashboard-tools-grid" aria-label="Smart ERP tools">
+              <ErpAssistantPanel
+                bootstrap={bootstrap}
+                snapshot={snapshot}
+                gst={gstQuery.data}
+                pnl={profitAndLossQuery.data}
                 language={language}
-                canUpdate={bootstrap.updatableModules.includes('Tasks')}
-                isAdmin={bootstrap.role === 'ADMIN'}
-                onOpenTasks={() => onOpenModule('Tasks')}
+                onOpenModule={(mod) => onOpenModule(mod)}
               />
-            </Suspense>
-          )}
 
-          {bootstrap.role === 'ADMIN' && (
-            <Suspense fallback={null}>
-              <InterviewHubPanel accessToken={accessToken} language={language} />
-            </Suspense>
-          )}
+              <Suspense fallback={null}>
+                <QuickMeetPanel accessToken={accessToken} language={language} role={bootstrap.role} />
+              </Suspense>
 
-          {bootstrap.role === 'ADMIN' && (
-            <Suspense fallback={null}>
-              <AdminIntegrationsPanel accessToken={accessToken} language={language} />
-            </Suspense>
-          )}
-        </div>
-      </div>
+              {bootstrap.modules.includes('Tasks') && (
+                <Suspense fallback={null}>
+                  <DailyTasksPanel
+                    accessToken={accessToken}
+                    language={language}
+                    canUpdate={bootstrap.updatableModules.includes('Tasks')}
+                    isAdmin={bootstrap.role === 'ADMIN'}
+                    onOpenTasks={() => onOpenModule('Tasks')}
+                  />
+                </Suspense>
+              )}
 
-      {bootstrap.role === 'ADMIN' && <section className="accounting-panel">
+              {bootstrap.role === 'ADMIN' && (
+                <Suspense fallback={null}>
+                  <InterviewHubPanel accessToken={accessToken} language={language} />
+                </Suspense>
+              )}
+
+              {bootstrap.role === 'ADMIN' && (
+                <Suspense fallback={null}>
+                  <AdminIntegrationsPanel accessToken={accessToken} language={language} />
+                </Suspense>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+
+      {bootstrap.role === 'ADMIN' && adminTab === 'finance' && <section className="accounting-panel">
         <SectionHeading icon={ChartNoAxesCombined} title={`${translate(language, 'Monthly profit & loss')} · ${accountingMonth}`} description={translate(language, 'Delivered orders only. Enter items and fees manually until marketplace APIs are connected. Excludes GST and settlements; subtracts product cost, marketplace/courier fees and recorded expenses.')} />
         {profitAndLossQuery.isPending ? <div className="table-state">{translate(language, 'Loading profit and loss…')}</div>
           : profitAndLossQuery.isError ? <div className="table-error"><b>{translate(language, 'Profit and loss could not be loaded.')}</b><span>{profitAndLossQuery.error instanceof Error ? profitAndLossQuery.error.message : translate(language, 'Try again.')}</span><button className="button secondary" onClick={() => profitAndLossQuery.refetch()}>{translate(language, 'Retry')}</button></div>

@@ -669,6 +669,8 @@ tbody tr:hover { background: #fbfdff; }
 .meeting-contact-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 7px; }
 .meeting-chip-label { display: inline-flex; align-items: center; gap: 4px; color: #5b7189; font-size: 10px; font-weight: 700; }
 .meet-hub-panel { margin: 0; padding: 0; border-color: #d4e2f2; }
+.admin-view-tabs { display: flex; flex-wrap: wrap; gap: 7px; margin: 0 0 14px; }
+.admin-view-tabs .assistant-chip { min-height: 36px; padding: 7px 14px; font-size: 11px; }
 .dashboard-tools-section { margin: 16px 0 0; }
 .dashboard-tools-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; align-items: stretch; }
 .dashboard-tools-grid .assistant-panel { margin: 0; display: flex; flex-direction: column; border-color: #dce6f2; transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease; }
