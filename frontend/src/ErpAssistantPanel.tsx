@@ -311,6 +311,7 @@ export default function ErpAssistantPanel({
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
   const [activeKey, setActiveKey] = useState<PresetKey | null>(null);
+  const [matchedModule, setMatchedModule] = useState<string | null>(null);
   const [unmatched, setUnmatched] = useState(false);
   const [qCustomer, setQCustomer] = useState('');
   const [qPhone, setQPhone] = useState('');
@@ -453,13 +454,25 @@ export default function ErpAssistantPanel({
     const trimmed = input.trim();
     if (!trimmed) return;
     const intent = detectIntent(trimmed);
-    if (!intent) {
-      setActiveKey(null);
-      setUnmatched(true);
+    if (intent) {
+      setMatchedModule(null);
+      setUnmatched(false);
+      setActiveKey(intent);
       return;
     }
-    setUnmatched(false);
-    setActiveKey(intent);
+    const q = trimmed.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const foundMod = bootstrap.modules.find((m) =>
+      m.toLowerCase().replace(/_/g, ' ').includes(q) || q.split(' ').some((w) => w.length >= 3 && m.toLowerCase().includes(w)),
+    );
+    if (foundMod) {
+      setActiveKey(null);
+      setUnmatched(false);
+      setMatchedModule(foundMod);
+      return;
+    }
+    setMatchedModule(null);
+    setActiveKey(null);
+    setUnmatched(true);
   }
 
   if (floating && !open) {
@@ -526,6 +539,22 @@ export default function ErpAssistantPanel({
               {translate(language, 'Check')}
             </button>
           </form>
+          {matchedModule && (
+            <div className="assistant-answer ok">
+              <b>{translate(language, 'Found matching module:')} {matchedModule.replace(/_/g, ' ')}</b>
+              <button
+                type="button"
+                className="button primary compact"
+                style={{ marginTop: 8 }}
+                onClick={() => {
+                  onOpenModule(matchedModule);
+                  if (floating) setOpen(false);
+                }}
+              >
+                {translate(language, 'Open')} {matchedModule.replace(/_/g, ' ')} <ArrowRight size={13} />
+              </button>
+            </div>
+          )}
           {unmatched && (
             <div className="assistant-answer info">
               <p>{translate(language, 'Try one of the quick questions above (stock, pending work, orders, machines, bundles, GST, or profit). This assistant only reads real authorized ERP data and never guesses or modifies records.')}</p>
