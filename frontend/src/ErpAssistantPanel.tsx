@@ -25,7 +25,8 @@ type PresetKey =
   | 'add_lead'
   | 'add_expense'
   | 'daily_report'
-  | 'create_task';
+  | 'create_task'
+  | 'add_employee';
 
 function formatNum(value: number) {
   return new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(value);
@@ -96,6 +97,17 @@ function buildAnswer(
       headline: mod ? translate(language, 'Open Tasks to create or update a task.') : translate(language, 'Tasks module is not enabled for your role.'),
       details: [],
       actionLabel: mod ? translate(language, 'Open Tasks') : undefined,
+      actionModule: mod,
+      tone: mod ? 'ok' : 'warn',
+    };
+  }
+  if (key === 'add_employee') {
+    const mod = canOpen('Employees') ? 'Employees' : undefined;
+    return {
+      question: translate(language, 'Add a new employee'),
+      headline: mod ? translate(language, 'Fill details below to add an employee directly.') : translate(language, 'Employees module is not enabled for your role.'),
+      details: [],
+      actionLabel: mod ? translate(language, 'Open Employees') : undefined,
       actionModule: mod,
       tone: mod ? 'ok' : 'warn',
     };
@@ -266,6 +278,7 @@ function detectIntent(query: string): PresetKey | null {
   if (/(add|new|record).*(expense)|kharch|ખર્ચ|खर्च/.test(q)) return 'add_expense';
   if (/(daily.*report|submit.*report|report)/.test(q)) return 'daily_report';
   if (/(create|add|assign|new).*(task)/.test(q)) return 'create_task';
+  if (/(add|new|create).*(employee|staff|worker)|employee/.test(q)) return 'add_employee';
   if (/(low|stock|material|fabric|reorder|સ્ટોક|स्टॉक|મટીરીયલ)/.test(q)) return 'stock';
   if (/(machine|breakdown|maint|downtime|મશીન|मशीन)/.test(q)) return 'machines';
   if (/(bundle|qr|lot|બંડલ|बंडल)/.test(q)) return 'bundles';
@@ -341,7 +354,8 @@ export default function ErpAssistantPanel({
     activeKey === 'add_lead' ||
     activeKey === 'add_expense' ||
     activeKey === 'daily_report' ||
-    activeKey === 'create_task';
+    activeKey === 'create_task' ||
+    activeKey === 'add_employee';
 
   async function handleQuickSave(e: FormEvent) {
     e.preventDefault();
@@ -379,6 +393,12 @@ export default function ErpAssistantPanel({
         data.title = qTitle.trim() || 'New Task';
         if (qNotes.trim()) data.description = qNotes.trim();
         data.status = 'Pending';
+      } else if (activeKey === 'add_employee') {
+        data.name = qCustomer.trim() || 'New Employee';
+        if (qPhone.trim()) data.phone = qPhone.trim();
+        if (qTitle.trim()) data.department = qTitle.trim();
+        if (qNotes.trim()) data.notes = qNotes.trim();
+        data.status = 'ACTIVE';
       }
       await callErp(accessToken, 'saveRecord', [{
         sheetName: answer.actionModule,
@@ -411,6 +431,7 @@ export default function ErpAssistantPanel({
       { key: 'add_expense', label: translate(language, 'Add Expense'), visible: canOpen('Expenses') },
       { key: 'daily_report', label: translate(language, 'Daily Report'), visible: canOpen('Daily_Reports') },
       { key: 'create_task', label: translate(language, 'Create Task'), visible: canOpen('Tasks') },
+      { key: 'add_employee', label: translate(language, 'Add Employee'), visible: canOpen('Employees') },
       { key: 'pending', label: translate(language, 'Pending work today'), visible: true },
       { key: 'stock', label: translate(language, 'Low stock materials'), visible: snapshot?.alerts?.lowStockCount != null },
       { key: 'orders', label: translate(language, 'Orders & dispatch'), visible: snapshot?.kpis?.totalOrders != null || snapshot?.alerts?.pendingDispatchCount != null },
@@ -532,13 +553,17 @@ export default function ErpAssistantPanel({
               )}
               {isActionKey && answer.actionModule && accessToken && (
                 <form className="assistant-quick-form" onSubmit={handleQuickSave}>
-                  {(activeKey === 'book_order' || activeKey === 'add_lead') && (
+                  {(activeKey === 'book_order' || activeKey === 'add_lead' || activeKey === 'add_employee') && (
                     <div className="assistant-quick-row">
                       <input
                         type="text"
                         value={qCustomer}
                         onChange={(e) => setQCustomer(e.target.value)}
-                        placeholder={translate(language, 'Customer / Party name')}
+                        placeholder={
+                          activeKey === 'add_employee'
+                            ? translate(language, 'Employee full name')
+                            : translate(language, 'Customer / Party name')
+                        }
                         required
                       />
                       <input
@@ -606,7 +631,7 @@ export default function ErpAssistantPanel({
                       )}
                     </>
                   )}
-                  {(activeKey === 'add_expense' || activeKey === 'daily_report' || activeKey === 'create_task') && (
+                  {(activeKey === 'add_expense' || activeKey === 'daily_report' || activeKey === 'create_task' || activeKey === 'add_employee') && (
                     <input
                       type="text"
                       value={qTitle}
@@ -614,9 +639,11 @@ export default function ErpAssistantPanel({
                       placeholder={
                         activeKey === 'daily_report'
                           ? translate(language, 'Today work summary')
-                          : translate(language, 'Title / Description')
+                          : activeKey === 'add_employee'
+                            ? translate(language, 'Department / Role (e.g. Sales, Production)')
+                            : translate(language, 'Title / Description')
                       }
-                      required
+                      required={activeKey !== 'add_employee'}
                     />
                   )}
                   {activeKey === 'book_order' && (
