@@ -496,23 +496,23 @@ export default function ErpAssistantPanel({
                 </button>
               )}
               {isActionKey && answer.actionModule && accessToken && (
-                <form className="assistant-form" style={{ marginTop: 10, flexDirection: 'column', alignItems: 'stretch', gap: 6 }} onSubmit={handleQuickSave}>
+                <form className="assistant-quick-form" onSubmit={handleQuickSave}>
                   {(activeKey === 'book_order' || activeKey === 'add_lead') && (
-                    <input
-                      type="text"
-                      value={qCustomer}
-                      onChange={(e) => setQCustomer(e.target.value)}
-                      placeholder={translate(language, 'Customer / Party name')}
-                      required
-                    />
-                  )}
-                  {(activeKey === 'book_order' || activeKey === 'add_lead') && (
-                    <input
-                      type="text"
-                      value={qPhone}
-                      onChange={(e) => setQPhone(e.target.value)}
-                      placeholder={translate(language, 'Phone number')}
-                    />
+                    <div className="assistant-quick-row">
+                      <input
+                        type="text"
+                        value={qCustomer}
+                        onChange={(e) => setQCustomer(e.target.value)}
+                        placeholder={translate(language, 'Customer / Party name')}
+                        required
+                      />
+                      <input
+                        type="text"
+                        value={qPhone}
+                        onChange={(e) => setQPhone(e.target.value)}
+                        placeholder={translate(language, 'Phone number')}
+                      />
+                    </div>
                   )}
                   {(activeKey === 'book_order' || activeKey === 'add_expense' || activeKey === 'daily_report' || activeKey === 'create_task') && (
                     <input
@@ -530,7 +530,7 @@ export default function ErpAssistantPanel({
                     />
                   )}
                   {activeKey === 'book_order' && (
-                    <div style={{ display: 'flex', gap: 6 }}>
+                    <div className="assistant-quick-row">
                       <input type="number" min={1} value={qQty} onChange={(e) => setQQty(e.target.value)} placeholder="Qty" />
                       <input type="number" min={0} value={qAmount} onChange={(e) => setQAmount(e.target.value)} placeholder="Amount ₹" />
                     </div>
