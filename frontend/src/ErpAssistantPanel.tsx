@@ -27,7 +27,8 @@ type PresetKey =
   | 'daily_report'
   | 'create_task'
   | 'add_employee'
-  | 'owner_brief';
+  | 'owner_brief'
+  | 'ecom_summary';
 
 function formatNum(value: number) {
   return new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(value);
@@ -134,6 +135,20 @@ function buildAnswer(
       actionLabel: canOpen('Daily_Reports') ? translate(language, 'Open Daily Reports') : undefined,
       actionModule: canOpen('Daily_Reports') ? 'Daily_Reports' : undefined,
       tone: (kpis?.overdueTasks || 0) > 0 || (alerts?.lowStockCount || 0) > 0 ? 'warn' : 'ok',
+    };
+  }
+  if (key === 'ecom_summary') {
+    const mod = canOpen('D2C_Orders') ? 'D2C_Orders' : canOpen('Marketplace_Listings') ? 'Marketplace_Listings' : undefined;
+    const details: string[] = [];
+    if (alerts?.pendingOrdersCount != null) details.push(`Pending orders: ${formatNum(alerts.pendingOrdersCount)}`);
+    if (alerts?.pendingDispatchCount != null) details.push(`Pending dispatch: ${formatNum(alerts.pendingDispatchCount)}`);
+    return {
+      question: translate(language, 'E-commerce & Marketplace'),
+      headline: translate(language, 'Live e-commerce orders & dispatch status:'),
+      details,
+      actionLabel: mod ? translate(language, mod === 'D2C_Orders' ? 'Open D2C Orders' : 'Open Marketplace Listings') : undefined,
+      actionModule: mod,
+      tone: 'info',
     };
   }
   if (key === 'pending') {
@@ -300,6 +315,7 @@ function detectIntent(query: string): PresetKey | null {
   if (/(daily.*report|submit.*report|report)/.test(q)) return 'daily_report';
   if (/(create|add|assign|new).*(task)/.test(q)) return 'create_task';
   if (/(add|new|create).*(employee|staff|worker)|employee/.test(q)) return 'add_employee';
+  if (/(ecom|ecommerce|marketplace|amazon|flipkart|meesho|d2c|listing)/.test(q)) return 'ecom_summary';
   if (/(owner|ceo|brief|summary|overview|health)/.test(q)) return 'owner_brief';
   if (/(low|stock|material|fabric|reorder|સ્ટોક|स्टॉक|મટીરીયલ)/.test(q)) return 'stock';
   if (/(machine|breakdown|maint|downtime|મશીન|मशीन)/.test(q)) return 'machines';
@@ -453,6 +469,7 @@ export default function ErpAssistantPanel({
     const canOpen = (mod: string) => bootstrap.modules.includes(mod);
     const items: Array<{ key: PresetKey; label: string; visible: boolean }> = [
       { key: 'owner_brief', label: translate(language, 'Owner Brief'), visible: bootstrap.role === 'ADMIN' || Boolean(pnl) },
+      { key: 'ecom_summary', label: translate(language, 'E-commerce'), visible: canOpen('D2C_Orders') || canOpen('Marketplace_Listings') },
       { key: 'book_order', label: translate(language, 'Book Order'), visible: canOpen('Sales_Orders') || canOpen('D2C_Orders') },
       { key: 'add_lead', label: translate(language, 'Add Lead'), visible: canOpen('Leads') },
       { key: 'add_expense', label: translate(language, 'Add Expense'), visible: canOpen('Expenses') },
