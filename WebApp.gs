@@ -33,6 +33,14 @@ function doPost(event) {
     refreshErpSession: function () { return refreshErpSession_(request.refreshToken); },
     revokeErpSession: function () { return revokeErpSession_(request.refreshToken); },
     getPublicAssessment: function () { return getPublicAssessment_(request.token); },
+    mcpServiceList: function () {
+      const a = Array.isArray(request.args) ? request.args : [];
+      return listRecords_(a[0], a[1] || {});
+    },
+    mcpServiceSave: function () {
+      const a = Array.isArray(request.args) ? request.args : [];
+      return saveRecord_(a[0] || {});
+    },
     submitPublicAssessment: function () { return submitPublicAssessment_(request.token, request.answers, request.tabSwitches); },
     getPublicMeeting: function () { return getPublicMeeting_(request.token); },
   };

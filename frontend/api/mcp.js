@@ -100,12 +100,12 @@ export default async function handler(req, res) {
 
   if (method === 'tools/call') {
     const webappUrl = process.env.APPS_SCRIPT_WEBAPP_URL;
-    const serviceToken = process.env.ERP_MCP_USER_TOKEN;
-    if (!webappUrl || !serviceToken) {
+    const proxyToken = process.env.APPS_SCRIPT_PROXY_TOKEN || '';
+    if (!webappUrl || !proxyToken) {
       return res.status(500).json({
         jsonrpc: '2.0',
         id,
-        error: { code: -32000, message: 'Server missing APPS_SCRIPT_WEBAPP_URL or ERP_MCP_USER_TOKEN' },
+        error: { code: -32000, message: 'Server missing APPS_SCRIPT_WEBAPP_URL or APPS_SCRIPT_PROXY_TOKEN' },
       });
     }
 
@@ -126,8 +126,7 @@ export default async function handler(req, res) {
             headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
             body: JSON.stringify({
               proxyToken,
-              accessToken: serviceToken,
-              action: 'saveRecord',
+              action: 'mcpServiceSave',
               args: [{ sheetName: args.sheetName, data: records[i], idempotencyKey: `mcp-bulk-${Date.now()}-${i}` }],
             }),
             redirect: 'follow',
@@ -165,10 +164,10 @@ export default async function handler(req, res) {
     }
 
     if (toolName === 'erp_list_records') {
-      action = 'listRecords';
+      action = 'mcpServiceList';
       payloadArgs = [args.sheetName, { pageSize: args.pageSize || 50 }];
     } else if (toolName === 'erp_save_record') {
-      action = 'saveRecord';
+      action = 'mcpServiceSave';
       payloadArgs = [{ sheetName: args.sheetName, data: args.data, idempotencyKey: `mcp-${Date.now()}` }];
     } else {
       return res.status(400).json({
@@ -182,7 +181,7 @@ export default async function handler(req, res) {
       const upstream = await fetch(webappUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-        body: JSON.stringify({ proxyToken, accessToken: serviceToken, action, args: payloadArgs }),
+        body: JSON.stringify({ proxyToken, action, args: payloadArgs }),
         redirect: 'follow',
       });
       const rawText = await upstream.text();
