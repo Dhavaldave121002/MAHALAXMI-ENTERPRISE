@@ -28,7 +28,8 @@ type PresetKey =
   | 'create_task'
   | 'add_employee'
   | 'owner_brief'
-  | 'ecom_summary';
+  | 'ecom_summary'
+  | 'analytics';
 
 function formatNum(value: number) {
   return new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(value);
@@ -135,6 +136,26 @@ function buildAnswer(
       actionLabel: canOpen('Daily_Reports') ? translate(language, 'Open Daily Reports') : undefined,
       actionModule: canOpen('Daily_Reports') ? 'Daily_Reports' : undefined,
       tone: (kpis?.overdueTasks || 0) > 0 || (alerts?.lowStockCount || 0) > 0 ? 'warn' : 'ok',
+    };
+  }
+  if (key === 'analytics') {
+    const totalOrders = kpis?.totalOrders || 0;
+    const pendingDispatch = alerts?.pendingDispatchCount || 0;
+    const dispatchRate = totalOrders > 0 ? `${(((totalOrders - pendingDispatch) / totalOrders) * 100).toFixed(1)}%` : 'N/A';
+    const margin = pnl?.isComplete && pnl.netSales > 0 ? `${(((pnl.netProfit || 0) / pnl.netSales) * 100).toFixed(1)}%` : 'Pending cost data';
+    const details = [
+      `Dispatch completion rate: ${dispatchRate}`,
+      `Net profit margin: ${margin}`,
+      `Today's production: ${formatNum(kpis?.todayProduction || 0)}`,
+      `Overdue tasks: ${formatNum(kpis?.overdueTasks || 0)}`,
+    ];
+    return {
+      question: translate(language, 'Custom Analytics & KPIs'),
+      headline: translate(language, 'Live executive performance metrics:'),
+      details,
+      actionLabel: canOpen('Sales_Orders') ? translate(language, 'Open Sales Orders') : undefined,
+      actionModule: canOpen('Sales_Orders') ? 'Sales_Orders' : undefined,
+      tone: 'ok',
     };
   }
   if (key === 'ecom_summary') {
@@ -315,6 +336,7 @@ function detectIntent(query: string): PresetKey | null {
   if (/(daily.*report|submit.*report|report)/.test(q)) return 'daily_report';
   if (/(create|add|assign|new).*(task)/.test(q)) return 'create_task';
   if (/(add|new|create).*(employee|staff|worker)|employee/.test(q)) return 'add_employee';
+  if (/(analytics|kpi|margin|rate|performance|metric)/.test(q)) return 'analytics';
   if (/(ecom|ecommerce|marketplace|amazon|flipkart|meesho|d2c|listing)/.test(q)) return 'ecom_summary';
   if (/(owner|ceo|brief|summary|overview|health)/.test(q)) return 'owner_brief';
   if (/(low|stock|material|fabric|reorder|સ્ટોક|स्टॉक|મટીરીયલ)/.test(q)) return 'stock';
@@ -469,6 +491,7 @@ export default function ErpAssistantPanel({
     const canOpen = (mod: string) => bootstrap.modules.includes(mod);
     const items: Array<{ key: PresetKey; label: string; visible: boolean }> = [
       { key: 'owner_brief', label: translate(language, 'Owner Brief'), visible: bootstrap.role === 'ADMIN' || Boolean(pnl) },
+      { key: 'analytics', label: translate(language, 'Analytics'), visible: bootstrap.role === 'ADMIN' || Boolean(pnl) },
       { key: 'ecom_summary', label: translate(language, 'E-commerce'), visible: canOpen('D2C_Orders') || canOpen('Marketplace_Listings') },
       { key: 'book_order', label: translate(language, 'Book Order'), visible: canOpen('Sales_Orders') || canOpen('D2C_Orders') },
       { key: 'add_lead', label: translate(language, 'Add Lead'), visible: canOpen('Leads') },
