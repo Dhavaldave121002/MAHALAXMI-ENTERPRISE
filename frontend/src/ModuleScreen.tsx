@@ -640,6 +640,60 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
           {total > records.length && <button className="button secondary" onClick={exportAllRecords} disabled={exportingAll || !total}><Download size={15} /> {translate(language, exportingAll ? 'Exporting…' : 'Export all')}</button>}
           {showMovementAction && <button className="button secondary" onClick={() => setShowMovement(true)}><BoxesIcon /> {translate(language, 'Post stock movement')}</button>}
           {showTransferAction && <button className="button secondary" onClick={() => setShowTransfer(true)}>{translate(language, 'Transfer stock')}</button>}
+          {showCreate && moduleName !== 'Users' && (
+            <label className="button secondary" style={{ cursor: 'pointer' }}>
+              {translate(language, 'Import CSV')}
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                style={{ display: 'none' }}
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  const text = await file.text();
+                  const lines = text.split(/\r?\n/).filter((l) => l.trim());
+                  if (lines.length < 2) return;
+                  const parseRow = (line: string) => {
+                    const out: string[] = [];
+                    let cur = '';
+                    let inQ = false;
+                    for (let i = 0; i < line.length; i += 1) {
+                      const ch = line[i];
+                      if (ch === '"') { inQ = !inQ; }
+                      else if (ch === ',' && !inQ) { out.push(cur.trim()); cur = ''; }
+                      else { cur += ch; }
+                    }
+                    out.push(cur.trim());
+                    return out;
+                  };
+                  const headers = parseRow(lines[0]).map((h) => h.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, ''));
+                  let ok = 0;
+                  let fail = 0;
+                  for (let r = 1; r < lines.length; r += 1) {
+                    const vals = parseRow(lines[r]);
+                    const data: Record<string, string> = {};
+                    headers.forEach((h, idx) => {
+                      if (h && vals[idx] !== undefined && vals[idx] !== '') data[h] = vals[idx];
+                    });
+                    if (!Object.keys(data).length) continue;
+                    try {
+                      await callErp(accessToken, 'saveRecord', [{
+                        sheetName: moduleName,
+                        data,
+                        idempotencyKey: newIdempotencyKey(),
+                      }]);
+                      ok += 1;
+                    } catch {
+                      fail += 1;
+                    }
+                  }
+                  recordsQuery.refetch();
+                  window.alert(`Import complete: ${ok} saved${fail ? `, ${fail} failed` : ''}.`);
+                }}
+              />
+            </label>
+          )}
           {showCreate && <button className="button primary" onClick={() => {
             setEditing(null);
             if (moduleName === 'Users') setShowUserProvisionEditor(true);

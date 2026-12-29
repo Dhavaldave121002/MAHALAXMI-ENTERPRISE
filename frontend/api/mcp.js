@@ -65,6 +65,18 @@ export default async function handler(req, res) {
               required: ['sheetName', 'data'],
             },
           },
+          {
+            name: 'erp_bulk_import',
+            description: 'Bulk import multiple records (e.g. Leads, Customers, Products) into a Mahalaxmi ERP sheet.',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                sheetName: { type: 'string' },
+                records: { type: 'array', items: { type: 'object' } },
+              },
+              required: ['sheetName', 'records'],
+            },
+          },
         ],
       },
     });
@@ -85,6 +97,40 @@ export default async function handler(req, res) {
     const args = params.arguments || {};
     let action = '';
     let payloadArgs = [];
+
+    if (toolName === 'erp_bulk_import') {
+      const records = Array.isArray(args.records) ? args.records : [];
+      let imported = 0;
+      const errors = [];
+      for (let i = 0; i < records.length; i += 1) {
+        try {
+          const upstream = await fetch(webappUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              token: serviceToken,
+              action: 'saveRecord',
+              args: [{ sheetName: args.sheetName, data: records[i], idempotencyKey: `mcp-bulk-${Date.now()}-${i}` }],
+            }),
+          });
+          const json = await upstream.json();
+          if (json?.ok === false || json?.error) {
+            errors.push({ row: i + 1, error: json.error || 'Failed' });
+          } else {
+            imported += 1;
+          }
+        } catch (e) {
+          errors.push({ row: i + 1, error: e instanceof Error ? e.message : 'Network error' });
+        }
+      }
+      return res.status(200).json({
+        jsonrpc: '2.0',
+        id,
+        result: {
+          content: [{ type: 'text', text: JSON.stringify({ imported, failed: errors.length, errors }, null, 2) }],
+        },
+      });
+    }
 
     if (toolName === 'erp_list_records') {
       action = 'listRecords';
