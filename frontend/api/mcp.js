@@ -119,41 +119,29 @@ export default async function handler(req, res) {
       const records = Array.isArray(args.records) ? args.records : [];
       let imported = 0;
       const errors = [];
-      for (let i = 0; i < records.length; i += 1) {
-        try {
-          const upstream = await fetch(webappUrl, {
+      const results = await Promise.allSettled(
+        records.map((rec, i) =>
+          fetch(webappUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
             body: JSON.stringify({
               proxyToken,
               action: 'mcpServiceSave',
-              args: [{ sheetName: args.sheetName, data: records[i], idempotencyKey: `mcp-bulk-${Date.now()}-${i}` }],
+              args: [{ sheetName: args.sheetName, data: rec, idempotencyKey: `mcp-bulk-${Date.now()}-${i}` }],
             }),
             redirect: 'follow',
-          });
-          const rawText = await upstream.text();
-      let json;
-      try {
-        json = JSON.parse(rawText);
-      } catch {
-        return res.status(200).json({
-          jsonrpc: '2.0',
-          id,
-          result: {
-            isError: true,
-            content: [{ type: 'text', text: `Upstream HTTP ${upstream.status}: ${rawText.slice(0, 300)}` }],
-          },
-        });
-      }
-          if (json?.ok === false || json?.error) {
-            errors.push({ row: i + 1, error: json.error || 'Failed' });
-          } else {
-            imported += 1;
-          }
-        } catch (e) {
-          errors.push({ row: i + 1, error: e instanceof Error ? e.message : 'Network error' });
+          }).then((r) => r.json()),
+        ),
+      );
+      results.forEach((resItem, i) => {
+        if (resItem.status === 'rejected') {
+          errors.push({ row: i + 1, error: resItem.reason?.message || 'Network error' });
+        } else if (resItem.value?.ok === false || resItem.value?.error) {
+          errors.push({ row: i + 1, error: resItem.value.error || 'Failed' });
+        } else {
+          imported += 1;
         }
-      }
+      });
       return res.status(200).json({
         jsonrpc: '2.0',
         id,
