@@ -35,11 +35,45 @@ function doPost(event) {
     getPublicAssessment: function () { return getPublicAssessment_(request.token); },
     mcpServiceList: function () {
       const a = Array.isArray(request.args) ? request.args : [];
-      return listRecords_(a[0], a[1] || {});
+      const sheetName = String(a[0] || 'Leads');
+      const opts = a[1] || {};
+      const pageSize = Math.min(Number(opts.pageSize) || 50, 200);
+      const ss = getSpreadsheet_();
+      const sheet = ss.getSheetByName(sheetName);
+      if (!sheet) return { ok: false, error: 'Sheet not found: ' + sheetName };
+      const values = sheet.getDataRange().getValues();
+      if (values.length < 2) return { ok: true, rows: [], total: 0 };
+      const headers = values[0].map(function (h) { return String(h || '').trim(); });
+      const rows = [];
+      const start = Math.max(1, values.length - pageSize);
+      for (let i = values.length - 1; i >= start; i -= 1) {
+        const obj = {};
+        for (let c = 0; c < headers.length; c += 1) {
+          if (headers[c]) obj[headers[c]] = values[i][c];
+        }
+        rows.push(obj);
+      }
+      return { ok: true, rows: rows, total: values.length - 1 };
     },
     mcpServiceSave: function () {
       const a = Array.isArray(request.args) ? request.args : [];
-      return saveRecord_(a[0] || {});
+      const payload = a[0] || {};
+      const sheetName = String(payload.sheetName || 'Leads');
+      const data = payload.data || {};
+      const ss = getSpreadsheet_();
+      const sheet = ss.getSheetByName(sheetName);
+      if (!sheet) return { ok: false, error: 'Sheet not found: ' + sheetName };
+      const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+      const row = headers.map(function (h) {
+        const key = String(h || '').trim();
+        if (!key) return '';
+        if (data[key] !== undefined) return data[key];
+        const lower = key.toLowerCase();
+        const found = Object.keys(data).find(function (k) { return k.toLowerCase() === lower; });
+        return found ? data[found] : '';
+      });
+      sheet.appendRow(row);
+      return { ok: true, action: 'created', sheetName: sheetName };
     },
     submitPublicAssessment: function () { return submitPublicAssessment_(request.token, request.answers, request.tabSwitches); },
     getPublicMeeting: function () { return getPublicMeeting_(request.token); },
