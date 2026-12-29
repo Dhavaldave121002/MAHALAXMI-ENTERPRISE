@@ -132,7 +132,20 @@ export default async function handler(req, res) {
             }),
             redirect: 'follow',
           });
-          const json = await upstream.json();
+          const rawText = await upstream.text();
+      let json;
+      try {
+        json = JSON.parse(rawText);
+      } catch {
+        return res.status(200).json({
+          jsonrpc: '2.0',
+          id,
+          result: {
+            isError: true,
+            content: [{ type: 'text', text: `Upstream HTTP ${upstream.status}: ${rawText.slice(0, 300)}` }],
+          },
+        });
+      }
           if (json?.ok === false || json?.error) {
             errors.push({ row: i + 1, error: json.error || 'Failed' });
           } else {
@@ -172,7 +185,20 @@ export default async function handler(req, res) {
         body: JSON.stringify({ proxyToken, accessToken: serviceToken, action, args: payloadArgs }),
         redirect: 'follow',
       });
-      const json = await upstream.json();
+      const rawText = await upstream.text();
+      let json;
+      try {
+        json = JSON.parse(rawText);
+      } catch {
+        return res.status(200).json({
+          jsonrpc: '2.0',
+          id,
+          result: {
+            isError: true,
+            content: [{ type: 'text', text: `Upstream HTTP ${upstream.status}: ${rawText.slice(0, 300)}` }],
+          },
+        });
+      }
       return res.status(200).json({
         jsonrpc: '2.0',
         id,
