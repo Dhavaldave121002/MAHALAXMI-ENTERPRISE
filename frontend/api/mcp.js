@@ -8,7 +8,8 @@ export default async function handler(req, res) {
 
   const expectedSecret = process.env.ERP_MCP_SECRET;
   const authHeader = req.headers.authorization || '';
-  if (!expectedSecret || authHeader !== `Bearer ${expectedSecret}`) {
+  const queryKey = typeof req.query?.key === 'string' ? req.query.key : '';
+  if (!expectedSecret || (authHeader !== `Bearer ${expectedSecret}` && queryKey !== expectedSecret)) {
     return res.status(401).json({ error: 'Unauthorized' });
   }
 
