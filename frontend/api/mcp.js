@@ -114,7 +114,6 @@ export default async function handler(req, res) {
     let action = '';
     let payloadArgs = [];
 
-    const proxyToken = process.env.APPS_SCRIPT_PROXY_TOKEN || '';
     if (toolName === 'erp_bulk_import') {
       const records = Array.isArray(args.records) ? args.records : [];
       let imported = 0;
