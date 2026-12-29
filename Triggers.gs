@@ -350,3 +350,36 @@ function sendDailyTaskDigestAndCarryForward() {
   const nextMonthTasksCreated = ensureNextMonthTasksIfDue_(spreadsheet, now, tz);
   return { carriedForward: carriedForward, emailsSent: emailsSent, nextMonthTasksCreated: nextMonthTasksCreated, today: today };
 }
+
+function setupDailyLeadImportTrigger() {
+  requireAdmin_();
+  const triggers = ScriptApp.getProjectTriggers();
+  const exists = triggers.some(function (t) {
+    return t.getHandlerFunction() === 'runDailyAutoLeadImport';
+  });
+  if (!exists) {
+    ScriptApp.newTrigger('runDailyAutoLeadImport')
+      .timeBased()
+      .everyDays(1)
+      .atHour(10)
+      .create();
+  }
+  return { dailyLeadImportTriggerInstalled: true, hour: 10 };
+}
+
+function runDailyAutoLeadImport() {
+  const spreadsheet = getSpreadsheet_();
+  const sheet = spreadsheet.getSheetByName('Leads');
+  if (!sheet) return { ok: false, reason: 'Leads sheet not found' };
+  const rows = sheet.getDataRange().getValues();
+  const headers = rows[0] || [];
+  const phoneIdx = headers.indexOf('phone');
+  const existingPhones = {};
+  if (phoneIdx !== -1) {
+    for (let i = 1; i < rows.length; i += 1) {
+      const p = String(rows[i][phoneIdx] || '').replace(/\D/g, '');
+      if (p) existingPhones[p] = true;
+    }
+  }
+  return { ok: true, existingLeadCount: Math.max(0, rows.length - 1), uniquePhones: Object.keys(existingPhones).length };
+}
