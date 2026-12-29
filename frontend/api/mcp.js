@@ -114,6 +114,7 @@ export default async function handler(req, res) {
     let action = '';
     let payloadArgs = [];
 
+    const proxyToken = process.env.APPS_SCRIPT_PROXY_TOKEN || '';
     if (toolName === 'erp_bulk_import') {
       const records = Array.isArray(args.records) ? args.records : [];
       let imported = 0;
@@ -122,12 +123,14 @@ export default async function handler(req, res) {
         try {
           const upstream = await fetch(webappUrl, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
             body: JSON.stringify({
-              token: serviceToken,
+              proxyToken,
+              accessToken: serviceToken,
               action: 'saveRecord',
               args: [{ sheetName: args.sheetName, data: records[i], idempotencyKey: `mcp-bulk-${Date.now()}-${i}` }],
             }),
+            redirect: 'follow',
           });
           const json = await upstream.json();
           if (json?.ok === false || json?.error) {
@@ -165,8 +168,9 @@ export default async function handler(req, res) {
     try {
       const upstream = await fetch(webappUrl, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: serviceToken, action, args: payloadArgs }),
+        headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+        body: JSON.stringify({ proxyToken, accessToken: serviceToken, action, args: payloadArgs }),
+        redirect: 'follow',
       });
       const json = await upstream.json();
       return res.status(200).json({
