@@ -177,14 +177,19 @@ export default async function handler(req, res) {
       });
     }
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 30000);
     try {
       const upstream = await fetch(webappUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
         body: JSON.stringify({ proxyToken, action, args: payloadArgs }),
         redirect: 'follow',
+        signal: controller.signal,
       });
+      clearTimeout(timeoutId);
       const rawText = await upstream.text();
+      console.log('[MCP upstream]', { action, status: upstream.status, preview: rawText.slice(0, 200) });
       let json;
       try {
         json = JSON.parse(rawText);
@@ -206,10 +211,16 @@ export default async function handler(req, res) {
         },
       });
     } catch (err) {
-      return res.status(500).json({
+      clearTimeout(timeoutId);
+      const msg = err instanceof Error ? err.message : 'Upstream error';
+      console.error('[MCP upstream error]', { action, msg });
+      return res.status(200).json({
         jsonrpc: '2.0',
         id,
-        error: { code: -32000, message: err instanceof Error ? err.message : 'Upstream error' },
+        result: {
+          isError: true,
+          content: [{ type: 'text', text: `MCP upstream error: ${msg}` }],
+        },
       });
     }
   }
