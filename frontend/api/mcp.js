@@ -23,6 +23,22 @@ export default async function handler(req, res) {
   const body = req.body || {};
   const { id = null, method, params = {} } = body;
 
+  if (method && method.startsWith('notifications/')) {
+    return res.status(202).end();
+  }
+
+  if (method === 'ping') {
+    return res.status(200).json({ jsonrpc: '2.0', id, result: {} });
+  }
+
+  if (method === 'prompts/list') {
+    return res.status(200).json({ jsonrpc: '2.0', id, result: { prompts: [] } });
+  }
+
+  if (method === 'resources/list') {
+    return res.status(200).json({ jsonrpc: '2.0', id, result: { resources: [] } });
+  }
+
   if (method === 'initialize') {
     return res.status(200).json({
       jsonrpc: '2.0',
