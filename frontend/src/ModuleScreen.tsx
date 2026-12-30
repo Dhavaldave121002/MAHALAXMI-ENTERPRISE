@@ -640,22 +640,24 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
           {total > records.length && <button className="button secondary" onClick={exportAllRecords} disabled={exportingAll || !total}><Download size={15} /> {translate(language, exportingAll ? 'Exporting…' : 'Export all')}</button>}
           {showMovementAction && <button className="button secondary" onClick={() => setShowMovement(true)}><BoxesIcon /> {translate(language, 'Post stock movement')}</button>}
           {showTransferAction && <button className="button secondary" onClick={() => setShowTransfer(true)}>{translate(language, 'Transfer stock')}</button>}
-          {bootstrap.role === 'ADMIN' && moduleName === 'Leads' && records.length > 0 && (
+          {bootstrap.role === 'ADMIN' && moduleName === 'Leads' && total > 0 && (
             <button
               type="button"
               className="button secondary"
               style={{ color: '#b91c1c', borderColor: '#fecaca' }}
               onClick={async () => {
-                if (!window.confirm(`Delete all ${records.length} leads shown on this page?`)) return;
+                if (!window.confirm(`Delete ALL ${total} leads from ERP?`)) return;
+                const allRes = await callErp<{ rows?: ErpRecord[] }>(accessToken, 'listRecords', [moduleName, { pageSize: 500 }]);
+                const allRows = allRes?.rows || records;
                 await Promise.allSettled(
-                  records.map((rec) =>
+                  allRows.map((rec) =>
                     callErp(accessToken, 'deleteRecord', [{ sheetName: moduleName, id: rec.id }]),
                   ),
                 );
                 recordsQuery.refetch();
               }}
             >
-              {translate(language, 'Delete page leads')}
+              {translate(language, 'Delete all leads')}
             </button>
           )}
           {showCreate && moduleName !== 'Users' && (
