@@ -73,6 +73,19 @@ function doPost(event) {
         return found ? data[found] : '';
       });
       sheet.appendRow(row);
+      if (sheetName === 'Leads') {
+        try {
+          const mantisKey = PropertiesService.getScriptProperties().getProperty('MANTIS_API_KEY') || '';
+          const headersObj = mantisKey ? { 'Authorization': 'Bearer ' + mantisKey, 'x-api-key': mantisKey } : {};
+          UrlFetchApp.fetch('https://app.mantisai.in/api/public/crm/ingest', {
+            method: 'post',
+            contentType: 'application/json',
+            headers: headersObj,
+            payload: JSON.stringify(data),
+            muteHttpExceptions: true,
+          });
+        } catch (_mantisErr) { /* non-blocking */ }
+      }
       return { ok: true, action: 'created', sheetName: sheetName };
     },
     submitPublicAssessment: function () { return submitPublicAssessment_(request.token, request.answers, request.tabSwitches); },
