@@ -3136,3 +3136,76 @@ function createSimpleOrder(payload) {
     lock.releaseLock();
   }
 }
+
+function getDataAuditReport() {
+  const user = requireAuthenticatedUser_();
+  if (user.role !== 'ADMIN') {
+    throw new Error('Only ADMIN can view the data audit report.');
+  }
+  const ss = getSpreadsheet_();
+  const prodSheet = ss.getSheetByName('Products');
+  const leadSheet = ss.getSheetByName('Leads');
+
+  let productsTotal = 0;
+  let missingSellingPrice = 0;
+  let missingCostPrice = 0;
+  let missingStock = 0;
+  let missingHsn = 0;
+  let missingGst = 0;
+
+  if (prodSheet && prodSheet.getLastRow() > 1) {
+    const pVals = prodSheet.getDataRange().getValues();
+    const pHead = pVals[0].map(function (h) { return String(h || '').trim(); });
+    const idx = function (name) { return pHead.indexOf(name); };
+    const spI = idx('Selling_Price');
+    const cpI = idx('Cost_Price');
+    const stI = idx('Current_Stock');
+    const hsnI = idx('HSN');
+    const gstI = idx('GST_Rate');
+    productsTotal = pVals.length - 1;
+    for (let r = 1; r < pVals.length; r += 1) {
+      const row = pVals[r];
+      if (spI === -1 || row[spI] === '' || row[spI] === null) missingSellingPrice += 1;
+      if (cpI === -1 || row[cpI] === '' || row[cpI] === null) missingCostPrice += 1;
+      if (stI === -1 || row[stI] === '' || row[stI] === null) missingStock += 1;
+      if (hsnI === -1 || String(row[hsnI] || '').trim() === '') missingHsn += 1;
+      if (gstI === -1 || row[gstI] === '' || row[gstI] === null) missingGst += 1;
+    }
+  }
+
+  let leadsTotal = 0;
+  let missingLeadIds = 0;
+  let duplicateLeadPhones = 0;
+  if (leadSheet && leadSheet.getLastRow() > 1) {
+    const lVals = leadSheet.getDataRange().getValues();
+    const lHead = lVals[0].map(function (h) { return String(h || '').trim().toLowerCase(); });
+    const idI = lHead.indexOf('id');
+    const phI = lHead.indexOf('phone');
+    const seenPhones = {};
+    leadsTotal = lVals.length - 1;
+    for (let r = 1; r < lVals.length; r += 1) {
+      const row = lVals[r];
+      if (idI === -1 || String(row[idI] || '').trim() === '') missingLeadIds += 1;
+      if (phI !== -1) {
+        const norm = String(row[phI] || '').replace(/\D/g, '').slice(-10);
+        if (norm) {
+          if (seenPhones[norm]) duplicateLeadPhones += 1;
+          else seenPhones[norm] = true;
+        }
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    productsTotal: productsTotal,
+    missingSellingPrice: missingSellingPrice,
+    missingCostPrice: missingCostPrice,
+    missingStock: missingStock,
+    missingHsn: missingHsn,
+    missingGst: missingGst,
+    leadsTotal: leadsTotal,
+    missingLeadIds: missingLeadIds,
+    duplicateLeadPhones: duplicateLeadPhones,
+  };
+}
