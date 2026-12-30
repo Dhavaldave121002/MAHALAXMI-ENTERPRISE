@@ -41,6 +41,7 @@ import AuthorizedImagePreview from './AuthorizedImagePreview';
 import { getAuthBootstrap, refreshErpSession, signInWithEmail, signOutFromErp } from './auth';
 import { DELIVERY_PARTNERS } from './deliveryPartners';
 import ErpAssistantPanel from './ErpAssistantPanel';
+import SimpleRoleHome from './SimpleRoleHome';
 import HelpGuide from './HelpGuide';
 import LeadFollowupNotifier from './LeadFollowupNotifier';
 import LanguagePicker from './LanguagePicker';
@@ -226,6 +227,7 @@ export default function App() {
   const [authConfigured, setAuthConfigured] = useState(true);
   const [authError, setAuthError] = useState('');
   const [page, setPage] = useState<'overview' | 'department' | 'module'>('overview');
+  const [simpleMode, setSimpleMode] = useState(true);
   const [department, setDepartment] = useState('');
   const [moduleName, setModuleName] = useState('');
   const [moduleSearch, setModuleSearch] = useState('');
@@ -480,7 +482,17 @@ export default function App() {
               />
             )}
 
-            {page === 'overview' && <>
+            {page === 'overview' && simpleMode && (
+              <SimpleRoleHome
+                bootstrap={bootstrap}
+                snapshot={snapshot}
+                language={language}
+                onOpenModule={showModule}
+                onSwitchAdvanced={bootstrap.role === 'ADMIN' ? () => setSimpleMode(false) : undefined}
+              />
+            )}
+
+            {page === 'overview' && !simpleMode && <>
               {snapshotQuery.isError && <div className="setup-notice" role="alert">
                 <CircleAlert size={18} />
                 <span><b>{translate(language, 'Live metrics are unavailable.')}</b> {snapshotQuery.error instanceof Error ? snapshotQuery.error.message : translate(language, 'Finish the Apps Script and Sheets setup to load business data.')}</span>

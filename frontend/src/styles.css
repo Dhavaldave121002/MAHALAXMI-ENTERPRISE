@@ -686,6 +686,20 @@ tbody tr:hover { background: #fbfdff; }
 .assistant-product-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 7px; border: 0; border-radius: 7px; background: transparent; text-align: left; cursor: pointer; font-size: 12px; }
 .assistant-product-item:hover, .assistant-product-item.is-selected { background: #edf4ff; }
 .assistant-product-thumb { width: 32px; height: 32px; border-radius: 6px; object-fit: cover; background: #f1f5f9; flex: none; }
+.simple-home { padding: 12px 0 20px; }
+.simple-home-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px; }
+.simple-home-head h2 { margin: 0; font-size: 22px; font-weight: 800; color: #0f294a; }
+.simple-status-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.simple-status-pill { display: inline-flex; align-items: center; gap: 5px; padding: 5px 11px; border-radius: 999px; font-size: 13px; font-weight: 700; }
+.simple-status-pill.is-ok { background: #dcfce7; color: #166534; }
+.simple-status-pill.is-warn { background: #fef3c7; color: #92400e; }
+.simple-status-pill.is-danger { background: #fee2e2; color: #991b1b; }
+.simple-home-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.simple-home-btn { display: flex; align-items: center; gap: 12px; min-height: 76px; padding: 16px 18px; border-radius: 14px; border: 2px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 18px; font-weight: 800; text-align: left; cursor: pointer; box-shadow: 0 6px 18px rgb(15 23 42 / 6%); }
+.simple-home-btn.tone-ok { border-color: #86efac; background: #f0fdf4; color: #14532d; }
+.simple-home-btn.tone-warn { border-color: #fcd34d; background: #fffbeb; color: #78350f; }
+.simple-home-btn.tone-danger { border-color: #fca5a5; background: #fef2f2; color: #7f1d1d; }
+.simple-home-btn.tone-blue { border-color: #93c5fd; background: #eff6ff; color: #1e3a8a; }
 .dashboard-tools-section { margin: 16px 0 0; }
 .dashboard-tools-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; align-items: stretch; }
 .dashboard-tools-grid .assistant-panel { margin: 0; display: flex; flex-direction: column; border-color: #dce6f2; transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease; }
