@@ -1235,15 +1235,20 @@ const ProductCard = memo(function ProductCard({ product, accessToken, cacheScope
   showStock: boolean;
   onOpen: () => void;
 }) {
+  const imageUrl = String((product as unknown as { imageUrl?: string; Image_URL?: string }).imageUrl || (product as unknown as { Image_URL?: string }).Image_URL || '').trim();
   const card = <>
-    <AuthorizedImagePreview
-      accessToken={accessToken}
-      cacheScope={cacheScope}
-      fileId={product.imageFileId}
-      alt={product.name}
-      className="product-image"
-      fallback={<span className="image-placeholder"><Image size={24} /><small>Product image not uploaded</small></span>}
-    />
+    {!product.imageFileId && imageUrl ? (
+      <img src={imageUrl} alt={product.name} className="product-image" />
+    ) : (
+      <AuthorizedImagePreview
+        accessToken={accessToken}
+        cacheScope={cacheScope}
+        fileId={product.imageFileId}
+        alt={product.name}
+        className="product-image"
+        fallback={<span className="image-placeholder"><Image size={24} /><small>Product image not uploaded</small></span>}
+      />
+    )}
     <div className="product-details"><b>{product.name || 'Unnamed product'}</b>
       <div className="product-meta"><span>SKU · {product.sku || '—'}</span><strong>{product.price === '' ? '—' : `₹${formatNumber(Number(product.price))}`}</strong></div>
       <div className="product-meta">{showStock && <span>Stock · {product.stock === null ? 'Restricted' : formatNumber(Number(product.stock))}</span>}<span className="product-status">{product.status || '—'}</span></div>
