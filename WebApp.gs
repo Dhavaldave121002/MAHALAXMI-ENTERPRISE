@@ -189,15 +189,18 @@ function syncExistingLeadsToMantis() {
       if (headers[c]) obj[headers[c]] = values[i][c];
     }
     try {
-      UrlFetchApp.fetch('https://app.mantisai.in/api/public/crm/ingest', {
+      const resp = UrlFetchApp.fetch('https://app.mantisai.in/api/public/crm/ingest', {
         method: 'post',
         contentType: 'application/json',
         headers: { 'Authorization': 'Bearer ' + mantisKey, 'x-api-key': mantisKey },
         payload: JSON.stringify(obj),
         muteHttpExceptions: true,
       });
+      if (i === 1) {
+        Logger.log('MantisAI status=' + resp.getResponseCode() + ' body=' + resp.getContentText());
+      }
       sent += 1;
-    } catch (_e) { /* continue */ }
+    } catch (e) { Logger.log('MantisAI err=' + e); }
   }
   return { ok: true, sent: sent };
 }
