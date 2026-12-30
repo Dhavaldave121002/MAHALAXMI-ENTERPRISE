@@ -1009,11 +1009,26 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
                       title="Drag & drop image here to upload"
                       style={{ cursor: 'copy' }}
                     >
-                      {Boolean(record.Image_URL || record.image_url || record.Image_File_ID || record.image_file_id || record.Photo_URL) ? (
-                        <span style={{ color: '#15803d', fontWeight: 700, fontSize: 12 }}>✓ Uploaded</span>
-                      ) : (
-                        <span style={{ color: '#b45309', fontWeight: 600, fontSize: 12 }}>Drop image</span>
-                      )}
+                      {(() => {
+                        const imgUrl = String(record.Image_URL || record.image_url || record.Photo_URL || '').trim();
+                        if (imgUrl) {
+                          return (
+                            <img
+                              src={imgUrl}
+                              alt={String(record.Product_Name || 'Product')}
+                              style={{ width: 48, height: 48, objectFit: 'cover', borderRadius: 8, border: '1px solid #dce6f2', display: 'block' }}
+                            />
+                          );
+                        }
+                        if (record.Image_File_ID || record.image_file_id) {
+                          return <span style={{ color: '#15803d', fontWeight: 700, fontSize: 12 }}>✓ Uploaded</span>;
+                        }
+                        return (
+                          <div style={{ width: 48, height: 48, borderRadius: 8, border: '1px dashed #cbd5e1', display: 'grid', placeItems: 'center', fontSize: 10, color: '#94a3b8' }}>
+                            Drop
+                          </div>
+                        );
+                      })()}
                     </td>
                   )}
                   <td data-label={translate(language, 'Actions')} className="actions-cell">
