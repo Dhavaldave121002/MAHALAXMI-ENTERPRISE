@@ -984,11 +984,35 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
                       : formatCell(record[field])}
                   </td>)}
                   {moduleName === 'Products' && (
-                    <td data-label={translate(language, 'Image')}>
+                    <td
+                      data-label={translate(language, 'Image')}
+                      onDragOver={(e) => { e.preventDefault(); }}
+                      onDrop={async (e) => {
+                        e.preventDefault();
+                        const file = e.dataTransfer.files?.[0];
+                        if (!file || !file.type.startsWith('image/')) return;
+                        try {
+                          const prepared = await prepareFileForUpload(file);
+                          const base64Data = await fileToBase64(prepared);
+                          await callErp(accessToken, 'uploadFile', [{
+                            sheetName: 'Products',
+                            recordId: String(record.ID),
+                            fileName: prepared.name,
+                            mimeType: prepared.type || 'image/jpeg',
+                            base64Data,
+                          }]);
+                          recordsQuery.refetch();
+                        } catch (err) {
+                          window.alert(err instanceof Error ? err.message : 'Upload failed');
+                        }
+                      }}
+                      title="Drag & drop image here to upload"
+                      style={{ cursor: 'copy' }}
+                    >
                       {Boolean(record.Image_URL || record.image_url || record.Image_File_ID || record.image_file_id || record.Photo_URL) ? (
                         <span style={{ color: '#15803d', fontWeight: 700, fontSize: 12 }}>✓ Uploaded</span>
                       ) : (
-                        <span style={{ color: '#b45309', fontWeight: 600, fontSize: 12 }}>Missing</span>
+                        <span style={{ color: '#b45309', fontWeight: 600, fontSize: 12 }}>Drop image</span>
                       )}
                     </td>
                   )}
