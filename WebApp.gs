@@ -172,3 +172,32 @@ function jsonOutput_(payload) {
   return ContentService.createTextOutput(JSON.stringify(payload))
     .setMimeType(ContentService.MimeType.JSON);
 }
+
+function syncExistingLeadsToMantis() {
+  const mantisKey = PropertiesService.getScriptProperties().getProperty('MANTIS_API_KEY') || '';
+  if (!mantisKey) throw new Error('MANTIS_API_KEY is not set in Script Properties.');
+  const ss = getSpreadsheet_();
+  const sheet = ss.getSheetByName('Leads');
+  if (!sheet) return { ok: false, error: 'Leads sheet not found' };
+  const values = sheet.getDataRange().getValues();
+  if (values.length < 2) return { ok: true, sent: 0 };
+  const headers = values[0].map(function (h) { return String(h || '').trim(); });
+  let sent = 0;
+  for (let i = 1; i < values.length; i += 1) {
+    const obj = {};
+    for (let c = 0; c < headers.length; c += 1) {
+      if (headers[c]) obj[headers[c]] = values[i][c];
+    }
+    try {
+      UrlFetchApp.fetch('https://app.mantisai.in/api/public/crm/ingest', {
+        method: 'post',
+        contentType: 'application/json',
+        headers: { 'Authorization': 'Bearer ' + mantisKey, 'x-api-key': mantisKey },
+        payload: JSON.stringify(obj),
+        muteHttpExceptions: true,
+      });
+      sent += 1;
+    } catch (_e) { /* continue */ }
+  }
+  return { ok: true, sent: sent };
+}
