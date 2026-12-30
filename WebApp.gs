@@ -92,7 +92,8 @@ function doPost(event) {
         return found ? data[found] : '';
       });
       sheet.appendRow(row);
-      if (sheetName === 'Leads') {
+      const fromMantis = String(data.source || data.Sync_Source || '').toLowerCase() === 'mantisai';
+      if (sheetName === 'Leads' && !fromMantis) {
         if (!obj.category) obj.category = obj.business_type || obj.notes || 'B2B Lead';
     try {
           const mantisKey = PropertiesService.getScriptProperties().getProperty('MANTIS_API_KEY') || '';

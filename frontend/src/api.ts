@@ -18,6 +18,11 @@ export type ApiAction =
   | 'saveRecord'
   | 'createSimpleOrder'
   | 'getDataAuditReport'
+  | 'approveOrderPrice'
+  | 'assignProductionTask'
+  | 'workerUpdateTask'
+  | 'packAndDispatchOrder'
+  | 'receiveOrderPayment'
   | 'convertLeadToCustomer'
   | 'deleteRecord'
   | 'createErpUser'
@@ -52,6 +57,11 @@ const ERP_WRITE_ACTIONS = new Set<ApiAction>([
   'saveRecord',
   'createSimpleOrder',
   'getDataAuditReport',
+  'approveOrderPrice',
+  'assignProductionTask',
+  'workerUpdateTask',
+  'packAndDispatchOrder',
+  'receiveOrderPayment',
   'convertLeadToCustomer',
   'deleteRecord',
   'createErpUser',

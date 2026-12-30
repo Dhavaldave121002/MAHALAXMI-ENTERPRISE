@@ -3209,3 +3209,349 @@ function getDataAuditReport() {
     duplicateLeadPhones: duplicateLeadPhones,
   };
 }
+
+function approveOrderPrice(payload) {
+  const user = requireAuthenticatedUser_();
+  if (user.role !== 'ADMIN') throw new Error('Only ADMIN can approve order prices.');
+  const data = payload || {};
+  const orderId = String(data.orderId || '').trim();
+  if (!orderId) throw new Error('orderId is required.');
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const ss = getSpreadsheet_();
+    const ordersSheet = ss.getSheetByName('Sales_Orders');
+    const itemsSheet = ss.getSheetByName('Sales_Order_Items');
+    const prodSheet = ss.getSheetByName('Products');
+    if (!ordersSheet) throw new Error('Sales_Orders sheet not found.');
+
+    const oVals = ordersSheet.getDataRange().getValues();
+    const oHead = oVals[0].map(function (h) { return String(h || '').trim(); });
+    const idI = oHead.indexOf('ID');
+    const stI = oHead.indexOf('Status');
+    const totI = oHead.indexOf('Total_Amount');
+    let orderRow = -1;
+    for (let r = 1; r < oVals.length; r += 1) {
+      if (String(oVals[r][idI] || '').trim() === orderId) { orderRow = r + 1; break; }
+    }
+    if (orderRow === -1) throw new Error('Order not found: ' + orderId);
+    const oldStatus = String(oVals[orderRow - 1][stI] || '');
+    if (oldStatus !== 'PRICE_PENDING') throw new Error('Invalid status jump from ' + oldStatus);
+
+    const priceMap = data.itemPrices || {};
+    let newTotal = 0;
+    if (itemsSheet) {
+      const iVals = itemsSheet.getDataRange().getValues();
+      const iHead = iVals[0].map(function (h) { return String(h || '').trim(); });
+      const iOrdI = iHead.indexOf('Order_ID');
+      const iProdI = iHead.indexOf('Product_ID');
+      const iQtyI = iHead.indexOf('Quantity');
+      const iUpI = iHead.indexOf('Unit_Price');
+      const iLtI = iHead.indexOf('Line_Total');
+      for (let r = 1; r < iVals.length; r += 1) {
+        if (String(iVals[r][iOrdI] || '').trim() === orderId) {
+          const pid = String(iVals[r][iProdI] || '').trim();
+          const qty = Number(iVals[r][iQtyI] || 0);
+          const up = priceMap[pid] !== undefined ? Number(priceMap[pid]) : Number(iVals[r][iUpI] || 0);
+          if (!isFinite(up) || up <= 0) throw new Error('Valid price required for product ' + pid);
+          itemsSheet.getRange(r + 1, iUpI + 1).setValue(up);
+          itemsSheet.getRange(r + 1, iLtI + 1).setValue(up * qty);
+          newTotal += up * qty;
+
+          if (prodSheet && priceMap[pid] !== undefined) {
+            const pVals = prodSheet.getDataRange().getValues();
+            const pHead = pVals[0].map(function (h) { return String(h || '').trim(); });
+            const pIdI = pHead.indexOf('ID');
+            const pSpI = pHead.indexOf('Selling_Price');
+            if (pIdI !== -1 && pSpI !== -1) {
+              for (let pr = 1; pr < pVals.length; pr += 1) {
+                if (String(pVals[pr][pIdI] || '').trim() === pid) {
+                  prodSheet.getRange(pr + 1, pSpI + 1).setValue(up);
+                  break;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    ordersSheet.getRange(orderRow, stI + 1).setValue('CONFIRMED');
+    if (totI !== -1) ordersSheet.getRange(orderRow, totI + 1).setValue(newTotal);
+    return { ok: true, orderId: orderId, oldStatus: oldStatus, newStatus: 'CONFIRMED', totalAmount: newTotal };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function assignProductionTask(payload) {
+  const user = requireAuthenticatedUser_();
+  if (user.role !== 'ADMIN' && user.role !== 'SUPERVISOR') {
+    throw new Error('Only ADMIN or SUPERVISOR can assign production tasks.');
+  }
+  const data = payload || {};
+  const orderId = String(data.orderId || '').trim();
+  const workerEmail = String(data.workerEmail || '').trim();
+  if (!orderId || !workerEmail) throw new Error('orderId and workerEmail are required.');
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const ss = getSpreadsheet_();
+    const tasksSheet = ss.getSheetByName('Tasks');
+    if (!tasksSheet) throw new Error('Tasks sheet not found.');
+    const taskId = 'TSK-' + Utilities.getUuid().slice(0, 8).toUpperCase();
+    const headers = tasksSheet.getRange(1, 1, 1, tasksSheet.getLastColumn()).getValues()[0];
+    const taskObj = {
+      ID: taskId,
+      Title: 'Produce ' + String(data.productName || 'Order') + ' (' + (data.qty || 1) + ')',
+      Assigned_To: workerEmail,
+      Machine_ID: String(data.machineId || ''),
+      Order_ID: orderId,
+      Product_ID: String(data.productId || ''),
+      Target_Qty: Number(data.qty || 1),
+      Status: 'PENDING',
+      Created_By: user.email,
+      Created_At: new Date().toISOString(),
+    };
+    const row = headers.map(function (h) {
+      const k = String(h || '').trim();
+      return taskObj[k] !== undefined ? taskObj[k] : '';
+    });
+    tasksSheet.appendRow(row);
+    return { ok: true, taskId: taskId, status: 'PENDING' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function workerUpdateTask(payload) {
+  const user = requireAuthenticatedUser_();
+  const data = payload || {};
+  const taskId = String(data.taskId || '').trim();
+  const action = String(data.action || '').trim();
+  if (!taskId || (action !== 'start' && action !== 'finish')) {
+    throw new Error('taskId and valid action (start/finish) are required.');
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const ss = getSpreadsheet_();
+    const tasksSheet = ss.getSheetByName('Tasks');
+    if (!tasksSheet) throw new Error('Tasks sheet not found.');
+    const vals = tasksSheet.getDataRange().getValues();
+    const head = vals[0].map(function (h) { return String(h || '').trim(); });
+    const idI = head.indexOf('ID');
+    const stI = head.indexOf('Status');
+    let rowNum = -1;
+    for (let r = 1; r < vals.length; r += 1) {
+      if (String(vals[r][idI] || '').trim() === taskId) { rowNum = r + 1; break; }
+    }
+    if (rowNum === -1) throw new Error('Task not found: ' + taskId);
+
+    if (action === 'start') {
+      tasksSheet.getRange(rowNum, stI + 1).setValue('IN_PROGRESS');
+      return { ok: true, taskId: taskId, status: 'IN_PROGRESS', updatedBy: user.email };
+    }
+
+    const goodQty = Number(data.goodQty || 0);
+    const rejectedQty = Number(data.rejectedQty || 0);
+    if (!isFinite(goodQty) || goodQty < 0 || !isFinite(rejectedQty) || rejectedQty < 0) {
+      throw new Error('goodQty and rejectedQty must be >= 0.');
+    }
+    const newStatus = data.partial ? 'IN_PROGRESS' : 'COMPLETED';
+    tasksSheet.getRange(rowNum, stI + 1).setValue(newStatus);
+    return { ok: true, taskId: taskId, status: newStatus, goodQty: goodQty, rejectedQty: rejectedQty };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function packAndDispatchOrder(payload) {
+  const user = requireAuthenticatedUser_();
+  if (user.role !== 'ADMIN' && user.role !== 'SUPERVISOR' && !user.role.includes('PACK')) {
+    throw new Error('Only Packing, Supervisor, or Admin can pack/dispatch orders.');
+  }
+  const data = payload || {};
+  const orderId = String(data.orderId || '').trim();
+  const step = String(data.step || '').trim();
+  const idemKey = String(data.idempotencyKey || (orderId + ':' + step)).trim();
+  if (!orderId || (step !== 'pack' && step !== 'dispatch')) {
+    throw new Error('orderId and step (pack/dispatch) are required.');
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const cache = CacheService.getScriptCache();
+    if (cache.get('pack-dispatch:' + idemKey)) {
+      return { ok: true, orderId: orderId, step: step, duplicate: true };
+    }
+
+    const ss = getSpreadsheet_();
+    const ordersSheet = ss.getSheetByName('Sales_Orders');
+    const itemsSheet = ss.getSheetByName('Sales_Order_Items');
+    const prodSheet = ss.getSheetByName('Products');
+    const dispatchSheet = ss.getSheetByName('Dispatch');
+    if (!ordersSheet) throw new Error('Sales_Orders sheet not found.');
+
+    const oVals = ordersSheet.getDataRange().getValues();
+    const oHead = oVals[0].map(function (h) { return String(h || '').trim(); });
+    const idI = oHead.indexOf('ID');
+    const stI = oHead.indexOf('Status');
+    let orderRow = -1;
+    for (let r = 1; r < oVals.length; r += 1) {
+      if (String(oVals[r][idI] || '').trim() === orderId) { orderRow = r + 1; break; }
+    }
+    if (orderRow === -1) throw new Error('Order not found: ' + orderId);
+    const oldStatus = String(oVals[orderRow - 1][stI] || '');
+
+    if (step === 'pack') {
+      if (oldStatus !== 'READY_TO_PACK' && oldStatus !== 'CONFIRMED') {
+        throw new Error('Order cannot be packed from status ' + oldStatus);
+      }
+      ordersSheet.getRange(orderRow, stI + 1).setValue('PACKED');
+      cache.put('pack-dispatch:' + idemKey, 'PACKED', 3600);
+      return { ok: true, orderId: orderId, oldStatus: oldStatus, newStatus: 'PACKED' };
+    }
+
+    if (oldStatus !== 'PACKED') {
+      throw new Error('Order must be PACKED before dispatch (current: ' + oldStatus + ')');
+    }
+
+    if (itemsSheet && prodSheet) {
+      const iVals = itemsSheet.getDataRange().getValues();
+      const iHead = iVals[0].map(function (h) { return String(h || '').trim(); });
+      const iOrdI = iHead.indexOf('Order_ID');
+      const iProdI = iHead.indexOf('Product_ID');
+      const iQtyI = iHead.indexOf('Quantity');
+
+      const pVals = prodSheet.getDataRange().getValues();
+      const pHead = pVals[0].map(function (h) { return String(h || '').trim(); });
+      const pIdI = pHead.indexOf('ID');
+      const pStI = pHead.indexOf('Current_Stock');
+
+      if (pIdI !== -1 && pStI !== -1) {
+        for (let r = 1; r < iVals.length; r += 1) {
+          if (String(iVals[r][iOrdI] || '').trim() === orderId) {
+            const pid = String(iVals[r][iProdI] || '').trim();
+            const qty = Number(iVals[r][iQtyI] || 0);
+            for (let pr = 1; pr < pVals.length; pr += 1) {
+              if (String(pVals[pr][pIdI] || '').trim() === pid) {
+                const cur = pVals[pr][pStI] === '' ? 0 : Number(pVals[pr][pStI] || 0);
+                prodSheet.getRange(pr + 1, pStI + 1).setValue(Math.max(0, cur - qty));
+                break;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    if (dispatchSheet) {
+      const dHeaders = dispatchSheet.getRange(1, 1, 1, dispatchSheet.getLastColumn()).getValues()[0];
+      const dObj = {
+        ID: 'DSP-' + Utilities.getUuid().slice(0, 8).toUpperCase(),
+        Order_ID: orderId,
+        Courier: String(data.courier || ''),
+        Tracking_Number: String(data.trackingNumber || ''),
+        Dispatch_Date: new Date().toISOString().slice(0, 10),
+        Status: 'DISPATCHED',
+        Created_By: user.email,
+      };
+      dispatchSheet.appendRow(dHeaders.map(function (h) {
+        const k = String(h || '').trim();
+        return dObj[k] !== undefined ? dObj[k] : '';
+      }));
+    }
+
+    ordersSheet.getRange(orderRow, stI + 1).setValue('DISPATCHED');
+    cache.put('pack-dispatch:' + idemKey, 'DISPATCHED', 3600);
+    return { ok: true, orderId: orderId, oldStatus: oldStatus, newStatus: 'DISPATCHED' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function receiveOrderPayment(payload) {
+  const user = requireAuthenticatedUser_();
+  if (user.role !== 'ADMIN') throw new Error('Only ADMIN can record payments.');
+  const data = payload || {};
+  const orderId = String(data.orderId || '').trim();
+  const amount = Number(data.amount || 0);
+  const mode = String(data.mode || 'Cash').trim();
+  const payDate = String(data.paymentDate || new Date().toISOString().slice(0, 10)).trim();
+  const idemKey = String(data.idempotencyKey || '').trim();
+  if (!orderId || !isFinite(amount) || amount <= 0) {
+    throw new Error('orderId and positive amount are required.');
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const cache = CacheService.getScriptCache();
+    if (idemKey && cache.get('pay:' + idemKey)) {
+      return { ok: true, orderId: orderId, duplicate: true };
+    }
+
+    const ss = getSpreadsheet_();
+    const paySheet = ss.getSheetByName('Payments');
+    const ordersSheet = ss.getSheetByName('Sales_Orders');
+    if (!paySheet) throw new Error('Payments sheet not found.');
+
+    const payId = 'PAY-' + Utilities.getUuid().slice(0, 8).toUpperCase();
+    const pHeaders = paySheet.getRange(1, 1, 1, paySheet.getLastColumn()).getValues()[0];
+    const payObj = {
+      ID: payId,
+      Order_ID: orderId,
+      Amount: amount,
+      Mode: mode,
+      Payment_Date: payDate,
+      Created_By: user.email,
+      Created_At: new Date().toISOString(),
+    };
+    paySheet.appendRow(pHeaders.map(function (h) {
+      const k = String(h || '').trim();
+      return payObj[k] !== undefined ? payObj[k] : '';
+    }));
+
+    let paymentStatus = 'PARTIAL';
+    if (ordersSheet) {
+      const oVals = ordersSheet.getDataRange().getValues();
+      const oHead = oVals[0].map(function (h) { return String(h || '').trim(); });
+      const idI = oHead.indexOf('ID');
+      const totI = oHead.indexOf('Total_Amount');
+      const psI = oHead.indexOf('Payment_Status');
+      let orderTotal = 0;
+      let orderRow = -1;
+      for (let r = 1; r < oVals.length; r += 1) {
+        if (String(oVals[r][idI] || '').trim() === orderId) {
+          orderRow = r + 1;
+          orderTotal = Number(oVals[r][totI] || 0);
+          break;
+        }
+      }
+      const allPay = paySheet.getDataRange().getValues();
+      const ph = allPay[0].map(function (h) { return String(h || '').trim(); });
+      const pOrdI = ph.indexOf('Order_ID');
+      const pAmtI = ph.indexOf('Amount');
+      let totalPaid = 0;
+      for (let pr = 1; pr < allPay.length; pr += 1) {
+        if (String(allPay[pr][pOrdI] || '').trim() === orderId) {
+          totalPaid += Number(allPay[pr][pAmtI] || 0);
+        }
+      }
+      paymentStatus = orderTotal > 0 && totalPaid >= orderTotal ? 'PAID' : totalPaid > 0 ? 'PARTIAL' : 'UNPAID';
+      if (orderRow !== -1 && psI !== -1) {
+        ordersSheet.getRange(orderRow, psI + 1).setValue(paymentStatus);
+      }
+    }
+
+    if (idemKey) cache.put('pay:' + idemKey, payId, 3600);
+    return { ok: true, id: payId, orderId: orderId, amount: amount, paymentStatus: paymentStatus };
+  } finally {
+    lock.releaseLock();
+  }
+}
