@@ -74,14 +74,18 @@ function doPost(event) {
       });
       sheet.appendRow(row);
       if (sheetName === 'Leads') {
-        try {
+        if (!obj.category) obj.category = obj.business_type || obj.notes || 'B2B Lead';
+    try {
           const mantisKey = PropertiesService.getScriptProperties().getProperty('MANTIS_API_KEY') || '';
           const headersObj = mantisKey ? { 'Authorization': 'Bearer ' + mantisKey, 'x-api-key': mantisKey } : {};
+          const mantisPayload = Object.assign({}, data, {
+            category: data.category || data.business_type || data.notes || 'B2B Lead',
+          });
           UrlFetchApp.fetch('https://app.mantisai.in/api/public/crm/ingest', {
             method: 'post',
             contentType: 'application/json',
             headers: headersObj,
-            payload: JSON.stringify(data),
+            payload: JSON.stringify(mantisPayload),
             muteHttpExceptions: true,
           });
         } catch (_mantisErr) { /* non-blocking */ }
@@ -92,6 +96,7 @@ function doPost(event) {
     getPublicMeeting: function () { return getPublicMeeting_(request.token); },
   };
   if (authHandlers[action]) {
+    if (!obj.category) obj.category = obj.business_type || obj.notes || 'B2B Lead';
     try {
       return jsonOutput_({ ok: true, data: authHandlers[action]() });
     } catch (error) {
@@ -188,6 +193,7 @@ function syncExistingLeadsToMantis() {
     for (let c = 0; c < headers.length; c += 1) {
       if (headers[c]) obj[headers[c]] = values[i][c];
     }
+    if (!obj.category) obj.category = obj.business_type || obj.notes || 'B2B Lead';
     try {
       const resp = UrlFetchApp.fetch('https://app.mantisai.in/api/public/crm/ingest', {
         method: 'post',
