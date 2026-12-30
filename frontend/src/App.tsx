@@ -42,6 +42,7 @@ import { getAuthBootstrap, refreshErpSession, signInWithEmail, signOutFromErp } 
 import { DELIVERY_PARTNERS } from './deliveryPartners';
 import ErpAssistantPanel from './ErpAssistantPanel';
 import SimpleRoleHome from './SimpleRoleHome';
+import SimpleOrderWizard from './SimpleOrderWizard';
 import HelpGuide from './HelpGuide';
 import LeadFollowupNotifier from './LeadFollowupNotifier';
 import LanguagePicker from './LanguagePicker';
@@ -228,6 +229,7 @@ export default function App() {
   const [authError, setAuthError] = useState('');
   const [page, setPage] = useState<'overview' | 'department' | 'module'>('overview');
   const [simpleMode, setSimpleMode] = useState(true);
+  const [showOrderWizard, setShowOrderWizard] = useState(false);
   const [department, setDepartment] = useState('');
   const [moduleName, setModuleName] = useState('');
   const [moduleSearch, setModuleSearch] = useState('');
@@ -482,12 +484,26 @@ export default function App() {
               />
             )}
 
-            {page === 'overview' && simpleMode && (
+            {page === 'overview' && simpleMode && showOrderWizard && (
+              <SimpleOrderWizard
+                accessToken={accessToken}
+                language={language}
+                onClose={() => setShowOrderWizard(false)}
+              />
+            )}
+
+            {page === 'overview' && simpleMode && !showOrderWizard && (
               <SimpleRoleHome
                 bootstrap={bootstrap}
                 snapshot={snapshot}
                 language={language}
-                onOpenModule={showModule}
+                onOpenModule={(mod) => {
+                  if (mod === 'Sales_Orders' && bootstrap.role.toUpperCase().includes('SALES')) {
+                    setShowOrderWizard(true);
+                    return;
+                  }
+                  showModule(mod);
+                }}
                 onSwitchAdvanced={bootstrap.role === 'ADMIN' ? () => setSimpleMode(false) : undefined}
               />
             )}

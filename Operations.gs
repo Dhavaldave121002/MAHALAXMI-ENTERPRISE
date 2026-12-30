@@ -3044,3 +3044,95 @@ function deleteErpMeetingRecord(eventId) {
   }
   return { deleted: true, eventId: id, deletedRows: deletedRows };
 }
+
+function createSimpleOrder(payload) {
+  const user = requireAuthenticatedUser_();
+  requireModuleAccess_(user, 'Sales_Orders', 'create');
+  const data = payload || {};
+  const idemKey = String(data.idempotencyKey || '').trim();
+  if (!idemKey) throw new Error('Missing idempotencyKey.');
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const cache = CacheService.getScriptCache();
+    const cachedId = cache.get('simple-order:' + idemKey);
+    if (cachedId) {
+      return { ok: true, id: cachedId, duplicate: true };
+    }
+
+    const items = Array.isArray(data.items) ? data.items : [];
+    if (items.length === 0) throw new Error('At least one product is required.');
+
+    let hasMissingPrice = false;
+    let totalAmount = 0;
+    const cleanItems = items.map(function (it) {
+      const qty = Number(it.qty || 0);
+      if (!isFinite(qty) || qty <= 0) throw new Error('Quantity must be greater than 0.');
+      const hasPrice = it.price !== '' && it.price !== null && it.price !== undefined && Number(it.price) > 0;
+      const unitPrice = hasPrice ? Number(it.price) : '';
+      if (!hasPrice) hasMissingPrice = true;
+      else totalAmount += unitPrice * qty;
+      return {
+        productId: String(it.productId || ''),
+        productName: String(it.productName || 'Product'),
+        qty: qty,
+        unitPrice: unitPrice,
+      };
+    });
+
+    const ss = getSpreadsheet_();
+    const ordersSheet = ss.getSheetByName('Sales_Orders');
+    const itemsSheet = ss.getSheetByName('Sales_Order_Items');
+    if (!ordersSheet) throw new Error('Sales_Orders sheet not found.');
+
+    const orderId = 'SO-' + Utilities.getUuid().slice(0, 8).toUpperCase();
+    const nowIso = new Date().toISOString();
+    const orderStatus = hasMissingPrice ? 'PRICE_PENDING' : 'CONFIRMED';
+
+    const orderData = {
+      ID: orderId,
+      Customer_ID: String(data.customerId || ''),
+      Customer_Name: String(data.customerName || 'Walk-in Customer'),
+      Phone: String(data.customerPhone || ''),
+      Order_Date: nowIso.slice(0, 10),
+      Total_Amount: hasMissingPrice ? '' : totalAmount,
+      Status: orderStatus,
+      Notes: hasMissingPrice ? 'Price pending owner approval' : String(data.notes || ''),
+      Created_By: user.email,
+      Created_At: nowIso,
+    };
+
+    const oHeaders = ordersSheet.getRange(1, 1, 1, ordersSheet.getLastColumn()).getValues()[0];
+    const oRow = oHeaders.map(function (h) {
+      const k = String(h || '').trim();
+      return orderData[k] !== undefined ? orderData[k] : '';
+    });
+    ordersSheet.appendRow(oRow);
+
+    if (itemsSheet) {
+      const iHeaders = itemsSheet.getRange(1, 1, 1, itemsSheet.getLastColumn()).getValues()[0];
+      cleanItems.forEach(function (ci) {
+        const itemObj = {
+          ID: 'SOI-' + Utilities.getUuid().slice(0, 8).toUpperCase(),
+          Order_ID: orderId,
+          Product_ID: ci.productId,
+          Product_Name: ci.productName,
+          Quantity: ci.qty,
+          Unit_Price: ci.unitPrice,
+          Line_Total: ci.unitPrice === '' ? '' : ci.unitPrice * ci.qty,
+        };
+        const iRow = iHeaders.map(function (h) {
+          const k = String(h || '').trim();
+          return itemObj[k] !== undefined ? itemObj[k] : '';
+        });
+        itemsSheet.appendRow(iRow);
+      });
+    }
+
+    cache.put('simple-order:' + idemKey, orderId, 3600);
+    return { ok: true, id: orderId, status: orderStatus, totalAmount: hasMissingPrice ? null : totalAmount };
+  } finally {
+    lock.releaseLock();
+  }
+}
