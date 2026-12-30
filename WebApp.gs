@@ -96,7 +96,6 @@ function doPost(event) {
     getPublicMeeting: function () { return getPublicMeeting_(request.token); },
   };
   if (authHandlers[action]) {
-    if (!obj.category) obj.category = obj.business_type || obj.notes || 'B2B Lead';
     try {
       return jsonOutput_({ ok: true, data: authHandlers[action]() });
     } catch (error) {
