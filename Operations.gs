@@ -479,7 +479,7 @@ function readProductCards_(spreadsheet, canReadInventory, canReadProductImages) 
       stock: canReadInventory ? (stockByProduct[id] || 0) : null,
       status: row[productHeaders.Status - 1],
       imageFileId: imageByProduct[id] || '',
-      imageUrl: String(record.Image_URL || record.image_url || record.Photo_URL || '').trim(),
+      imageUrl: productHeaders.Image_URL ? String(row[productHeaders.Image_URL - 1] || '').trim() : '',
     };
   });
 }
@@ -747,7 +747,7 @@ function getProductionProductOptions() {
       sku: String(row[productHeaders.SKU - 1] || ''),
       status: String(row[productHeaders.Status - 1] || 'ACTIVE').toUpperCase(),
       imageFileId: imageByProduct[id] || '',
-      imageUrl: String(record.Image_URL || record.image_url || record.Photo_URL || '').trim(),
+      imageUrl: productHeaders.Image_URL ? String(row[productHeaders.Image_URL - 1] || '').trim() : '',
     };
   }).filter(function (product) {
     return product && product.id && product.name;
