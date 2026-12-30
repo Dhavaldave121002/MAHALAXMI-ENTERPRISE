@@ -962,7 +962,7 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
         ) : (
           <div className="table-wrap">
             <table>
-              <thead><tr>{columns.map((field) => <th key={field}>{translate(language, moduleName === 'Products' && field === 'Category_ID' ? 'Product category' : field.replace(/_/g, ' '))}</th>)}<th className="actions-heading">{translate(language, 'Actions')}</th></tr></thead>
+              <thead><tr>{columns.map((field) => <th key={field}>{translate(language, moduleName === 'Products' && field === 'Category_ID' ? 'Product category' : field.replace(/_/g, ' '))}</th>)}{moduleName === 'Products' && <th>{translate(language, 'Image')}</th>}<th className="actions-heading">{translate(language, 'Actions')}</th></tr></thead>
               <tbody>
                 {records.map((record) => <tr key={String(record.ID)}>
                   {columns.map((field) => <td key={field} data-label={translate(language, moduleName === 'Products' && field === 'Category_ID' ? 'Product category' : field.replace(/_/g, ' '))} className={field === 'ID' ? 'record-id' : ''}>
@@ -983,6 +983,15 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
                       ? categoryNamesById.get(String(record[field] || '')) || formatCell(record[field])
                       : formatCell(record[field])}
                   </td>)}
+                  {moduleName === 'Products' && (
+                    <td data-label={translate(language, 'Image')}>
+                      {Boolean(record.Image_URL || record.image_url || record.Image_File_ID || record.image_file_id || record.Photo_URL) ? (
+                        <span style={{ color: '#15803d', fontWeight: 700, fontSize: 12 }}>✓ Uploaded</span>
+                      ) : (
+                        <span style={{ color: '#b45309', fontWeight: 600, fontSize: 12 }}>Missing</span>
+                      )}
+                    </td>
+                  )}
                   <td data-label={translate(language, 'Actions')} className="actions-cell">
                     <div className="row-actions">
                       <button className="table-action" onClick={() => setViewing(record)} title={translate(language, 'View record')}><Eye size={13} /><span>{translate(language, 'View')}</span></button>
