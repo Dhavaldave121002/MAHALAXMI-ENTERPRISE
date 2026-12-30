@@ -649,11 +649,13 @@ export default function ModuleScreen({ moduleName, initialSearch = '', accessTok
                 if (!window.confirm(`Delete ALL ${total} leads from ERP?`)) return;
                 const allRes = await callErp<{ rows?: ErpRecord[] }>(accessToken, 'listRecords', [moduleName, { pageSize: 500 }]);
                 const allRows = allRes?.rows || records;
-                await Promise.allSettled(
-                  allRows.map((rec) =>
-                    callErp(accessToken, 'deleteRecord', [{ sheetName: moduleName, id: rec.id }]),
-                  ),
-                );
+                for (let i = 0; i < allRows.length; i += 10) {
+                  await Promise.allSettled(
+                    allRows.slice(i, i + 10).map((rec) =>
+                      callErp(accessToken, 'deleteRecord', [{ sheetName: moduleName, id: rec.id }]),
+                    ),
+                  );
+                }
                 recordsQuery.refetch();
               }}
             >
