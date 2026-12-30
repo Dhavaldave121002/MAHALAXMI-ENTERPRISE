@@ -64,6 +64,25 @@ function doPost(event) {
       const sheet = ss.getSheetByName(sheetName);
       if (!sheet) return { ok: false, error: 'Sheet not found: ' + sheetName };
       const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+      const targetId = String(data.ID || data.id || '').trim();
+      const idColIdx = headers.findIndex(function (h) { return String(h || '').trim().toLowerCase() === 'id'; });
+      if (targetId && idColIdx !== -1) {
+        const allValues = sheet.getDataRange().getValues();
+        for (let r = 1; r < allValues.length; r += 1) {
+          if (String(allValues[r][idColIdx] || '').trim() === targetId) {
+            headers.forEach(function (h, cIdx) {
+              const key = String(h || '').trim();
+              if (!key) return;
+              const lower = key.toLowerCase();
+              const found = Object.keys(data).find(function (k) { return k.toLowerCase() === lower; });
+              if (found !== undefined && data[found] !== undefined) {
+                sheet.getRange(r + 1, cIdx + 1).setValue(data[found]);
+              }
+            });
+            return { ok: true, action: 'updated', id: targetId, sheetName: sheetName };
+          }
+        }
+      }
       const row = headers.map(function (h) {
         const key = String(h || '').trim();
         if (!key) return '';
