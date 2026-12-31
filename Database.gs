@@ -625,6 +625,25 @@ function saveRecord(payload) {
         }
       } catch (_ignoredNotif) { /* Do not block lead save if Notifications tab is unavailable */ }
     }
+    if (sheetName === 'Leads') {
+      const fromMantis = String(output.source || output.Sync_Source || '').toLowerCase() === 'mantisai';
+      if (!fromMantis) {
+        try {
+          const mantisKey = PropertiesService.getScriptProperties().getProperty('MANTIS_API_KEY') || '';
+          const headersObj = mantisKey ? { 'Authorization': 'Bearer ' + mantisKey, 'x-api-key': mantisKey } : {};
+          const mantisPayload = Object.assign({}, output, {
+            category: output.category || output.business_type || output.notes || 'B2B Lead',
+          });
+          UrlFetchApp.fetch('https://app.mantisai.in/api/public/crm/ingest', {
+            method: 'post',
+            contentType: 'application/json',
+            headers: headersObj,
+            payload: JSON.stringify(mantisPayload),
+            muteHttpExceptions: true,
+          });
+        } catch (_mantisErr) { /* non-blocking */ }
+      }
+    }
     return { id: id, sheetName: sheetName, action: action, record: serializeRecord_(output) };
   } catch (error) {
     if (savedRow) {
